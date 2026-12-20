@@ -683,6 +683,9 @@ pub struct GuiOptions {
     pub chat_compact: bool,
     pub chat_copy: bool,
     pub chat_search: bool,
+    pub clear_water: bool,
+    pub clear_lava: bool,
+    pub numeric_enchantments: bool,
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
@@ -1183,6 +1186,15 @@ impl GuiOptions {
             chat_search: value("chatSearch")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            clear_water: value("clearWater")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            clear_lava: value("clearLava")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            numeric_enchantments: value("numericEnchants")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1582,6 +1594,9 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "chatCompact": options.chat_compact,
         "chatCopy": options.chat_copy,
         "chatSearch": options.chat_search,
+        "clearWater": options.clear_water,
+        "clearLava": options.clear_lava,
+        "numericEnchants": options.numeric_enchantments,
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,

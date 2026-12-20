@@ -726,6 +726,14 @@ fn water_fog_end(end: f32, water_vision: f32) -> f32 {
     end * water_vision.max(0.25)
 }
 
+fn effective_water_vision(water_vision: f32, clear_water: bool) -> f32 {
+    if clear_water { 1.0 } else { water_vision }
+}
+
+fn effective_lava_fire_resistance(fire_resistance: bool, clear_lava: bool) -> bool {
+    fire_resistance || clear_lava
+}
+
 fn shade_fog(color: Argb, darkness: f32, brighten: f32) -> Argb {
     let dim = (1.0 - darkness) * (1.0 - darkness);
     let [r, g, b] = [16, 8, 0].map(|shift| color.channel(shift) as f32 * dim);
@@ -759,6 +767,7 @@ fn blindness_darkness(duration: i32) -> f32 {
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn update_sky(
+    gui: Res<crate::gui::GuiState>,
     env: Res<super::environment::Environment>,
     origin: Res<super::RenderOrigin>,
     view: Res<super::frame_view::FrameView>,
@@ -816,9 +825,10 @@ pub(super) fn update_sky(
     let darkness = view.blindness.map_or(view.darkness, blindness_darkness);
     let mut environmental = match eye_fluid {
         Some(EyeFluid::Water) => {
-            sky.fog_color = shade_fog(env.water_fog_color, darkness, lightmap.water_vision);
+            let vision = effective_water_vision(lightmap.water_vision, gui.options.clear_water);
+            sky.fog_color = shade_fog(env.water_fog_color, darkness, vision);
             let (start, end) = env.water_fog_distance;
-            let end = water_fog_end(end, lightmap.water_vision);
+            let end = water_fog_end(end, vision);
             sky_end = end;
             cloud_end.0 = Some(end);
             (start, end)
@@ -828,7 +838,7 @@ pub(super) fn update_sky(
             let spectator = view.gamemode == crate::session::Gamemode::Spectator;
             let range = lava_fog_range(
                 spectator,
-                view.fire_resistance,
+                effective_lava_fire_resistance(view.fire_resistance, gui.options.clear_lava),
                 env.render_distance as f32 * 16.0,
             );
             cloud_end.0 = Some(range.1);
@@ -1169,6 +1179,16 @@ mod tests {
         assert_eq!(water_fog_end(96.0, 0.1), 24.0);
         assert_eq!(water_fog_end(96.0, 0.5), 48.0);
         assert_eq!(water_fog_end(96.0, 1.0), 96.0);
+    }
+
+    #[test]
+    fn clear_water_and_lava_use_their_vanilla_limits() {
+        assert_eq!(effective_water_vision(0.0, false), 0.0);
+        assert_eq!(effective_water_vision(0.0, true), 1.0);
+        assert_eq!(water_fog_end(96.0, effective_water_vision(0.0, true)), 96.0);
+        assert!(!effective_lava_fire_resistance(false, false));
+        assert!(effective_lava_fire_resistance(false, true));
+        assert_eq!(lava_fog_range(false, effective_lava_fire_resistance(false, true), 256.0), (0.0, 5.0));
     }
 
     #[test]

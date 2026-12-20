@@ -77,6 +77,9 @@ mod tr {
         chat_compact = "options.chatCompact",
         chat_copy = "options.chatCopy",
         chat_search = "options.chatSearch",
+        clear_water = "options.clearWater",
+        clear_lava = "options.clearLava",
+        numeric_enchantments = "options.numericEnchants",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
@@ -265,6 +268,8 @@ fn skin_part_labels() -> [&'static str; 7] {
 }
 
 const SIGNED_CHAT: Key = Key::of("options_screen.signed_chat");
+
+const PVP_HEADER: Key = Key::of("options_screen.pvp_header");
 
 const TOAST_HEADER: Key = Key::of("options_screen.toast_header");
 
@@ -711,7 +716,10 @@ const Y_CHAT_ROW_0: f32 = Y_CHAT_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_CHAT_ROW_1: f32 = Y_CHAT_ROW_0 + ROW_H;
 const Y_CHAT_ROW_2: f32 = Y_CHAT_ROW_1 + ROW_H;
 const Y_CHAT_ROW_3: f32 = Y_CHAT_ROW_2 + ROW_H;
-const Y_TOAST_HEADER: f32 = Y_CHAT_ROW_3 + ROW_H;
+const Y_PVP_HEADER: f32 = Y_CHAT_ROW_3 + ROW_H;
+const Y_PVP_ROW_0: f32 = Y_PVP_HEADER + HEADER_PAD_TOP + HEADER_H;
+const Y_PVP_ROW_1: f32 = Y_PVP_ROW_0 + ROW_H;
+const Y_TOAST_HEADER: f32 = Y_PVP_ROW_1 + ROW_H;
 const Y_TOAST_ROW_0: f32 = Y_TOAST_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_TOAST_ROW_1: f32 = Y_TOAST_ROW_0 + ROW_H;
 
@@ -2826,6 +2834,14 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     opt_toggle!(p, ctx, state; x, y, tr::chat_copy(), chat_copy);
     let (x, y) = cell(1.0, Y_CHAT_ROW_3);
     opt_toggle!(p, ctx, state; x, y, tr::chat_search(), chat_search);
+
+    header(p, Y_PVP_HEADER, PVP_HEADER.get());
+    let (x, y) = cell(0.0, Y_PVP_ROW_0);
+    opt_toggle!(p, ctx, state; x, y, tr::clear_water(), clear_water);
+    let (x, y) = cell(1.0, Y_PVP_ROW_0);
+    opt_toggle!(p, ctx, state; x, y, tr::clear_lava(), clear_lava);
+    let (x, y) = cell(0.0, Y_PVP_ROW_1);
+    opt_toggle!(p, ctx, state; x, y, tr::numeric_enchantments(), numeric_enchantments);
 
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 

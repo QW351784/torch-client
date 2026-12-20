@@ -20,6 +20,7 @@ pub fn draw(
 ) {
     #[cfg(feature = "skins")]
     faces.begin_frame();
+    crate::gui::tooltip::set_numeric_enchantments(state.options.numeric_enchantments);
 
     let eye_height;
     let eye_pos;

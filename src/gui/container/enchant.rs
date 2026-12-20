@@ -299,7 +299,7 @@ fn draw_clue_tooltip(
     }
     if level != 1 {
         full_name.push(' ');
-        full_name.push_str(&tooltip::roman(level));
+        full_name.push_str(&tooltip::level_text(level));
     }
     let clue = tooltip::translate("container.enchant.clue", &[full_name]);
     let mut lines = vec![vec![Span::colored(clue, WHITE)]];

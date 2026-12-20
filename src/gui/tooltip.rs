@@ -134,6 +134,25 @@ pub(crate) fn translate(key: &str, args: &[String]) -> String {
     crate::util::placeholders::substitute(template, args)
 }
 
+static NUMERIC_ENCHANTMENTS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn set_numeric_enchantments(on: bool) {
+    NUMERIC_ENCHANTMENTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn level_text(level: i32) -> String {
+    level_label(level, NUMERIC_ENCHANTMENTS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+fn level_label(level: i32, numeric: bool) -> String {
+    if numeric {
+        level.to_string()
+    } else {
+        roman(level)
+    }
+}
+
 pub(crate) fn roman(n: i32) -> String {
     if n <= 0 || n > 3999 {
         return n.to_string();
@@ -210,7 +229,7 @@ fn enchantment_line(id: &str, level: i32) -> Vec<Span> {
     let name = translate(&format!("enchantment.minecraft.{id}"), &[]);
     let max = MAX_LEVELS.get(id).copied().unwrap_or(1);
     let text = if level != 1 || max != 1 {
-        format!("{name} {}", roman(level))
+        format!("{name} {}", level_text(level))
     } else {
         name
     };
@@ -1202,6 +1221,14 @@ mod tests {
         for (i, w) in want.iter().enumerate() {
             assert_eq!(roman(i as i32 + 1), *w);
         }
+    }
+
+    #[test]
+    fn enchantment_levels_can_be_numbers() {
+        assert_eq!(level_label(5, false), "V");
+        assert_eq!(level_label(5, true), "5");
+        assert_eq!(level_label(255, true), "255");
+        assert_eq!(level_label(255, false), "CCLV");
     }
 
     #[test]

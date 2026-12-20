@@ -90,6 +90,7 @@
   "options_screen.log_everything": "Log Everything",
   "options_screen.signed_chat": "Allow Signed Chat",
   "options_screen.signed_chat.unavailable": "Needs a Microsoft account",
+  "options_screen.pvp_header": "PvP & HUD",
   "options_screen.toast_header": "Toasts",
   "options_screen.toast_recipe": "Recipes",
   "options_screen.toast_system": "System",

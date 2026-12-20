@@ -71,6 +71,11 @@ jobs:
       - name: Test HUD info widgets
         run: cargo test --lib hud_info
 
+      - name: Test PvP visual options
+        run: cargo test --lib clear_water_and_lava
+      - name: Test numeric enchantments
+        run: cargo test --lib enchantment_levels_can_be_numbers
+
       - name: Test chat QoL
         run: cargo test --lib chat_qol
 
