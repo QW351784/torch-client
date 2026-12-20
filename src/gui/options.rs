@@ -883,7 +883,18 @@ fn draw_lod_group(
     }
 
     let (x, y) = cell(0.0, Y_LOD_ROW_3);
-    opt_toggle!(p, ctx, state; x, y, tr::lod_zoom_detail(), lod_zoom_detail);
+    let caption = generic_value(
+        tr::lod_zoom_detail(),
+        if state.options.lod_zoom_detail {
+            tr::on()
+        } else {
+            tr::off()
+        },
+    );
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, ctx) {
+        state.options.lod_zoom_detail = !state.options.lod_zoom_detail;
+        crate::gui::save_options(&state.options);
+    }
 }
 
 fn brightness_label(value: i32) -> String {

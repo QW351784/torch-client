@@ -207,7 +207,7 @@ impl Dimension {
         }
     }
 
-    #[cfg(any(feature = "shader_support", lua_mods))]
+    #[cfg(any(feature = "shader_support", lua_mods, feature = "render_lod"))]
     pub fn has_ceiling(self) -> bool {
         self.attributes().has_ceiling
     }
