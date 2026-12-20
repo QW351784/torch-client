@@ -87,5 +87,6 @@
   "options.ShootMode.Off": "Выкл",
   "options.ShootMode.Release": "Отпуск",
   "options.ShootMode.Full": "Полный",
-  "options.spyglassPolarLook": "Полярный вид в подзорную трубу"
+  "options.spyglassPolarLook": "Полярный вид в подзорную трубу",
+  "options.smoothChat": "Плавный чат"
 }

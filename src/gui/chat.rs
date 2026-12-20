@@ -78,6 +78,11 @@ fn suggest_anchor(ctx: &ScreenCtx) -> suggestions::Anchor {
     }
 }
 
+/// Smooth chat (Horizon `smoothChat`): ticks a new line takes to slide and fade in,
+/// and how far left of its place it starts.
+const INTRO_TICKS: f32 = 5.0;
+const INTRO_WIDTH: f32 = 12.0;
+
 #[derive(Clone)]
 struct Message {
     spans: Vec<Span>,
@@ -531,6 +536,17 @@ fn caret_count(spans: &[Span]) -> usize {
     1 + spans.iter().map(|s| s.text.chars().count()).sum::<usize>()
 }
 
+/// Smooth chat intro: `(alpha multiplier, x slide)` for a line added at `added`.
+fn smooth_intro(added: u32, now: u32, smooth: bool, focused: bool) -> (f32, f32) {
+    if !smooth || focused {
+        return (1.0, 0.0);
+    }
+    let age = now.saturating_sub(added) as f32;
+    let t = (age / INTRO_TICKS).clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - t) * (1.0 - t);
+    (eased, (eased - 1.0) * INTRO_WIDTH)
+}
+
 fn line_alpha(added: u32, now: u32, focused: bool) -> f32 {
     if focused {
         return 1.0;
@@ -634,6 +650,7 @@ pub fn draw(
     incoming: Vec<ChatEntry>,
     error: Option<String>,
     advanced_tooltips: bool,
+    smooth: bool,
     shared: &SharedMutex,
 ) {
     let tick = p.frame;
@@ -682,7 +699,7 @@ pub fn draw(
     }
 
     if visible {
-        draw_lines(p, chat, ctx, focused);
+        draw_lines(p, chat, ctx, focused, smooth);
     }
 
     if focused {
@@ -1017,7 +1034,7 @@ fn move_in_history(chat: &mut ChatState, dir: i32) {
     chat.history_pos = next;
 }
 
-fn draw_lines(p: &mut Painter, chat: &ChatState, ctx: &ScreenCtx, focused: bool) {
+fn draw_lines(p: &mut Painter, chat: &ChatState, ctx: &ScreenCtx, focused: bool, smooth: bool) {
     let tick = p.frame;
     let bottom = chat_bottom(ctx);
     let page = chat.lines_per_page();
@@ -1033,7 +1050,8 @@ fn draw_lines(p: &mut Painter, chat: &ChatState, ctx: &ScreenCtx, focused: bool)
         let Some(line) = chat.lines.get(i + chat.scroll) else {
             continue;
         };
-        let alpha = line_alpha(line.added_tick, tick, focused);
+        let (intro_alpha, slide) = smooth_intro(line.added_tick, tick, smooth, focused);
+        let alpha = line_alpha(line.added_tick, tick, focused) * intro_alpha;
         if alpha <= 1.0e-5 {
             continue;
         }
@@ -1042,9 +1060,10 @@ fn draw_lines(p: &mut Painter, chat: &ChatState, ctx: &ScreenCtx, focused: bool)
         let entry_bottom = bottom - i as f32 * LINE_HEIGHT;
         let entry_top = entry_bottom - LINE_HEIGHT;
         let text_top = entry_bottom - TEXT_RISE;
+        let left = slide;
 
         p.fill(
-            0.0,
+            left,
             entry_top,
             chat.wrapped_at + MESSAGE_INDENT + 8.0,
             LINE_HEIGHT,
@@ -1059,7 +1078,7 @@ fn draw_lines(p: &mut Painter, chat: &ChatState, ctx: &ScreenCtx, focused: bool)
             const FLASH_ALPHA: f32 = 0.5;
             let left = (until - tick) as f32 / MOBILE_FLASH_FRAMES as f32;
             p.fill(
-                0.0,
+                slide,
                 entry_top,
                 chat.wrapped_at + MESSAGE_INDENT + 8.0,
                 LINE_HEIGHT,
@@ -1069,7 +1088,7 @@ fn draw_lines(p: &mut Painter, chat: &ChatState, ctx: &ScreenCtx, focused: bool)
 
         if let Some(rgb) = indicator_color(line.tag, focused) {
             p.fill(
-                0.0,
+                left,
                 entry_top,
                 2.0,
                 LINE_HEIGHT,
@@ -1091,14 +1110,14 @@ fn draw_lines(p: &mut Painter, chat: &ChatState, ctx: &ScreenCtx, focused: bool)
         draw_line_text(
             p,
             &line.spans,
-            MESSAGE_INDENT,
+            MESSAGE_INDENT + slide,
             text_top,
             alpha * TEXT_OPACITY,
             sel,
         );
 
         if focused && line.end_of_entry && line.tag == ChatTag::Modified {
-            let x = MESSAGE_INDENT + p.atlas.font.width(&line.spans) + 4.0;
+            let x = MESSAGE_INDENT + slide + p.atlas.font.width(&line.spans) + 4.0;
             p.sprite(
                 "icon/chat_modified",
                 x,
@@ -1338,6 +1357,18 @@ pub(crate) mod tests {
         let mid = line_alpha(0, 190, false);
         assert!(mid > 0.0 && mid < 1.0, "{mid}");
         assert_eq!(line_alpha(0, 1000, true), 1.0);
+    }
+
+    #[test]
+    fn smooth_chat_slides_and_fades_in_over_five_ticks() {
+        assert_eq!(smooth_intro(100, 100, true, false), (0.0, -12.0));
+        let (alpha, slide) = smooth_intro(100, 102, true, false);
+        assert!((alpha - 0.64).abs() < 1e-6, "{alpha}");
+        assert!((slide - -4.32).abs() < 1e-5, "{slide}");
+        assert_eq!(smooth_intro(100, 105, true, false), (1.0, 0.0));
+        assert_eq!(smooth_intro(100, 130, true, false), (1.0, 0.0));
+        assert_eq!(smooth_intro(100, 100, false, false), (1.0, 0.0));
+        assert_eq!(smooth_intro(100, 100, true, true), (1.0, 0.0));
     }
 
     #[test]

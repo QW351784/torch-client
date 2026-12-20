@@ -148,5 +148,6 @@
     "options.ThrowRotate.Legit": "Legit",
     "options.ThrowRotate.Silent": "Silent",
     "options.ThrowRotate.Snap": "Snap",
-    "options.spyglassPolarLook": "Polar spyglass look"
+    "options.spyglassPolarLook": "Polar spyglass look",
+    "options.smoothChat": "Smooth chat"
 }

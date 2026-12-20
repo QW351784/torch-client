@@ -675,6 +675,7 @@ pub struct GuiOptions {
     pub damage_tilt: u32,
     pub hide_lightning_flashes: bool,
     pub spyglass_polar_look: bool,
+    pub smooth_chat: bool,
     pub clouds: crate::renderer::clouds::CloudStatus,
     pub particles: crate::util::particles::ParticleStatus,
     pub render_distance: u32,
@@ -1150,6 +1151,9 @@ impl GuiOptions {
             spyglass_polar_look: value("spyglassPolarLook")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            smooth_chat: value("smoothChat")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             clouds: value("renderClouds")
                 .and_then(|v| v.as_str().and_then(CloudStatus::from_serialized_name))
                 .unwrap_or(if REDUCED_VIDEO_DEFAULTS {
@@ -1521,6 +1525,7 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "damageTiltStrength": options.damage_tilt,
         "hideLightningFlashes": options.hide_lightning_flashes,
         "spyglassPolarLook": options.spyglass_polar_look,
+        "smoothChat": options.smooth_chat,
         "renderClouds": options.clouds.serialized_name(),
         "particles": options.particles.serialized_name(),
         "renderDistance": options.render_distance,

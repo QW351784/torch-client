@@ -40,3 +40,6 @@ jobs:
 
       - name: Test NoRender parts
         run: cargo test --lib no_render
+
+      - name: Test smooth chat
+        run: cargo test --lib smooth_chat

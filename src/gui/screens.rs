@@ -344,6 +344,7 @@ pub fn draw(
                     chat_incoming,
                     chat_error,
                     state.advanced_tooltips,
+                    state.options.smooth_chat,
                     shared,
                 )
             };

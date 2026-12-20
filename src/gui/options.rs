@@ -70,6 +70,7 @@ mod tr {
         damage_tilt = "options.damageTiltStrength",
         hide_lightning_flashes = "options.hideLightningFlashes",
         spyglass_polar_look = "options.spyglassPolarLook",
+        smooth_chat = "options.smoothChat",
         inactivity_fps_limit = "options.inactivityFpsLimit",
         inactivity_afk = "options.inactivityFpsLimit.afk",
         inactivity_minimized = "options.inactivityFpsLimit.minimized",
@@ -2652,6 +2653,9 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
             true,
         );
     }
+
+    let (x, y) = cell(1.0, Y_CHAT_ROW_0);
+    opt_toggle!(p, ctx, state; x, y, tr::smooth_chat(), smooth_chat);
 
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 
