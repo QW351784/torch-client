@@ -154,6 +154,8 @@
     "options.mergeNamespacedSplashes": "Merge namespaced splashes",
     "options.dynamicLights": "Dynamic lights",
     "options.wheelCyclesSettings": "Wheel cycles settings",
+    "options.dynamicResolution": "Dynamic resolution",
+    "options.targetFps": "Target FPS",
     "options.lodZoomDetail": "Finer far terrain while zoomed",
     "options.uiSoundReserve": "Reserve voices for UI sounds",
     "options.musicPage": "Music...",

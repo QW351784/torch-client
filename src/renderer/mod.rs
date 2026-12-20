@@ -34,6 +34,7 @@ pub(crate) mod benchmark;
 pub mod clouds;
 pub mod dimension;
 pub mod dynamic_lights;
+pub mod dynamic_resolution;
 mod empty_mesh;
 pub(crate) mod endflash;
 pub mod entity_material;

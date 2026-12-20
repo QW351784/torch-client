@@ -76,6 +76,10 @@ mod tr {
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
+        #[cfg(feature = "render_scale")]
+        dynamic_resolution = "options.dynamicResolution",
+        #[cfg(feature = "render_scale")]
+        target_fps = "options.targetFps",
         ui_sound_reserve = "options.uiSoundReserve",
         #[cfg(feature = "render_lod")]
         lod_zoom_detail = "options.lodZoomDetail",
@@ -378,9 +382,11 @@ const Y_QUALITY_GRID_LAST: f32 = Y_CHUNK_FADE_ROW;
 
 #[cfg(feature = "render_scale")]
 const Y_RENDER_SCALE_ROW: f32 = Y_QUALITY_GRID_LAST + ROW_H;
+#[cfg(feature = "render_scale")]
+const Y_DYNAMIC_RES_ROW: f32 = Y_RENDER_SCALE_ROW + ROW_H;
 
 #[cfg(feature = "render_scale")]
-const Y_QUALITY_LAST: f32 = Y_RENDER_SCALE_ROW;
+const Y_QUALITY_LAST: f32 = Y_DYNAMIC_RES_ROW;
 #[cfg(not(feature = "render_scale"))]
 const Y_QUALITY_LAST: f32 = Y_QUALITY_GRID_LAST;
 
@@ -823,6 +829,9 @@ const UPSCALING_FSR: Key = Key::of("options_screen.upscaling.fsr");
 
 #[cfg(feature = "render_scale")]
 const RENDER_SCALE_SLIDER_ID: u32 = 35;
+
+#[cfg(feature = "render_scale")]
+const TARGET_FPS_SLIDER_ID: u32 = 39;
 
 #[cfg(feature = "render_scale")]
 fn render_scale_label(step: i32) -> String {
@@ -2002,6 +2011,25 @@ pub fn draw_video(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         };
         if upscaling.draw(p, ctx) {
             state.options.upscaling = state.options.upscaling.next();
+            crate::gui::save_options(&state.options);
+        }
+
+        let (x, y) = cell(0.0, Y_DYNAMIC_RES_ROW);
+        opt_toggle!(p, ctx, state; x, y, tr::dynamic_resolution(), dynamic_resolution);
+
+        let (x, y) = cell(1.0, Y_DYNAMIC_RES_ROW);
+        let target_fps = Slider {
+            id: TARGET_FPS_SLIDER_ID,
+            x,
+            y,
+            w: COLUMN_W,
+            h: WIDGET_HEIGHT,
+            min: 30,
+            max: 240,
+            value: state.options.dynamic_target_fps as i32,
+            label: |v| generic_value(tr::target_fps(), &v.to_string()),
+        };
+        if target_fps.draw_into(p, ctx, &mut state.options.dynamic_target_fps) {
             crate::gui::save_options(&state.options);
         }
     }

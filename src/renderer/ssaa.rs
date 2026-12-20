@@ -109,8 +109,14 @@ fn apply_ssaa(
     #[cfg(not(feature = "shader_support"))]
     let antialiasing = state.options.antialiasing;
     #[cfg(feature = "render_scale")]
-    let user_scale =
-        crate::gui::render_scale_percent(state.options.render_scale_step) as f32 / 100.0;
+    let user_scale = {
+        let floor = crate::gui::render_scale_percent(state.options.render_scale_step);
+        let percent = crate::renderer::dynamic_resolution::current_scale(
+            floor,
+            state.options.dynamic_resolution,
+        );
+        percent as f32 / 100.0
+    };
     #[cfg(not(feature = "render_scale"))]
     let user_scale = 1.0;
     let scale = render_scale(antialiasing, user_scale, window.scale_factor());

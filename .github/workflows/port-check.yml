@@ -65,3 +65,6 @@ jobs:
       - name: Test option wheel slider
         run: cargo test --lib wheel_steps_a_slider
 
+      - name: Test dynamic resolution
+        run: cargo test --lib dynamic_resolution
+

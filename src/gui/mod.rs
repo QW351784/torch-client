@@ -691,6 +691,8 @@ pub struct GuiOptions {
     pub menu_blur: bool,
     pub render_scale_step: u32,
     pub upscaling: Upscaling,
+    pub dynamic_resolution: bool,
+    pub dynamic_target_fps: u32,
     pub smooth_lighting: bool,
     pub lighting_enabled: bool,
     pub cutout_leaves: bool,
@@ -1221,6 +1223,13 @@ impl GuiOptions {
             upscaling: value(UPSCALING_KEY)
                 .and_then(|v| v.as_str().and_then(Upscaling::from_name))
                 .unwrap_or_default(),
+            dynamic_resolution: value("dynamicResolution")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            dynamic_target_fps: value("targetFps")
+                .and_then(|v| v.as_u64())
+                .map(|v| (v as u32).clamp(30, 240))
+                .unwrap_or(60),
             smooth_lighting: value("ao")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(SMOOTH_LIGHTING_DEFAULT),
@@ -1564,6 +1573,8 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "antialiasing": options.antialiasing,
         "menuBlur": options.menu_blur,
         (RENDER_SCALE_KEY): render_scale_percent(options.render_scale_step),
+        "dynamicResolution": options.dynamic_resolution,
+        "targetFps": options.dynamic_target_fps,
         "ao": options.smooth_lighting,
         "lightingEnabled": options.lighting_enabled,
         "cutoutLeaves": options.cutout_leaves,

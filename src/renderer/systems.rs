@@ -1745,6 +1745,17 @@ fn collect_hud_info(
             fps.frames = 0;
         }
     }
+    #[cfg(feature = "render_scale")]
+    if frame_ms > 0.0 {
+        let floor = crate::gui::render_scale_percent(state.options.render_scale_step);
+        crate::renderer::dynamic_resolution::observe(
+            in_world && !state.in_menu(),
+            state.options.dynamic_resolution,
+            frame_ms,
+            floor,
+            state.options.dynamic_target_fps,
+        );
+    }
     let fps_now = if fps.shown > 0.0 {
         fps.shown
     } else if frame_ms > 0.0 {
