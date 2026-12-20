@@ -2713,6 +2713,12 @@ modules! {
         SHIFT_DRAG: "Shift-drag move",
             "Hold Shift and drag with the left button to shift-click every stack the pointer passes over",
             Toggle { on: true };
+        MOUSE_TWEAKS: "Mouse tweaks",
+            "Mouse Tweaks-style inventory drags: gather matching stacks into the hand and quick-move matching stacks while holding one. Works in the inventory, chest-like containers, furnaces and crafting tables",
+            Toggle { on: false };
+        MOUSE_TWEAKS_WHEEL: "Mouse tweaks: wheel",
+            "With an empty hand, wheel down over a slot moves one item where Shift-click would send it, and wheel up pulls one matching item from the other side",
+            Toggle { on: true };
         UNCAP_BUNDLE: "Uncap bundle scroll",
             "Scrolling over a bundle selects any stack in it, not only the ones its tooltip has room for",
             Toggle { on: true };

@@ -525,6 +525,7 @@ pub struct SlotState {
     pub rest: Option<(f32, f32)>,
     pub hovered: Option<usize>,
     pub shift_drag_last: Option<usize>,
+    pub tweak_wheel: f32,
     #[cfg(feature = "mobile_ui")]
     pub touch_slots: Vec<[f32; 4]>,
     #[cfg(feature = "mobile_ui")]
@@ -546,6 +547,7 @@ impl SlotState {
         self.rest = None;
         self.hovered = None;
         self.shift_drag_last = None;
+        self.tweak_wheel = 0.0;
     }
 
     pub fn stop_hovering(&mut self, slots: &[SlotStack]) -> Option<InvAction> {
@@ -787,6 +789,335 @@ fn slot_capacity(layout: Layout, slot: usize, item: &str) -> u8 {
     };
     let container = if one_only { 1 } else { CONTAINER_MAX_STACK };
     container.min(item_max_stack(item))
+}
+
+fn tweaks_layout(layout: Layout) -> bool {
+    matches!(
+        layout,
+        Layout::PlayerMenu
+            | Layout::Chest(_)
+            | Layout::Crafting
+            | Layout::Furnace
+            | Layout::Hopper
+            | Layout::ShulkerBox
+            | Layout::Dispenser
+    )
+}
+
+fn tweaks_on(layout: Layout, snap: &Snapshot) -> bool {
+    !snap.is_creative() && tweaks_layout(layout) && crate::modules::inventory_tweaks::mouse_tweaks()
+}
+
+fn same_kind(a: &SlotStack, b: &SlotStack) -> bool {
+    !a.is_empty()
+        && !b.is_empty()
+        && a.item == b.item
+        && a.extra.potion == b.extra.potion
+        && a.raw == b.raw
+}
+
+/// (own slots before the player inventory, main inventory, hotbar).
+fn regions(layout: Layout) -> (usize, std::ops::Range<usize>, std::ops::Range<usize>) {
+    let own = match layout {
+        Layout::PlayerMenu => 9,
+        Layout::Chest(rows) => rows as usize * 9,
+        _ => layout.def().map_or(0, |def| def.own.len()),
+    };
+    (own, own..own + 27, own + 27..own + 36)
+}
+
+fn slot_takes_one(layout: Layout, slots: &[SlotStack], slot: usize, item: &str) -> bool {
+    if slot >= slots.len()
+        || layout.is_output(slot)
+        || layout.slot_disabled(slot)
+        || !layout.may_pickup(slot)
+        || !layout.may_place(slot, item)
+    {
+        return false;
+    }
+    let stack = &slots[slot];
+    if stack.is_empty() {
+        return true;
+    }
+    stack.item == item && stack.count < slot_capacity(layout, slot, item)
+}
+
+fn slot_room(layout: Layout, slots: &[SlotStack], slot: usize, item: &str) -> u8 {
+    if !slot_takes_one(layout, slots, slot, item) {
+        return 0;
+    }
+    let stack = &slots[slot];
+    let cap = slot_capacity(layout, slot, item);
+    if stack.is_empty() {
+        cap
+    } else {
+        cap.saturating_sub(stack.count)
+    }
+}
+
+fn first_taking<'a>(
+    layout: Layout,
+    slots: &[SlotStack],
+    candidates: impl IntoIterator<Item = &'a usize>,
+    item: &str,
+) -> Option<usize> {
+    candidates
+        .into_iter()
+        .copied()
+        .find(|&slot| slot_takes_one(layout, slots, slot, item))
+}
+
+fn likely_fuel(item: &str) -> bool {
+    let name = item.rsplit(':').next().unwrap_or(item);
+    if matches!(
+        name,
+        "coal"
+            | "charcoal"
+            | "coal_block"
+            | "stick"
+            | "blaze_rod"
+            | "lava_bucket"
+            | "dried_kelp_block"
+            | "bamboo"
+            | "scaffolding"
+            | "dead_bush"
+            | "hanging_roots"
+            | "bow"
+            | "fishing_rod"
+            | "crossbow"
+            | "wooden_shovel"
+            | "wooden_pickaxe"
+            | "wooden_axe"
+            | "wooden_hoe"
+            | "wooden_sword"
+    ) {
+        return true;
+    }
+    name.ends_with("_planks")
+        || name.ends_with("_log")
+        || name.ends_with("_wood")
+        || name.ends_with("_boat")
+        || name.ends_with("_chest")
+        || name.ends_with("_crafting_table")
+        || name.ends_with("_fence")
+        || name.ends_with("_fence_gate")
+        || name.ends_with("_trapdoor")
+        || name.ends_with("_door")
+        || (name.ends_with("_slab")
+            && !name.starts_with("crimson_")
+            && !name.starts_with("warped_"))
+        || (name.ends_with("_stairs")
+            && !name.starts_with("crimson_")
+            && !name.starts_with("warped_"))
+}
+
+fn output_targets(layout: Layout, slots: &[SlotStack], item: &str) -> Vec<usize> {
+    let (_, main, hotbar) = regions(layout);
+    main.chain(hotbar)
+        .filter(|&slot| slot_room(layout, slots, slot, item) > 0)
+        .collect()
+}
+
+/// Where one item from `slot` would go on a Shift click (`None` if nowhere).
+fn quick_target(layout: Layout, slots: &[SlotStack], slot: usize, item: &str) -> Option<usize> {
+    let (own, main, hotbar) = regions(layout);
+    let main = main.collect::<Vec<_>>();
+    let hotbar = hotbar.collect::<Vec<_>>();
+    if layout == Layout::PlayerMenu {
+        if (1..5).contains(&slot) || (5..9).contains(&slot) || slot == OFFHAND_SLOT {
+            return first_taking(layout, slots, main.iter().chain(hotbar.iter()), item);
+        }
+        if main.contains(&slot) {
+            if let Some(pos) = armor_slot_for(item)
+                && slots[pos].is_empty()
+            {
+                return Some(pos);
+            }
+            if is_offhand_item(item) && slots[OFFHAND_SLOT].is_empty() {
+                return Some(OFFHAND_SLOT);
+            }
+            return first_taking(layout, slots, hotbar.iter(), item);
+        }
+        if hotbar.contains(&slot) {
+            return first_taking(layout, slots, main.iter(), item);
+        }
+        return None;
+    }
+    let player: Vec<usize> = main.iter().chain(hotbar.iter()).copied().collect();
+    if slot < own {
+        return first_taking(layout, slots, player.iter(), item);
+    }
+    let container: Vec<usize> = match layout {
+        Layout::Furnace => {
+            let fuel = likely_fuel(item);
+            let first = if fuel { 1 } else { 0 };
+            let second = if fuel { 0 } else { 1 };
+            [first, second].into_iter().filter(|s| *s < own).collect()
+        }
+        Layout::Crafting => (1..own).collect(),
+        _ => (0..own).collect(),
+    };
+    if let Some(pos) = first_taking(layout, slots, container.iter(), item) {
+        return Some(pos);
+    }
+    if main.contains(&slot) {
+        first_taking(layout, slots, hotbar.iter(), item)
+    } else if hotbar.contains(&slot) {
+        first_taking(layout, slots, main.iter(), item)
+    } else {
+        first_taking(layout, slots, player.iter(), item)
+    }
+}
+
+fn other_side(layout: Layout, slots: &[SlotStack], slot: usize, item: &str) -> Option<usize> {
+    let (own, main, hotbar) = regions(layout);
+    let player: Vec<usize> = main.clone().chain(hotbar.clone()).collect();
+    if slot < own {
+        return first_taking(layout, slots, player.iter(), item);
+    }
+    if layout != Layout::PlayerMenu && own > 0 {
+        let container: Vec<usize> = (0..own)
+            .filter(|&s| !layout.is_output(s) && layout.may_pickup(s))
+            .collect();
+        if let Some(found) = first_taking(layout, slots, container.iter(), item) {
+            return Some(found);
+        }
+    }
+    if main.contains(&slot) {
+        first_taking(layout, slots, hotbar.iter(), item)
+    } else if hotbar.contains(&slot) {
+        first_taking(layout, slots, main.iter(), item)
+    } else {
+        first_taking(layout, slots, player.iter(), item)
+    }
+}
+
+fn tweak_send(
+    menu: &mut MenuModel,
+    layout: Layout,
+    click: SlotClick,
+    slot: usize,
+    out: &mut Vec<InvAction>,
+) {
+    apply_click(Mode::Protocol, layout, click, slot, menu, out);
+}
+
+fn tweak_push(layout: Layout, menu: &mut MenuModel, slot: usize, out: &mut Vec<InvAction>) {
+    let stack = menu.slots.get(slot).cloned().unwrap_or_default();
+    if stack.is_empty() {
+        return;
+    }
+    if layout.is_output(slot) {
+        let targets = output_targets(layout, &menu.slots, &stack.item);
+        let mut room = 0u16;
+        for &target in &targets {
+            room += u16::from(slot_room(layout, &menu.slots, target, &stack.item));
+        }
+        if room < u16::from(stack.count) {
+            return;
+        }
+        tweak_send(menu, layout, SlotClick::Pickup { right: false }, slot, out);
+        let mut remaining = stack.count;
+        for target in targets {
+            if remaining == 0 {
+                break;
+            }
+            let take = slot_room(layout, &menu.slots, target, &stack.item).min(remaining);
+            if take == 0 {
+                continue;
+            }
+            tweak_send(
+                menu,
+                layout,
+                SlotClick::Pickup { right: false },
+                target,
+                out,
+            );
+            remaining = remaining.saturating_sub(take);
+        }
+        return;
+    }
+    let Some(target) = quick_target(layout, &menu.slots, slot, &stack.item) else {
+        return;
+    };
+    tweak_send(menu, layout, SlotClick::Pickup { right: false }, slot, out);
+    tweak_send(menu, layout, SlotClick::Pickup { right: true }, target, out);
+    if stack.count > 1 {
+        tweak_send(menu, layout, SlotClick::Pickup { right: false }, slot, out);
+    }
+}
+
+fn tweak_pull(layout: Layout, menu: &mut MenuModel, slot: usize, out: &mut Vec<InvAction>) {
+    let stack = menu.slots.get(slot).cloned().unwrap_or_default();
+    if stack.is_empty() || !slot_takes_one(layout, &menu.slots, slot, &stack.item) {
+        return;
+    }
+    let Some(source) = other_side(layout, &menu.slots, slot, &stack.item) else {
+        return;
+    };
+    let count = menu.slots[source].count;
+    tweak_send(
+        menu,
+        layout,
+        SlotClick::Pickup { right: false },
+        source,
+        out,
+    );
+    tweak_send(menu, layout, SlotClick::Pickup { right: true }, slot, out);
+    if count > 1 {
+        tweak_send(
+            menu,
+            layout,
+            SlotClick::Pickup { right: false },
+            source,
+            out,
+        );
+    }
+}
+
+fn tweak_wheel(
+    input: &GuiInput,
+    snap: &Snapshot,
+    layout: Layout,
+    slot: Option<usize>,
+    state: &mut SlotState,
+    cursor: &SlotStack,
+    out: &mut Vec<InvAction>,
+) {
+    if !tweaks_on(layout, snap)
+        || !crate::modules::inventory_tweaks::mouse_tweaks_wheel()
+        || layout.mode(snap.gamemode) != Mode::Protocol
+        || !cursor.is_empty()
+        || state.wheel_on_bundle
+    {
+        state.tweak_wheel = 0.0;
+        return;
+    }
+    let Some(slot) = slot else {
+        state.tweak_wheel = 0.0;
+        return;
+    };
+    if input.scroll == 0.0 {
+        return;
+    }
+    state.tweak_wheel += input.scroll;
+    let whole = state.tweak_wheel.trunc();
+    state.tweak_wheel -= whole;
+    if whole == 0.0 {
+        return;
+    }
+    let mut menu = MenuModel::for_layout(layout, snap, cursor.clone());
+    let steps = whole.abs().min(8.0) as u32;
+    for _ in 0..steps {
+        if whole < 0.0 {
+            tweak_push(layout, &mut menu, slot, out);
+        } else {
+            tweak_pull(layout, &mut menu, slot, out);
+        }
+    }
+    state.drag.clear();
+    state.menu_preview.set(menu.slots, snap);
+    state.set_cursor(menu.cursor, snap);
 }
 
 fn drag_slot_count(kind: DragKind, slots: usize, carried: &SlotStack, existing: u8, cap: u8) -> u8 {
@@ -1528,6 +1859,7 @@ pub fn panel(
     }
 
     let mut cursor = state.cursor(snap);
+    tweak_wheel(ctx.input, snap, layout, hovered_index, state, &cursor, out);
 
     let click_slot = hovered_index.filter(|_| !state.clicks_held());
     let drag_consumed_click = drag_step(ctx, snap, layout, click_slot, state, &mut cursor, out);
@@ -1656,11 +1988,23 @@ fn shift_drag(
     state.shift_drag_last = Some(i);
     if input.left_click
         || mode != Mode::Protocol
-        || !cursor.is_empty()
         || snap.slot(i).is_empty()
         || !layout.may_pickup(i)
-        || !crate::modules::inventory_tweaks::shift_drag()
     {
+        return;
+    }
+    let tweaks = tweaks_on(layout, snap);
+    if !cursor.is_empty() {
+        if !tweaks || !same_kind(snap.slot(i), cursor) {
+            return;
+        }
+        out.push(InvAction::Click(click_operation(
+            SlotClick::QuickMove { right: false },
+            i,
+        )));
+        return;
+    }
+    if !crate::modules::inventory_tweaks::shift_drag() && !tweaks {
         return;
     }
     let click = GuiInput {
@@ -1797,11 +2141,15 @@ pub(crate) fn drag_step(
         && !state.drag.slots.contains(&slot)
     {
         let kind = state.drag.kind.expect("checked active");
-        let room = kind == DragKind::Middle || (cursor.count as usize) > state.drag.slots.len();
         let target = snap.slot(slot);
+        let matching = same_kind(target, cursor);
+        let gather = tweaks_on(layout, snap) && kind == DragKind::Left && matching;
+        let room =
+            kind == DragKind::Middle || (cursor.count as usize) > state.drag.slots.len() || gather;
         let replaceable = target.is_empty()
             || (target.item == cursor.item
                 && target.extra.potion == cursor.extra.potion
+                && target.raw == cursor.raw
                 && target.count < slot_capacity(layout, slot, cursor.item));
         if room && replaceable && layout.may_place(slot, cursor.item) {
             state.drag.slots.push(slot);
@@ -1857,6 +2205,37 @@ pub(crate) fn drag_step(
 
     if cursor.is_empty() {
         return consumed;
+    }
+    if tweaks_on(layout, snap) && kind == DragKind::Left && !slots.is_empty() {
+        let mut total = u16::from(cursor.count);
+        let mut all_matching = true;
+        for &slot in &slots {
+            let stack = snap.slot(slot);
+            if !same_kind(stack, cursor) {
+                all_matching = false;
+                break;
+            }
+            total += u16::from(stack.count);
+        }
+        if all_matching && total <= u16::from(item_max_stack(&cursor.item)) {
+            state.drag.clear();
+            let mut menu = MenuModel::for_layout(layout, snap, cursor.clone());
+            for &slot in &slots {
+                for _ in 0..2 {
+                    apply_click(
+                        Mode::Protocol,
+                        layout,
+                        SlotClick::Pickup { right: false },
+                        slot,
+                        &mut menu,
+                        out,
+                    );
+                }
+            }
+            state.menu_preview.set(menu.slots, snap);
+            *cursor = menu.cursor;
+            return true;
+        }
     }
     if slots.len() < 2 {
         if kind == DragKind::Middle {

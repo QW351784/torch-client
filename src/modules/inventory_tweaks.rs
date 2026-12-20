@@ -101,6 +101,14 @@ pub fn shift_drag() -> bool {
     on() && store().flag(setting::SHIFT_DRAG)
 }
 
+pub fn mouse_tweaks() -> bool {
+    on() && store().flag(setting::MOUSE_TWEAKS)
+}
+
+pub fn mouse_tweaks_wheel() -> bool {
+    mouse_tweaks() && store().flag(setting::MOUSE_TWEAKS_WHEEL)
+}
+
 pub fn uncapped_bundles() -> bool {
     on() && store().flag(setting::UNCAP_BUNDLE)
 }
