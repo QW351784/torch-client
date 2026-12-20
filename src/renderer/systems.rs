@@ -991,6 +991,7 @@ fn poll_shared_state(
             };
         transform.rotation *= view.hurt_tilt.inverse();
     }
+    super::dynamic_lights::collect(&state, &view, gui.options.dynamic_lights);
 
     state.profiling.record_lock_wait(lock_wait_ms);
     if *last_poll_ms > 0.0 {
@@ -1136,6 +1137,7 @@ fn refresh_frame_view(
     let mut state = shared.0.lock().unwrap();
     sync_bot_options(&mut state, &gui, &camera);
     view.fill(&state, false);
+    super::dynamic_lights::clear();
 }
 
 fn env_budget(lock: &'static OnceLock<usize>, name: &str, default: usize) -> usize {

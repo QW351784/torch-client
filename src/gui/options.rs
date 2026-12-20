@@ -74,6 +74,7 @@ mod tr {
         smooth_chat = "options.smoothChat",
         hide_chat_indicator = "options.hideChatIndicator",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
+        dynamic_lights = "options.dynamicLights",
         ui_sound_reserve = "options.uiSoundReserve",
         inactivity_fps_limit = "options.inactivityFpsLimit",
         inactivity_afk = "options.inactivityFpsLimit.afk",
@@ -2646,6 +2647,9 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         tr::merge_namespaced_splashes(),
         merge_namespaced_splashes
     );
+
+    let (x, y) = cell(1.0, Y_GAME_ROW_3);
+    opt_toggle!(p, ctx, state; x, y, tr::dynamic_lights(), dynamic_lights);
 
     header(p, Y_CHAT_HEADER, tr::chat_header());
 

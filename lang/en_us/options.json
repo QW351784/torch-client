@@ -152,6 +152,7 @@
     "options.smoothChat": "Smooth chat",
     "options.hideChatIndicator": "Hide chat indicator",
     "options.mergeNamespacedSplashes": "Merge namespaced splashes",
+    "options.dynamicLights": "Dynamic lights",
     "options.uiSoundReserve": "Reserve voices for UI sounds",
     "options.musicPage": "Music...",
     "options.musicPage.title": "Music",

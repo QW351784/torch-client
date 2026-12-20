@@ -91,6 +91,7 @@
   "options.smoothChat": "Плавный чат",
   "options.hideChatIndicator": "Скрыть индикатор чата",
   "options.mergeNamespacedSplashes": "Объединять сплэши всех пространств имён",
+  "options.dynamicLights": "Динамическое освещение",
   "options.uiSoundReserve": "Резервировать голоса для звуков интерфейса",
   "options.musicPage": "Музыка...",
   "options.musicPage.title": "Музыка",

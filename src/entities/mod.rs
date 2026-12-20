@@ -1469,7 +1469,14 @@ pub(crate) fn entity_levels(
     use crate::renderer::lightmap::{cell_of, levels_in};
     let eye = [st.pos[0], st.pos[1] + f64::from(st.eye_height), st.pos[2]];
     let (block, sky) = levels_in(light, cell_of(eye));
-    (block_light_level(st, block), sky)
+    let center = [
+        st.pos[0],
+        st.pos[1] + f64::from(st.bounding_box_height) * 0.5,
+        st.pos[2],
+    ];
+    let block = block_light_level(st, block)
+        .max(crate::renderer::dynamic_lights::block_level_at(center));
+    (block, sky)
 }
 
 fn block_model_levels(light: &crate::lighting::level::LightMap, st: &EntityState) -> (u8, u8) {

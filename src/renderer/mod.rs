@@ -33,6 +33,7 @@ mod atlas_meta;
 pub(crate) mod benchmark;
 pub mod clouds;
 pub mod dimension;
+pub mod dynamic_lights;
 mod empty_mesh;
 pub(crate) mod endflash;
 pub mod entity_material;

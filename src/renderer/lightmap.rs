@@ -238,7 +238,9 @@ pub fn entity_light(state: &State, eye: [f64; 3], on_fire: bool) -> CellLight {
 
 pub fn entity_light_in(state: &State, light: &LightMap, eye: [f64; 3], on_fire: bool) -> CellLight {
     let (block, sky) = levels_in(light, cell_of(eye));
-    cell_light(state, fire_block_light(block, on_fire), sky)
+    let block = fire_block_light(block, on_fire)
+        .max(crate::renderer::dynamic_lights::block_level_at(eye));
+    cell_light(state, block, sky)
 }
 
 fn to_linear(c: f32) -> f32 {

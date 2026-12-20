@@ -12,8 +12,23 @@ struct TerrainParams {
     wave_phase: vec4<f32>,
     wind_plant_phase: vec4<f32>,
     wind_leaf_phase: vec4<f32>,
+    dynamic_count: vec4<u32>,
+    dynamic_lights: array<vec4<f32>, 16>,
 }
 @group(2) @binding(4) var<uniform> params: TerrainParams;
+
+const DYNAMIC_LIGHT_MAX: u32 = 16u;
+
+fn dynamic_block_light(world_position: vec3<f32>) -> f32 {
+    var best = 0.0;
+    let count = min(params.dynamic_count.x, DYNAMIC_LIGHT_MAX);
+    for (var i = 0u; i < count; i = i + 1u) {
+        let light = params.dynamic_lights[i];
+        let d = length(world_position - light.xyz);
+        best = max(best, light.w - d);
+    }
+    return best;
+}
 
 struct SlotMeta { min: vec3<f32>, first_index: u32, max: vec3<f32>, index_count: u32, origin: vec3<i32>, base_vertex: u32, solid_count: u32, flags: u32, pool: u32, cutout_first: u32, faces: array<vec4<u32>, 2>, }
 #ifdef META_TEXTURE

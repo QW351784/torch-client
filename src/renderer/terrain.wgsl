@@ -3,7 +3,8 @@
 #import client::terrain_common::{
     atlas_texture, atlas_sampler, lightmap_texture, lightmap_sampler, params, section_origin, MATERIAL_LEAF,
     MATERIAL_PLANT, WIND_SPEED, wind_offset, wind_frequency, wind_phase, wind_weight, vanilla_fog,
-    encode_srgb, decode_srgb, sample_lightmap, decode_tint, chunk_visibility, chunk_fade_alpha, chunk_fade
+    encode_srgb, decode_srgb, sample_lightmap, decode_tint, chunk_visibility, chunk_fade_alpha, chunk_fade,
+    dynamic_block_light
 }
 
 #ifdef FANCY_SHADERS
@@ -146,13 +147,17 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     out.color = vec4(decode_tint(vertex.color.rgb), vertex.color.a);
 
     let light_level = vertex.light.xy * 255.0;
+    let dynamic_level = clamp(dynamic_block_light(world_position.xyz), 0.0, 15.0) * 17.0;
+    let block_coord = max(light_level.x, dynamic_level);
     let floor_light = sample_lightmap(vec2(0.0)).rgb;
-    let block_light = max(sample_lightmap(vec2(light_level.x, 0.0)).rgb - floor_light, vec3(0.0));
+    let block_light = max(sample_lightmap(vec2(block_coord, 0.0)).rgb - floor_light, vec3(0.0));
     out.torch = floor_light + block_light * BLOCK_GAIN;
     out.sky = max(sample_lightmap(vec2(0.0, light_level.y)).rgb - floor_light, vec3(0.0));
 #else
     let shaded = vec4(decode_tint(vertex.color.rgb) * vertex.color.a, 1.0);
-    out.color = shaded * sample_lightmap(vertex.light.xy * 255.0);
+    let light_level = vertex.light.xy * 255.0;
+    let dynamic_level = clamp(dynamic_block_light(world_position.xyz), 0.0, 15.0) * 17.0;
+    out.color = shaded * sample_lightmap(vec2(max(light_level.x, dynamic_level), light_level.y));
 #endif
 
     return out;

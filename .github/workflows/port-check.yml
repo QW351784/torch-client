@@ -50,3 +50,6 @@ jobs:
       - name: Test Keystrokes HUD state
         run: cargo test --lib keystrokes
 
+      - name: Test dynamic lights
+        run: cargo test --lib dynamic_lights
+

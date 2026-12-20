@@ -165,11 +165,15 @@ struct ParamsUniform {
     wave_phase: [f32; 4],
     wind_plant_phase: [f32; 4],
     wind_leaf_phase: [f32; 4],
+    dynamic_count: [u32; 4],
+    dynamic_lights: [[f32; 4]; crate::renderer::dynamic_lights::MAX_LIGHTS],
 }
 
 const PARAMS_SIZE: u64 = size_of::<ParamsUniform>() as u64;
 
 const _: () = assert!(std::mem::offset_of!(ParamsUniform, origin) == 48);
+const _: () = assert!(std::mem::offset_of!(ParamsUniform, dynamic_count) == 112);
+const _: () = assert!(size_of::<ParamsUniform>() == 384);
 
 const WIND_FREQ_PLANT: f64 = 0.42;
 const WIND_FREQ_LEAF: f64 = 0.05;
@@ -915,6 +919,7 @@ pub fn prepare_params(
     let origin = origin.block();
     let (color, ramps) = fog.iter().next().map(fog_values).unwrap_or_default();
     let (wave_phase, wind_plant_phase, wind_leaf_phase) = noise_phases(origin);
+    let (dynamic_count, dynamic_lights) = crate::renderer::dynamic_lights::terrain_uniform(origin);
     let values = ParamsUniform {
         misc: [
             params.cutoff,
@@ -928,6 +933,8 @@ pub fn prepare_params(
         wave_phase,
         wind_plant_phase,
         wind_leaf_phase,
+        dynamic_count,
+        dynamic_lights,
     };
     queue.write_buffer(&buffer.0, 0, bytemuck::bytes_of(&values));
 }

@@ -680,6 +680,7 @@ pub struct GuiOptions {
     pub smooth_chat: bool,
     pub hide_chat_indicator: bool,
     pub merge_namespaced_splashes: bool,
+    pub dynamic_lights: bool,
     pub ui_sound_reserve: bool,
     pub clouds: crate::renderer::clouds::CloudStatus,
     pub particles: crate::util::particles::ParticleStatus,
@@ -1165,6 +1166,9 @@ impl GuiOptions {
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            dynamic_lights: value("dynamicLights")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             ui_sound_reserve: value("uiSoundReserve")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1542,6 +1546,7 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "smoothChat": options.smooth_chat,
         "hideChatIndicator": options.hide_chat_indicator,
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
+        "dynamicLights": options.dynamic_lights,
         "uiSoundReserve": options.ui_sound_reserve,
         "renderClouds": options.clouds.serialized_name(),
         "particles": options.particles.serialized_name(),

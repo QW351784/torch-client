@@ -2168,6 +2168,17 @@ impl EntityAnim {
         self.sampled.leash_holder
     }
 
+    /// Main hand, off hand and dropped-item ids used by dynamic lights.
+    pub fn light_ids(&self) -> (&'static str, &'static str, &'static str) {
+        let shared = &self.sampled.shared;
+        let item = if self.kind == EntityKind::Item {
+            shared.item.id
+        } else {
+            ""
+        };
+        (shared.main_hand.id, shared.off_hand.id, item)
+    }
+
     pub fn outline(&self) -> u32 {
         self.sampled.outline
     }
