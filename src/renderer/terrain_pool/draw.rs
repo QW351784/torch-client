@@ -1092,10 +1092,9 @@ mod tests {
         let start = source.find("struct TerrainParams {").expect("declared");
         let end = start + source[start..].find('}').expect("closed");
         let declaration = source[start..=end].split_whitespace().collect::<String>();
-        assert_eq!(
-            declaration.matches("vec4<").count() * 16,
-            size_of::<ParamsUniform>()
-        );
+        let fixed = declaration.matches("vec4<").count();
+        let arrays = declaration.matches("array<vec4<f32>,16>").count();
+        assert_eq!((fixed - arrays + arrays * 16) * 16, size_of::<ParamsUniform>());
         assert!(declaration.contains("origin:vec4<i32>"));
     }
 
