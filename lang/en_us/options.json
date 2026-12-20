@@ -154,6 +154,7 @@
     "options.chatTimestamps": "Chat timestamps",
     "options.chatCompact": "Compact chat",
     "options.chatCopy": "Copy message on click",
+    "options.chatSearch": "Chat search",
     "options.mergeNamespacedSplashes": "Merge namespaced splashes",
     "options.dynamicLights": "Dynamic lights",
     "options.wheelCyclesSettings": "Wheel cycles settings",

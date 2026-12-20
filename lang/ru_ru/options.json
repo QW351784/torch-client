@@ -93,6 +93,7 @@
   "options.chatTimestamps": "Время в чате",
   "options.chatCompact": "Компактный чат",
   "options.chatCopy": "Копировать сообщение по клику",
+  "options.chatSearch": "Поиск по чату",
   "options.mergeNamespacedSplashes": "Объединять сплэши всех пространств имён",
   "options.dynamicLights": "Динамическое освещение",
   "options.wheelCyclesSettings": "Колесо меняет настройки",

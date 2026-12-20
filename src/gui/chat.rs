@@ -93,6 +93,8 @@ pub struct ChatQol {
     pub compact: bool,
     /// In the open chat, a click on a message with no click action of its own copies its text.
     pub copy: bool,
+    /// Ctrl+F in the open chat filters the messages by the text in the box.
+    pub search: bool,
 }
 
 fn local_time_now() -> (u8, u8) {
@@ -150,6 +152,10 @@ pub struct ChatState {
     warning: Option<(String, u32)>,
     qol_timestamps: bool,
     copy_on_click: bool,
+    search_enabled: bool,
+    search_active: bool,
+    search_aside: String,
+    search_filter: Option<String>,
     tag_tooltip: Option<(u64, Vec<Vec<Span>>)>,
     link_prompt: Option<String>,
     command_prompt: Option<crate::gui::confirmcommand::CommandPrompt>,
@@ -186,6 +192,10 @@ impl Default for ChatState {
             warning: None,
             qol_timestamps: false,
             copy_on_click: false,
+            search_enabled: false,
+            search_active: false,
+            search_aside: String::new(),
+            search_filter: None,
             tag_tooltip: None,
             link_prompt: None,
             command_prompt: None,
@@ -231,6 +241,7 @@ impl ChatState {
     }
 
     pub fn open(&mut self, prefix: &str) {
+        self.cancel_search();
         self.field.input.set_text(prefix);
         self.field.input.focused = true;
         self.just_opened = true;
@@ -247,11 +258,59 @@ impl ChatState {
         self.field.hide()
     }
 
+    pub fn search_active(&self) -> bool {
+        self.search_active
+    }
+
+    fn toggle_search(&mut self) {
+        if self.search_active {
+            self.stop_search();
+            return;
+        }
+        self.search_aside = self.field.input.text.clone();
+        self.search_active = true;
+        self.field.input.set_text("");
+        self.field.suggest = suggestions::State::default();
+    }
+
+    /// Leaves search and puts back the text that was in the box before it started.
+    pub fn stop_search(&mut self) {
+        if !self.search_active {
+            return;
+        }
+        self.search_active = false;
+        let aside = std::mem::take(&mut self.search_aside);
+        self.field.input.set_text(&aside);
+        self.field.suggest = suggestions::State::default();
+    }
+
+    /// Leaves search without putting the draft back (the chat is closing or losing focus).
+    fn cancel_search(&mut self) {
+        if self.search_active {
+            self.search_active = false;
+            self.search_aside.clear();
+        }
+    }
+
+    fn set_search(&mut self, font: &Font, query: Option<&str>, qol: ChatQol) {
+        let next = query
+            .map(str::to_lowercase)
+            .filter(|q| !q.trim().is_empty());
+        if self.search_filter == next {
+            return;
+        }
+        self.search_filter = next;
+        self.scroll = 0;
+        self.new_message_since_scroll = false;
+        self.rewrap(font, qol);
+    }
+
     pub fn dismiss_link_prompt(&mut self) -> bool {
         self.link_prompt.take().is_some() | self.command_prompt.take().is_some()
     }
 
     pub fn close(&mut self) {
+        self.cancel_search();
         self.field.input.clear();
         self.field.input.focused = false;
         self.selection = None;
@@ -374,6 +433,17 @@ impl ChatState {
         if msg.tag == ChatTag::Modified {
             width -= TAG_ICON_RESERVE;
         }
+        let whole: Arc<str> = msg
+            .spans
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect::<String>()
+            .into();
+        if let Some(query) = &self.search_filter
+            && !whole.to_lowercase().contains(query.as_str())
+        {
+            return 0;
+        }
         let mut displayed = msg.spans.clone();
         if qol.timestamps {
             let (h, m) = msg.time;
@@ -391,12 +461,6 @@ impl ChatState {
                 crate::text::GRAY,
             ));
         }
-        let whole: Arc<str> = msg
-            .spans
-            .iter()
-            .map(|s| s.text.as_str())
-            .collect::<String>()
-            .into();
         let mut wrapped = font.wrap(&displayed, width);
         if wrapped.is_empty() {
             wrapped.push(Vec::new());
@@ -433,11 +497,11 @@ impl ChatState {
     }
 
     fn rewrap(&mut self, font: &Font, qol: ChatQol) {
-        let messages = std::mem::take(&mut self.messages);
+        let mut messages = std::mem::take(&mut self.messages);
         self.lines.clear();
         self.selection = None;
-        for msg in messages.iter().rev() {
-            self.wrap_into_display(msg, font, qol);
+        for msg in messages.iter_mut().rev() {
+            msg.wrapped = self.wrap_into_display(msg, font, qol);
         }
         self.messages = messages;
     }
@@ -745,6 +809,13 @@ pub fn draw(
 ) {
     let tick = p.frame;
     chat.copy_on_click = qol.copy;
+    chat.search_enabled = qol.search;
+    if !qol.search && chat.search_active {
+        chat.stop_search();
+    }
+    if !focused && chat.search_active {
+        chat.cancel_search();
+    }
     chat.field.input.focused = focused;
     chat.field.input.keyboard = if chat.field.input.text.starts_with('/') {
         crate::platform::keyboard::Kind::Plain
@@ -790,6 +861,11 @@ pub fn draw(
     if focused && !prompt_up {
         handle_input(p, chat, ctx, shared);
     }
+    let query = (focused && chat.search_active).then(|| chat.field.input.text.clone());
+    {
+        let font = &p.atlas.font;
+        chat.set_search(font, query.as_deref(), qol);
+    }
 
     if visible {
         draw_lines(p, chat, ctx, focused, smooth, hide_indicator);
@@ -797,7 +873,9 @@ pub fn draw(
 
     if focused {
         draw_input(p, chat, ctx);
-        suggestions::draw(p, &mut chat.field, ctx, SUGGEST, suggest_anchor(ctx));
+        if !chat.search_active {
+            suggestions::draw(p, &mut chat.field, ctx, SUGGEST, suggest_anchor(ctx));
+        }
         if visible && !prompt_up && !draw_span_tooltip(p, chat, ctx, advanced_tooltips) {
             draw_tag_tooltip(p, chat, ctx);
         }
@@ -947,6 +1025,14 @@ fn click_span(
 fn handle_input(p: &mut Painter, chat: &mut ChatState, ctx: &ScreenCtx, shared: &SharedMutex) {
     let input: &GuiInput = ctx.input;
     let bottom = chat_bottom(ctx);
+    if chat.search_enabled && input.ctrl && input.pressed_key == Some(bevy::prelude::KeyCode::KeyF) {
+        chat.toggle_search();
+        return;
+    }
+    if chat.search_active && input.enter {
+        chat.stop_search();
+        return;
+    }
 
     let mut consumed = {
         let font = &p.atlas.font;
@@ -967,7 +1053,7 @@ fn handle_input(p: &mut Painter, chat: &mut ChatState, ctx: &ScreenCtx, shared: 
         chat.scroll_by(-page);
     }
 
-    if !consumed.up_down {
+    if !consumed.up_down && !chat.search_active {
         if input.up_arrow {
             move_in_history(chat, -1);
         }
@@ -1116,6 +1202,10 @@ fn handle_input(p: &mut Painter, chat: &mut ChatState, ctx: &ScreenCtx, shared: 
         crate::platform::clipboard::offer(selection.map(|_| chat.selected_text()));
     }
 
+    if chat.search_active {
+        chat.field.hide();
+        return;
+    }
     let font = &p.atlas.font;
     chat.field
         .refresh(font, shared, SUGGEST, suggest_anchor(ctx));
@@ -1244,6 +1334,22 @@ fn draw_lines(
 
     if focused && total > 0 {
         draw_scrollbar(p, chat, bottom, drawn, total);
+    }
+    if focused && chat.search_active {
+        let entry_bottom = bottom - visible as f32 * LINE_HEIGHT;
+        let entry_top = entry_bottom - LINE_HEIGHT;
+        p.fill(
+            0.0,
+            entry_top,
+            chat.wrapped_at + MESSAGE_INDENT + 8.0,
+            LINE_HEIGHT,
+            argb(BG_ALPHA, 0x000000),
+        );
+        let label = [Span::colored(
+            crate::lang::tr!("modmsg.chat.search"),
+            crate::text::YELLOW,
+        )];
+        p.text(&label, MESSAGE_INDENT, entry_bottom - TEXT_RISE, true);
     }
 }
 
@@ -1930,6 +2036,7 @@ pub(crate) mod tests {
             timestamps: true,
             compact: true,
             copy: false,
+            search: false,
         };
         chat.push_entries(vec![entry(), entry(), entry()], &atlas.font, 0, qol);
         assert_eq!(chat.messages.len(), 1);
@@ -1959,6 +2066,7 @@ pub(crate) mod tests {
             timestamps: false,
             compact: true,
             copy: false,
+            search: false,
         };
         let mut chat = ChatState::default();
         let signed = |name: &str| ChatEntry {
@@ -1990,5 +2098,48 @@ pub(crate) mod tests {
             qol,
         );
         assert_eq!(chat.messages.len(), 2);
+    }
+
+    #[test]
+    fn chat_qol_search_filters_and_restores_draft() {
+        use crate::gui::atlas::build_gui_atlas;
+        let atlas = build_gui_atlas(&crate::assets_root());
+        let mut chat = ChatState::default();
+        let entry = |text: &str| ChatEntry {
+            spans: vec![Span::new(text)],
+            events: None,
+            tag: ChatTag::System,
+            original: None,
+        };
+        let qol = ChatQol {
+            timestamps: false,
+            compact: false,
+            copy: false,
+            search: true,
+        };
+        chat.push_entries(
+            vec![entry("apple"), entry("banana"), entry("pineapple")],
+            &atlas.font,
+            0,
+            qol,
+        );
+        chat.open("draft text");
+        chat.toggle_search();
+        assert!(chat.search_active());
+        assert_eq!(chat.field.input.text, "");
+        chat.field.input.set_text("APP");
+        let query = chat.field.input.text.clone();
+        chat.set_search(&atlas.font, Some(&query), qol);
+        assert_eq!(chat.lines.len(), 2);
+        let shown: Vec<String> = chat.lines.iter().map(|l| plain_text(&l.spans)).collect();
+        assert!(shown.iter().any(|t| t == "apple"));
+        assert!(shown.iter().any(|t| t == "pineapple"));
+        assert!(!shown.iter().any(|t| t == "banana"));
+
+        chat.stop_search();
+        assert!(!chat.search_active());
+        assert_eq!(chat.field.input.text, "draft text");
+        chat.set_search(&atlas.font, None, qol);
+        assert_eq!(chat.lines.len(), 3);
     }
 }

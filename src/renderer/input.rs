@@ -1829,7 +1829,13 @@ pub(super) fn toggle_screen(
             None
         }
     } else if state.screen == Screen::Chat {
-        if (close_key || submit_key) && state.chat.dismiss_link_prompt() {
+        if submit_key && state.chat.search_active() {
+            state.chat.stop_search();
+            None
+        } else if close_key && state.chat.search_active() {
+            state.chat.close();
+            Some(Screen::None)
+        } else if (close_key || submit_key) && state.chat.dismiss_link_prompt() {
             None
         } else if close_key && state.chat.hide_suggestions() {
             None

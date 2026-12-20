@@ -361,6 +361,7 @@ pub fn draw(
                         timestamps: state.options.chat_timestamps,
                         compact: state.options.chat_compact,
                         copy: state.options.chat_copy,
+                        search: state.options.chat_search,
                     },
                     shared,
                 )

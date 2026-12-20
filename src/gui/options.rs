@@ -76,6 +76,7 @@ mod tr {
         chat_timestamps = "options.chatTimestamps",
         chat_compact = "options.chatCompact",
         chat_copy = "options.chatCopy",
+        chat_search = "options.chatSearch",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
@@ -2823,6 +2824,8 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     opt_toggle!(p, ctx, state; x, y, tr::chat_compact(), chat_compact);
     let (x, y) = cell(0.0, Y_CHAT_ROW_3);
     opt_toggle!(p, ctx, state; x, y, tr::chat_copy(), chat_copy);
+    let (x, y) = cell(1.0, Y_CHAT_ROW_3);
+    opt_toggle!(p, ctx, state; x, y, tr::chat_search(), chat_search);
 
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 

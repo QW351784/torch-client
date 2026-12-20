@@ -86,5 +86,6 @@
   "modmsg.hud_panel.reach": "Дистанция удара",
   "modmsg.hud_widget.combo": "Комбо: %s",
   "modmsg.hud_widget.reach": "Дистанция: %s",
-  "modmsg.chat.timestamp": "[%s] "
+  "modmsg.chat.timestamp": "[%s] ",
+  "modmsg.chat.search": "Поиск по чату:"
 }

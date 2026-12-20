@@ -682,6 +682,7 @@ pub struct GuiOptions {
     pub chat_timestamps: bool,
     pub chat_compact: bool,
     pub chat_copy: bool,
+    pub chat_search: bool,
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
@@ -1179,6 +1180,9 @@ impl GuiOptions {
             chat_copy: value("chatCopy")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            chat_search: value("chatSearch")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1577,6 +1581,7 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "chatTimestamps": options.chat_timestamps,
         "chatCompact": options.chat_compact,
         "chatCopy": options.chat_copy,
+        "chatSearch": options.chat_search,
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,
