@@ -217,6 +217,11 @@ const CFG: &[CfgRow] = &[
         label: Key::of("clickgui.config.smooth_rotations"),
         field: |l| &mut l.smooth_rotations,
     },
+    CfgRow::Toggle {
+        name: "Wheel cycles settings",
+        label: Key::of("clickgui.config.wheel_cycles_settings"),
+        field: |l| &mut l.wheel_settings,
+    },
     #[cfg(feature = "audio")]
     CfgRow::Toggle {
         name: "UI Sounds",
@@ -253,6 +258,7 @@ pub(crate) struct Look {
     scrim: bool,
     attack_friends: bool,
     smooth_rotations: bool,
+    wheel_settings: bool,
     #[cfg(feature = "audio")]
     ui_sounds: bool,
     #[cfg(feature = "audio")]
@@ -278,6 +284,7 @@ impl Default for Look {
             scrim: true,
             attack_friends: false,
             smooth_rotations: true,
+            wheel_settings: false,
             #[cfg(feature = "audio")]
             ui_sounds: false,
             #[cfg(feature = "audio")]
@@ -792,6 +799,8 @@ pub struct ClickGuiState {
     tip: Option<(&'static str, f32, f32)>,
     tip_lines: Vec<(usize, usize)>,
     capture_rect: Option<(f32, f32, f32, f32)>,
+    wheel_hits: Vec<(f32, f32, f32, f32)>,
+    wheel_new: Vec<(f32, f32, f32, f32)>,
     placed: bool,
     placed_vw: f32,
     applied: f32,
@@ -863,6 +872,8 @@ impl Default for ClickGuiState {
             tip: None,
             tip_lines: Vec::with_capacity(4),
             capture_rect: None,
+            wheel_hits: Vec::new(),
+            wheel_new: Vec::new(),
             placed: false,
             placed_vw: 0.0,
             applied: look.scale,
@@ -961,6 +972,7 @@ impl ClickGuiState {
     fn contents(&mut self, p: &mut Painter, ui: &Ui) {
         self.tip = None;
         self.hits.clear();
+        self.wheel_new.clear();
         let profile = (store().profile(), crate::modules::hidden::LIST.generation());
         if self.profile_seen != profile {
             self.profile_seen = profile;
@@ -1002,6 +1014,7 @@ impl ClickGuiState {
             self.record(Focus::Bar, x, y, w, h);
         }
         self.tooltip(p, ui);
+        self.wheel_hits = std::mem::take(&mut self.wheel_new);
     }
 
     fn tooltip(&mut self, p: &mut Painter, ui: &Ui) {
@@ -1854,12 +1867,45 @@ impl ClickGuiState {
     ) -> f32 {
         let limit = (content_h - view_h).max(0.0).floor();
         let step = 3.0 * self.look.row_h;
+        let wheel_setting = active && self.look.wheel_settings && self.wheel_over(ui);
         let panel = self.window_mut(window);
-        if active && ui.input.scroll != 0.0 && limit > 0.0 {
+        if active && ui.input.scroll != 0.0 && limit > 0.0 && !wheel_setting {
             panel.scroll -= ui.input.scroll * step;
         }
         panel.scroll = panel.scroll.clamp(0.0, limit);
         panel.scroll
+    }
+
+    fn wheel_over(&self, ui: &Ui) -> bool {
+        let Some(m) = ui.mouse() else {
+            return false;
+        };
+        self.wheel_hits
+            .iter()
+            .any(|&(x, y, w, h)| inside(m, x, y, w, h))
+    }
+
+    fn wheel_ticks(&mut self, ui: &Ui, x: f32, y: f32, w: f32, h: f32, active: bool) -> f32 {
+        if !active {
+            return 0.0;
+        }
+        let (top, bottom) = self.band;
+        let (y0, y1) = (y.max(top), (y + h).min(bottom));
+        if y1 <= y0 {
+            return 0.0;
+        }
+        self.wheel_new.push((x, y0, w, y1 - y0));
+        if !self.look.wheel_settings {
+            return 0.0;
+        }
+        let Some(m) = ui.mouse() else {
+            return 0.0;
+        };
+        if inside(m, x, y0, w, y1 - y0) {
+            ui.input.scroll
+        } else {
+            0.0
+        }
     }
 
     fn outlined(&self) -> Option<ModuleIx> {
@@ -2788,6 +2834,7 @@ impl ClickGuiState {
         active: bool,
     ) -> bool {
         let look = self.look;
+        let ticks = self.wheel_ticks(ui, x, y, w, TOGGLE_H, active);
         if TOUCH && self.lit(ui, x, y, w, TOGGLE_H, active) {
             p.rounded_rect(x - 2.0, y, w + 4.0, TOGGLE_H, 2.0, look.row_hover());
         }
@@ -2800,6 +2847,12 @@ impl ClickGuiState {
             if on { look.text() } else { look.text_dim() },
         );
         kit::pill(p, look, x + w - PILL_W, y + (TOGGLE_H - PILL_H) * 0.5, on);
+        if ticks > 0.0 {
+            return true;
+        }
+        if ticks < 0.0 {
+            return false;
+        }
         on ^ self.press(ui, x, y, w, TOGGLE_H, active)
     }
 
@@ -3109,6 +3162,7 @@ impl ClickGuiState {
     ) -> f32 {
         let look = self.look;
         let mut v = value;
+        let ticks = self.wheel_ticks(ui, x, y, w, SLIDER_H, active);
         let ty = y + TRACK_Y;
         if self.grab(ui, id, 0, x, w, y, active)
             && let Some(t) = self.track_t(ui, x, w)
@@ -3116,6 +3170,9 @@ impl ClickGuiState {
             v = track_value(t, min, max, log);
         }
 
+        if ticks != 0.0 {
+            v = wheel_slider(v, ticks, min, max, decimals, log);
+        }
         let (tw, typed) = self.readout(p, ui, x + w, y, v, min, typed_max, decimals, id, 0, active);
         if let Some(t) = typed {
             v = t;
@@ -3148,7 +3205,23 @@ impl ClickGuiState {
     ) -> (f32, f32) {
         let look = self.look;
         let (mut lo, mut hi) = (low, high);
+        let ticks = self.wheel_ticks(ui, x, y, w, SLIDER_H, active);
         let ty = y + TRACK_Y;
+
+        if ticks != 0.0 {
+            let handle = match self.track_t(ui, x, w) {
+                Some(t) if lo != hi => {
+                    let at = |v| (t - track_t_of(v, min, max, log)).abs();
+                    u8::from(at(hi) < at(lo))
+                }
+                _ => u8::from(ticks > 0.0),
+            };
+            if handle == 0 {
+                lo = wheel_slider(lo, ticks, min, max, decimals, log).min(hi);
+            } else {
+                hi = wheel_slider(hi, ticks, min, max, decimals, log).max(lo);
+            }
+        }
 
         let nearer = self
             .track_t(ui, x, w)
@@ -3212,8 +3285,14 @@ impl ClickGuiState {
     ) -> u8 {
         let look = self.look;
         let mut index = index;
+        let ticks = self.wheel_ticks(ui, x, y, w, CHOICE_H, active);
         let shown = |i: usize| option_label(options, keys, i);
         let open = self.dropdown == Some(id);
+        if ticks != 0.0 && !open && !options.is_empty() {
+            let n = options.len() as i32;
+            let step = ticks.round() as i32;
+            index = (index as i32 + step).rem_euclid(n) as u8;
+        }
         let box_h = CHOICE_H;
         let hovered = self.lit(ui, x, y, w, box_h, active);
         kit::dropdown_box(
@@ -3393,6 +3472,30 @@ const NUMBER_W: f32 = 30.0;
 const NUMBER_H: f32 = 9.0;
 const NUMBER_LEN: usize = 10;
 const RANGE_SEP: &str = " - ";
+
+fn wheel_slider(v: f32, ticks: f32, min: f32, max: f32, decimals: u8, log: bool) -> f32 {
+    let next = if log && v > 0.0 && min > 0.0 {
+        v * 1.1f32.powf(ticks)
+    } else {
+        let span = (max - min).max(f32::EPSILON);
+        let step = if decimals == 0 {
+            (span / 20.0).round().max(1.0)
+        } else {
+            10f32.powi(-(decimals as i32))
+                * ((span / 20.0) * 10f32.powi(decimals as i32))
+                    .round()
+                    .max(1.0)
+        };
+        v + ticks * step
+    };
+    let snapped = if decimals == 0 {
+        next.round()
+    } else {
+        let m = 10f32.powi(decimals as i32);
+        (next * m).round() / m
+    };
+    snapped.clamp(min, max)
+}
 
 fn track_t_of(v: f32, min: f32, max: f32, log: bool) -> f32 {
     let t = if log {

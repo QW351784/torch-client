@@ -46,6 +46,7 @@ options! {
 static EDGE: Edge = Edge::new(Id::InventoryTweaks);
 
 static OVERRIDE: AtomicBool = AtomicBool::new(false);
+static SORT_DOWN: AtomicBool = AtomicBool::new(false);
 
 const BUTTON_W: f32 = 50.0;
 const GAP: f32 = 2.0;
@@ -121,11 +122,19 @@ pub fn poll_override(keys: &ButtonInput<KeyCode>, buttons: &ButtonInput<MouseBut
             Bound::Mouse(button) => buttons.pressed(button),
         };
     OVERRIDE.store(held, Relaxed);
+    let sort_down = on()
+        && match store().key(setting::SORT_KEY) {
+            Bound::Unbound => false,
+            Bound::Key(code) => keys.pressed(code),
+            Bound::Mouse(button) => buttons.pressed(button),
+        };
+    SORT_DOWN.store(sort_down, Relaxed);
 }
 
 #[derive(Default)]
 pub struct Overlay {
     press: bool,
+    sort_held: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -198,17 +207,29 @@ pub fn mask(
     } else {
         None
     };
+    let held = SORT_DOWN.load(Relaxed);
+    let sort_key = held && !state.inventory_tweaks.sort_held && s.flag(setting::SORT);
+    state.inventory_tweaks.sort_held = held;
     let Some(view) = view else {
         state.inventory_tweaks.press = false;
         return None;
     };
     let input = ctx.input;
 
-    let sort = if input.middle_click && s.flag(setting::SORT) && !snap.is_creative() {
+    let mut sort = if input.middle_click && s.flag(setting::SORT) && !snap.is_creative() {
         state.slots.hovered.and_then(|i| view.part(i))
     } else {
         None
     };
+    if sort.is_none() && sort_key {
+        sort = Some(state.slots.hovered.and_then(|i| view.part(i)).unwrap_or(
+            if view.container == 0 {
+                Part::Player
+            } else {
+                Part::Container
+            },
+        ));
+    }
     if let Some(part) = sort {
         push(shared, Request::Sort(part));
     }

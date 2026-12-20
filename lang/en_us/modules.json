@@ -1259,6 +1259,8 @@
     "modules.inventory_tweaks.FIRST_DELAY.tip": "Milliseconds after Steal, Store or opening before the first stack moves",
     "modules.inventory_tweaks.SORT.name": "Middle-click sort",
     "modules.inventory_tweaks.SORT.tip": "Middle-click a chest, a shulker box or your main inventory to stack and sort that part by item id. Off in creative, where middle click copies",
+    "modules.inventory_tweaks.SORT_KEY.name": "Sort key",
+    "modules.inventory_tweaks.SORT_KEY.tip": "Sorts the part under the cursor, or the storage when over no slot, with any slot screen open",
     "modules.inventory_tweaks.STEAL_DROP.name": "Steal drops",
     "modules.inventory_tweaks.STEAL_DROP.tip": "Steal throws each stack on the ground instead of taking it",
     "modules.inventory_tweaks.SHIFT_DRAG.name": "Shift-drag move",

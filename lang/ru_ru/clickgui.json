@@ -108,5 +108,6 @@
   "clickgui.explore.load_failed": "Не удалось загрузить список модов: %s",
   "clickgui.explore.retry": "Повторить",
   "clickgui.explore.installed": "Установлено",
-  "clickgui.explore.update": "Обновить"
+  "clickgui.explore.update": "Обновить",
+  "clickgui.config.wheel_cycles_settings": "Колесо меняет настройки"
 }

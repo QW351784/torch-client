@@ -2707,6 +2707,9 @@ modules! {
         SORT: "Middle-click sort",
             "Middle-click a chest, a shulker box or your main inventory to stack and sort that part by item id. Off in creative, where middle click copies",
             Toggle { on: true };
+        SORT_KEY: "Sort key",
+            "Sorts the part under the cursor, or the storage when over no slot, with any slot screen open",
+            Key { default: Bound::Unbound };
         STEAL_DROP: "Steal drops",
             "Steal throws each stack on the ground instead of taking it",
             Toggle { on: false };
