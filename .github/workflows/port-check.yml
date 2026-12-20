@@ -71,3 +71,6 @@ jobs:
       - name: Test HUD info widgets
         run: cargo test --lib hud_info
 
+      - name: Test chat QoL
+        run: cargo test --lib chat_qol
+

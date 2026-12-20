@@ -357,6 +357,11 @@ pub fn draw(
                     state.advanced_tooltips,
                     state.options.smooth_chat,
                     state.options.hide_chat_indicator,
+                    chat::ChatQol {
+                        timestamps: state.options.chat_timestamps,
+                        compact: state.options.chat_compact,
+                        copy: state.options.chat_copy,
+                    },
                     shared,
                 )
             };

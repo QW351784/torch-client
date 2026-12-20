@@ -679,6 +679,9 @@ pub struct GuiOptions {
     pub spyglass_polar_look: bool,
     pub smooth_chat: bool,
     pub hide_chat_indicator: bool,
+    pub chat_timestamps: bool,
+    pub chat_compact: bool,
+    pub chat_copy: bool,
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
@@ -1167,6 +1170,15 @@ impl GuiOptions {
             hide_chat_indicator: value("hideChatIndicator")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            chat_timestamps: value("chatTimestamps")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            chat_compact: value("chatCompact")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            chat_copy: value("chatCopy")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1562,6 +1574,9 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "spyglassPolarLook": options.spyglass_polar_look,
         "smoothChat": options.smooth_chat,
         "hideChatIndicator": options.hide_chat_indicator,
+        "chatTimestamps": options.chat_timestamps,
+        "chatCompact": options.chat_compact,
+        "chatCopy": options.chat_copy,
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,

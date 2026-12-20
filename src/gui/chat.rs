@@ -83,6 +83,24 @@ fn suggest_anchor(ctx: &ScreenCtx) -> suggestions::Anchor {
 const INTRO_TICKS: f32 = 5.0;
 const INTRO_WIDTH: f32 = 12.0;
 
+/// PvP & HUD's chat options (`chatTimestamps`, `chatCompact`, `chatCopy`), ported from Horizon's
+/// `ChatQol` (LGPL-3.0-or-later).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct ChatQol {
+    /// Show the local time a message came in, before it, in grey.
+    pub timestamps: bool,
+    /// A message equal to the one before it raises that one's count ("(x3)") instead of adding lines.
+    pub compact: bool,
+    /// In the open chat, a click on a message with no click action of its own copies its text.
+    pub copy: bool,
+}
+
+fn local_time_now() -> (u8, u8) {
+    let secs = crate::platform::time::unix_time().as_secs() as i64;
+    let day = crate::platform::time::local_secs(secs).rem_euclid(86_400);
+    ((day / 3_600) as u8, ((day % 3_600) / 60) as u8)
+}
+
 #[derive(Clone)]
 struct Message {
     spans: Vec<Span>,
@@ -90,6 +108,9 @@ struct Message {
     tag: ChatTag,
     original: Option<Arc<str>>,
     added_tick: u32,
+    time: (u8, u8),
+    repeats: u32,
+    wrapped: usize,
 }
 
 struct Line {
@@ -100,6 +121,8 @@ struct Line {
     original: Option<Arc<str>>,
     added_tick: u32,
     end_of_entry: bool,
+    /// The whole message's text, without timestamp or repeat count, for copy on click.
+    message: Arc<str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -125,6 +148,8 @@ pub struct ChatState {
     just_opened: bool,
     offered: Option<(Caret, Caret)>,
     warning: Option<(String, u32)>,
+    qol_timestamps: bool,
+    copy_on_click: bool,
     tag_tooltip: Option<(u64, Vec<Vec<Span>>)>,
     link_prompt: Option<String>,
     command_prompt: Option<crate::gui::confirmcommand::CommandPrompt>,
@@ -159,6 +184,8 @@ impl Default for ChatState {
             just_opened: false,
             offered: None,
             warning: None,
+            qol_timestamps: false,
+            copy_on_click: false,
             tag_tooltip: None,
             link_prompt: None,
             command_prompt: None,
@@ -256,7 +283,13 @@ impl ChatState {
         }
     }
 
-    pub fn push_entries(&mut self, entries: Vec<ChatEntry>, font: &Font, tick: u32) {
+    pub fn push_entries(
+        &mut self,
+        entries: Vec<ChatEntry>,
+        font: &Font,
+        tick: u32,
+        qol: ChatQol,
+    ) {
         for e in entries {
             let msg = Message {
                 spans: e.spans,
@@ -264,12 +297,15 @@ impl ChatState {
                 tag: e.tag,
                 original: e.original.map(Arc::from),
                 added_tick: tick,
+                time: local_time_now(),
+                repeats: 1,
+                wrapped: 0,
             };
-            self.push_message(msg, font);
+            self.push_message(msg, font, qol);
         }
     }
 
-    fn push_message(&mut self, msg: Message, font: &Font) {
+    fn push_message(&mut self, msg: Message, font: &Font, qol: ChatQol) {
         #[cfg(not(target_arch = "wasm32"))]
         crate::diag::session_log::chat(
             &msg.spans
@@ -277,7 +313,31 @@ impl ChatState {
                 .map(|s| s.text.as_str())
                 .collect::<String>(),
         );
-        self.wrap_into_display(&msg, font);
+        let repeats_last = qol.compact
+            && msg.original.is_none()
+            && self.messages.front().is_some_and(|last| {
+                last.original.is_none() && last.tag == msg.tag && last.spans == msg.spans
+            });
+        if repeats_last {
+            let mut last = self.messages.pop_front().unwrap();
+            let shown = last.wrapped.min(self.lines.len());
+            self.lines.drain(..shown);
+            last.repeats += 1;
+            last.added_tick = msg.added_tick;
+            last.time = msg.time;
+            let (scroll, new_since) = (self.scroll, self.new_message_since_scroll);
+            self.scroll = 0;
+            last.wrapped = self.wrap_into_display(&last, font, qol);
+            self.scroll = scroll;
+            self.new_message_since_scroll = new_since;
+            if scroll > 0 {
+                self.scroll_by(last.wrapped as i32 - shown as i32);
+            }
+            self.messages.push_front(last);
+            return;
+        }
+        let mut msg = msg;
+        msg.wrapped = self.wrap_into_display(&msg, font, qol);
         self.messages.push_front(msg);
         while self.messages.len() > MAX_HISTORY {
             self.messages.pop_back();
@@ -298,11 +358,14 @@ impl ChatState {
             tag: ChatTag::Error,
             original: None,
             added_tick: tick,
+            time: local_time_now(),
+            repeats: 1,
+            wrapped: 0,
         };
-        self.push_message(msg, font);
+        self.push_message(msg, font, ChatQol::default());
     }
 
-    fn wrap_into_display(&mut self, msg: &Message, font: &Font) {
+    fn wrap_into_display(&mut self, msg: &Message, font: &Font, qol: ChatQol) -> usize {
         let mut width = if self.wrapped_at > 0.0 {
             self.wrapped_at
         } else {
@@ -311,7 +374,30 @@ impl ChatState {
         if msg.tag == ChatTag::Modified {
             width -= TAG_ICON_RESERVE;
         }
-        let mut wrapped = font.wrap(&msg.spans, width);
+        let mut displayed = msg.spans.clone();
+        if qol.timestamps {
+            let (h, m) = msg.time;
+            displayed.insert(
+                0,
+                Span::colored(
+                    crate::lang::trf!("modmsg.chat.timestamp", format!("{h:02}:{m:02}")),
+                    crate::text::GRAY,
+                ),
+            );
+        }
+        if msg.repeats > 1 {
+            displayed.push(Span::colored(
+                format!(" (x{})", msg.repeats),
+                crate::text::GRAY,
+            ));
+        }
+        let whole: Arc<str> = msg
+            .spans
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect::<String>()
+            .into();
+        let mut wrapped = font.wrap(&displayed, width);
         if wrapped.is_empty() {
             wrapped.push(Vec::new());
         }
@@ -332,6 +418,7 @@ impl ChatState {
                 original: msg.original.clone(),
                 added_tick: msg.added_tick,
                 end_of_entry: i == count - 1,
+                message: whole.clone(),
             });
             self.next_id += 1;
             debug_assert!(
@@ -342,14 +429,15 @@ impl ChatState {
                 self.lines.pop_back();
             }
         }
+        count
     }
 
-    fn rewrap(&mut self, font: &Font) {
+    fn rewrap(&mut self, font: &Font, qol: ChatQol) {
         let messages = std::mem::take(&mut self.messages);
         self.lines.clear();
         self.selection = None;
         for msg in messages.iter().rev() {
-            self.wrap_into_display(msg, font);
+            self.wrap_into_display(msg, font, qol);
         }
         self.messages = messages;
     }
@@ -652,9 +740,11 @@ pub fn draw(
     advanced_tooltips: bool,
     smooth: bool,
     hide_indicator: bool,
+    qol: ChatQol,
     shared: &SharedMutex,
 ) {
     let tick = p.frame;
+    chat.copy_on_click = qol.copy;
     chat.field.input.focused = focused;
     chat.field.input.keyboard = if chat.field.input.text.starts_with('/') {
         crate::platform::keyboard::Kind::Plain
@@ -664,18 +754,20 @@ pub fn draw(
 
     let width = chat_width(ctx.vw);
     let fonts = crate::renderer::reload::generation();
-    if chat.wrapped_at != width || chat.wrapped_fonts != fonts {
+    let qol_changed = chat.qol_timestamps != qol.timestamps;
+    if chat.wrapped_at != width || chat.wrapped_fonts != fonts || qol_changed {
         chat.wrapped_at = width;
         chat.wrapped_fonts = fonts;
+        chat.qol_timestamps = qol.timestamps;
         if !chat.messages.is_empty() {
             let font = &p.atlas.font;
-            chat.rewrap(font);
+            chat.rewrap(font, qol);
         }
     }
 
     if !incoming.is_empty() {
         let font = &p.atlas.font;
-        chat.push_entries(incoming, font, tick);
+        chat.push_entries(incoming, font, tick, qol);
     }
     if let Some(reason) = error {
         let font = &p.atlas.font;
@@ -903,6 +995,13 @@ fn handle_input(p: &mut Painter, chat: &mut ChatState, ctx: &ScreenCtx, shared: 
             if input.left_click && click_span(p, chat, m.x, m.y, bottom, false, shared) {
                 consumed.click = true;
                 chat.mobile_last_tap = None;
+            } else if input.left_click
+                && chat.copy_on_click
+                && let Some(line) = chat.line_under(m.y, bottom)
+            {
+                clipboard_set(&line.message);
+                consumed.click = true;
+                chat.mobile_last_tap = None;
             } else if input.left_click {
                 let hit = chat.line_at(font, m.x, m.y, bottom);
                 let doubled = chat.mobile_last_tap.is_some_and(|(prev, t)| {
@@ -947,6 +1046,13 @@ fn handle_input(p: &mut Painter, chat: &mut ChatState, ctx: &ScreenCtx, shared: 
                 && !over_input
                 && click_span(p, chat, m.x, m.y, bottom, input.shift, shared)
             {
+                consumed.click = true;
+            } else if input.left_click
+                && !over_input
+                && chat.copy_on_click
+                && let Some(line) = chat.line_under(m.y, bottom)
+            {
+                clipboard_set(&line.message);
                 consumed.click = true;
             } else if input.left_click && !over_input {
                 match chat.line_at(&p.atlas.font, m.x, m.y, bottom) {
@@ -1394,6 +1500,7 @@ pub(crate) mod tests {
                 original: None,
                 added_tick: 0,
                 end_of_entry: true,
+                message: Arc::from(""),
             });
         }
         chat.scroll_by(7);
@@ -1455,6 +1562,7 @@ pub(crate) mod tests {
             original: None,
             added_tick: 0,
             end_of_entry: true,
+            message: Arc::from(text),
         }
     }
 
@@ -1495,6 +1603,7 @@ pub(crate) mod tests {
                 .collect(),
             &atlas.font,
             0,
+            ChatQol::default(),
         );
         assert_eq!(chat.lines.len(), 3);
 
@@ -1804,5 +1913,82 @@ pub(crate) mod tests {
         chat.field
             .refresh(&font, &shared, SUGGEST, suggest_anchor(&ctx));
         assert!(chat.field.suggest.list.is_some(), "the popup should be up");
+    }
+
+    #[test]
+    fn chat_qol_compacts_repeated_messages_and_rewraps_timestamps() {
+        use crate::gui::atlas::build_gui_atlas;
+        let atlas = build_gui_atlas(&crate::assets_root());
+        let mut chat = ChatState::default();
+        let entry = || ChatEntry {
+            spans: vec![Span::new("hello")],
+            events: None,
+            tag: ChatTag::System,
+            original: None,
+        };
+        let qol = ChatQol {
+            timestamps: true,
+            compact: true,
+            copy: false,
+        };
+        chat.push_entries(vec![entry(), entry(), entry()], &atlas.font, 0, qol);
+        assert_eq!(chat.messages.len(), 1);
+        assert_eq!(chat.messages[0].repeats, 3);
+        assert_eq!(chat.lines.len(), 1);
+        let text = plain_text(&chat.lines[0].spans);
+        assert!(text.starts_with('['), "timestamp prefix expected: {text}");
+        assert!(text.ends_with(" (x3)"), "repeat count expected: {text}");
+        assert_eq!(&*chat.lines[0].message, "hello");
+
+        chat.rewrap(
+            &atlas.font,
+            ChatQol {
+                timestamps: false,
+                ..qol
+            },
+        );
+        let text = plain_text(&chat.lines[0].spans);
+        assert_eq!(text, "hello (x3)");
+    }
+
+    #[test]
+    fn chat_qol_does_not_compact_signed_or_different_messages() {
+        use crate::gui::atlas::build_gui_atlas;
+        let atlas = build_gui_atlas(&crate::assets_root());
+        let qol = ChatQol {
+            timestamps: false,
+            compact: true,
+            copy: false,
+        };
+        let mut chat = ChatState::default();
+        let signed = |name: &str| ChatEntry {
+            spans: vec![Span::new(name)],
+            events: None,
+            tag: ChatTag::Secure,
+            original: Some(name.to_owned()),
+        };
+        chat.push_entries(vec![signed("a"), signed("a")], &atlas.font, 0, qol);
+        assert_eq!(chat.messages.len(), 2);
+        let mut chat = ChatState::default();
+        chat.push_entries(
+            vec![
+                ChatEntry {
+                    spans: vec![Span::new("a")],
+                    events: None,
+                    tag: ChatTag::System,
+                    original: None,
+                },
+                ChatEntry {
+                    spans: vec![Span::new("b")],
+                    events: None,
+                    tag: ChatTag::System,
+                    original: None,
+                },
+            ],
+            &atlas.font,
+            0,
+            qol,
+        );
+        assert_eq!(chat.messages.len(), 2);
     }
 }

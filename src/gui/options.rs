@@ -73,6 +73,9 @@ mod tr {
         spyglass_polar_look = "options.spyglassPolarLook",
         smooth_chat = "options.smoothChat",
         hide_chat_indicator = "options.hideChatIndicator",
+        chat_timestamps = "options.chatTimestamps",
+        chat_compact = "options.chatCompact",
+        chat_copy = "options.chatCopy",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
@@ -705,7 +708,9 @@ const Y_GAME_ROW_4: f32 = Y_GAME_ROW_3 + ROW_H;
 const Y_CHAT_HEADER: f32 = Y_GAME_ROW_4 + ROW_H;
 const Y_CHAT_ROW_0: f32 = Y_CHAT_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_CHAT_ROW_1: f32 = Y_CHAT_ROW_0 + ROW_H;
-const Y_TOAST_HEADER: f32 = Y_CHAT_ROW_1 + ROW_H;
+const Y_CHAT_ROW_2: f32 = Y_CHAT_ROW_1 + ROW_H;
+const Y_CHAT_ROW_3: f32 = Y_CHAT_ROW_2 + ROW_H;
+const Y_TOAST_HEADER: f32 = Y_CHAT_ROW_3 + ROW_H;
 const Y_TOAST_ROW_0: f32 = Y_TOAST_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_TOAST_ROW_1: f32 = Y_TOAST_ROW_0 + ROW_H;
 
@@ -2811,6 +2816,13 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     let (x, y) = cell(0.0, Y_CHAT_ROW_1);
     opt_toggle!(p, ctx, state; x, y, tr::hide_chat_indicator(), hide_chat_indicator);
+
+    let (x, y) = cell(0.0, Y_CHAT_ROW_2);
+    opt_toggle!(p, ctx, state; x, y, tr::chat_timestamps(), chat_timestamps);
+    let (x, y) = cell(1.0, Y_CHAT_ROW_2);
+    opt_toggle!(p, ctx, state; x, y, tr::chat_compact(), chat_compact);
+    let (x, y) = cell(0.0, Y_CHAT_ROW_3);
+    opt_toggle!(p, ctx, state; x, y, tr::chat_copy(), chat_copy);
 
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 
