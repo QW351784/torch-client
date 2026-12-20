@@ -1901,6 +1901,8 @@ pub struct Snapshot {
     pub latency: Option<i32>,
     /// Address of the connected multiplayer server; `None` in singleplayer.
     pub server_address: Option<String>,
+    /// Held-item count for the ExtraHud widget.
+    pub held_count: Option<crate::modules::extra_hud::HeldCount>,
     pub sidebar: std::sync::Arc<crate::client::tablist::Sidebar>,
     pub boss_bars: std::sync::Arc<Vec<crate::client::bossbar::BossBar>>,
     #[allow(

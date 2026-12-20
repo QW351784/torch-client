@@ -148,6 +148,45 @@ const PANELS: &[Panel] = &[
         label: Key::of("modmsg.hud_panel.speed"),
         draw: super::extra_hud::draw_speed,
     },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/held",
+            label: "",
+            w: super::extra_hud::HELD_W,
+            h: super::extra_hud::HELD_H,
+            anchor: Anchor::TopRight,
+            offset: Vec2::new(6.0, 141.0),
+        },
+        label: Key::of("modmsg.hud_panel.held_count"),
+        draw: super::extra_hud::draw_held,
+    },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/combo",
+            label: "",
+            w: super::extra_hud::COMBO_W,
+            h: super::extra_hud::WIDGET_H,
+            anchor: Anchor::TopRight,
+            offset: Vec2::new(6.0, 163.0),
+        },
+        label: Key::of("modmsg.hud_panel.combo"),
+        draw: super::extra_hud::draw_combo,
+    },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/reach",
+            label: "",
+            w: super::extra_hud::REACH_W,
+            h: super::extra_hud::WIDGET_H,
+            anchor: Anchor::TopRight,
+            offset: Vec2::new(6.0, 184.0),
+        },
+        label: Key::of("modmsg.hud_panel.reach"),
+        draw: super::extra_hud::draw_reach,
+    },
 ];
 #[cfg(not(feature = "click_gui"))]
 const PANELS: &[Panel] = &[];

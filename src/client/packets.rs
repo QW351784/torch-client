@@ -759,6 +759,14 @@ fn animations(packet: &ClientboundGamePacket) {
         }
         ClientboundGamePacket::DamageEvent(p) => {
             on_living_anim(p.entity_id.0, HumanoidAnim::damage, EntityAnim::damage);
+            let own = crate::client::tracking::local_entity_id();
+            let source = p
+                .source_direct_id
+                .0
+                .as_ref()
+                .or(p.source_cause_id.0.as_ref())
+                .map(|id| id.0);
+            crate::modules::extra_hud::note_damage(p.entity_id.0, own, source);
         }
         ClientboundGamePacket::EntityEvent(p) if p.event_id == entity_event::KINETIC_HIT => {
             crate::play::spear::kinetic_hit(p.entity_id.0);

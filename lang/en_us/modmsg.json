@@ -144,5 +144,10 @@
   "modmsg.hud_panel.speed": "Speed",
   "modmsg.hud_widget.ping": "Ping: %s ms",
   "modmsg.hud_widget.speed": "Speed: %s b/s",
-  "modmsg.hud_widget.server": "%s"
+  "modmsg.hud_widget.server": "%s",
+  "modmsg.hud_panel.held_count": "Held item count",
+  "modmsg.hud_panel.combo": "Combo counter",
+  "modmsg.hud_panel.reach": "Reach",
+  "modmsg.hud_widget.combo": "Combo: %s",
+  "modmsg.hud_widget.reach": "Reach: %s"
 }

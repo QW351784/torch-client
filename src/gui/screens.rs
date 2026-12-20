@@ -141,6 +141,15 @@ pub fn draw(
             },
             latency: s.session.tab_list.own_latency,
             server_address: s.session.current_address.clone(),
+            held_count: (!state.screen.is_modal())
+                .then(|| {
+                    crate::modules::extra_hud::held_count(
+                        &s.session.hotbar,
+                        &s.session.menu_slots,
+                        s.session.hotbar_selected as usize,
+                    )
+                })
+                .flatten(),
         }
     };
 

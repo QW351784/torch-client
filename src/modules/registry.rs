@@ -1942,7 +1942,7 @@ modules! {
     }
 
     ExtraHud / extra_hud: Render, Legit,
-        "Adds HUD panels: armor durability, clock, ping, speed and server address" {
+        "Adds HUD panels: armor durability, clock, ping, speed, server address, held count, combo and reach" {
         SHOWN: "Shown",
             "Which armor slots get a box: all four, all four while any is worn, worn pieces, or pieces below the warning",
             Enum<Shown> { default: Shown::NotEmpty };
@@ -1972,6 +1972,12 @@ modules! {
         SPEED: "Speed", "Show how fast you move across the ground, in blocks per second",
             Toggle { on: false };
         SERVER: "Server address", "Show the address of the server you play on; multiplayer only",
+            Toggle { on: false };
+        HELD: "Held item count", "Show how many of the held item you carry, or arrows while holding a bow or crossbow",
+            Toggle { on: false };
+        COMBO: "Combo counter", "Hits in a row the server confirmed, until you are hurt or 3 seconds pass without one",
+            Toggle { on: false };
+        REACH: "Reach", "How far from your eyes your last hit landed, for 3 seconds; only measures, your reach stays the same",
             Toggle { on: false };
     }
 

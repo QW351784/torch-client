@@ -80,5 +80,10 @@
   "modmsg.hud_panel.speed": "Скорость",
   "modmsg.hud_widget.ping": "Пинг: %s мс",
   "modmsg.hud_widget.speed": "Скорость: %s б/с",
-  "modmsg.hud_widget.server": "%s"
+  "modmsg.hud_widget.server": "%s",
+  "modmsg.hud_panel.held_count": "Количество предмета в руке",
+  "modmsg.hud_panel.combo": "Счётчик комбо",
+  "modmsg.hud_panel.reach": "Дистанция удара",
+  "modmsg.hud_widget.combo": "Комбо: %s",
+  "modmsg.hud_widget.reach": "Дистанция: %s"
 }

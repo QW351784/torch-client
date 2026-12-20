@@ -162,3 +162,266 @@ mod tests {
         assert_eq!(s.sample(100.0, 0.0, 0.5), 0);
     }
 }
+
+/// Which stack the held-item count icon shows and how many matching items the player carries.
+#[derive(Clone, Debug)]
+pub struct HeldCount {
+    pub stack: crate::session::SlotStack,
+    pub total: u32,
+}
+
+/// Counts the held item across the main inventory, hotbar and off hand. Bows and crossbows
+/// count arrows instead. Shown only when there are at least two, or when holding a bow/crossbow
+/// (matching Horizon's `held_count`).
+pub fn held_count(
+    hotbar: &[crate::session::SlotStack],
+    menu: &[crate::session::SlotStack],
+    selected: usize,
+) -> Option<HeldCount> {
+    let held = hotbar.get(selected)?;
+    if held.is_empty() || held.modded.is_some() {
+        return None;
+    }
+    let ranged = matches!(held.item, "bow" | "crossbow");
+    let counts = |st: &crate::session::SlotStack| {
+        !st.is_empty()
+            && st.modded.is_none()
+            && if ranged {
+                matches!(st.item, "arrow" | "spectral_arrow" | "tipped_arrow")
+            } else {
+                st.item == held.item
+            }
+    };
+    let slots: &[crate::session::SlotStack] = menu.get(9..).unwrap_or(hotbar);
+    let mut first: Option<&crate::session::SlotStack> = None;
+    let mut total = 0u32;
+    for st in slots.iter().filter(|st| counts(st)) {
+        if first.is_none() {
+            first = Some(st);
+        }
+        total = total.saturating_add(u32::from(st.count));
+    }
+    if total == 0 || (!ranged && total <= 1) {
+        return None;
+    }
+    Some(HeldCount {
+        stack: first?.clone(),
+        total,
+    })
+}
+
+/// One hit landed, in hundredths of a block and how long it stays shown.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReachTracker {
+    last: Option<(f64, f64)>,
+}
+
+impl ReachTracker {
+    pub const SHOWN: f64 = 3.0;
+
+    pub fn hit(&mut self, distance: f64, now: f64) {
+        self.last = Some((distance, now));
+    }
+
+    pub fn hundredths(&self, now: f64) -> Option<u32> {
+        let (d, at) = self.last?;
+        (now - at <= Self::SHOWN).then(|| (d * 100.0).round() as u32)
+    }
+}
+
+pub fn format_hundredths(n: u32) -> String {
+    format!("{}.{:02}", n / 100, n % 100)
+}
+
+/// Confirmed hits in a row, from Horizon's `pvp_hud::Combo`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ComboTracker {
+    count: u32,
+    target: Option<(i32, f64)>,
+    last_hit: f64,
+}
+
+impl ComboTracker {
+    pub const CONFIRM: f64 = 1.0;
+    pub const EXPIRE: f64 = 3.0;
+
+    pub fn attacked(&mut self, id: i32, now: f64) {
+        self.target = Some((id, now));
+    }
+
+    pub fn hurt(&mut self, id: i32, by_me: Option<bool>, now: f64) {
+        let confirmed = match by_me {
+            Some(mine) => mine,
+            None => self
+                .target
+                .is_some_and(|(t, at)| t == id && now - at <= Self::CONFIRM),
+        };
+        if confirmed {
+            self.target = None;
+            self.count += 1;
+            self.last_hit = now;
+        }
+    }
+
+    pub fn broken(&mut self) {
+        self.count = 0;
+        self.target = None;
+    }
+
+    pub fn count(&mut self, now: f64) -> u32 {
+        if now - self.last_hit > Self::EXPIRE {
+            self.count = 0;
+        }
+        self.count
+    }
+}
+
+static REACH: std::sync::Mutex<ReachTracker> = std::sync::Mutex::new(ReachTracker { last: None });
+static COMBO: std::sync::Mutex<ComboTracker> = std::sync::Mutex::new(ComboTracker {
+    count: 0,
+    target: None,
+    last_hit: 0.0,
+});
+
+fn now_secs() -> f64 {
+    crate::platform::time::epoch().elapsed().as_secs_f64()
+}
+
+pub fn note_reach(distance: f64) {
+    REACH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .hit(distance, now_secs());
+}
+
+pub fn note_attack(target_id: Option<i32>) {
+    if let Some(id) = target_id {
+        COMBO
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .attacked(id, now_secs());
+    }
+}
+
+pub fn note_damage(entity_id: i32, own_id: i32, source_id: Option<i32>) {
+    let mut combo = COMBO.lock().unwrap_or_else(|e| e.into_inner());
+    if entity_id == own_id {
+        combo.broken();
+    } else {
+        let by_me = source_id.map(|id| id == own_id);
+        combo.hurt(entity_id, by_me, now_secs());
+    }
+}
+
+pub fn reset_combat() {
+    REACH.lock().unwrap_or_else(|e| e.into_inner()).last = None;
+    let mut combo = COMBO.lock().unwrap_or_else(|e| e.into_inner());
+    combo.count = 0;
+    combo.target = None;
+    combo.last_hit = 0.0;
+}
+
+pub const HELD_W: f32 = 44.0;
+pub const HELD_H: f32 = 18.0;
+pub const COMBO_W: f32 = 76.0;
+pub const REACH_W: f32 = 76.0;
+
+pub fn draw_held(p: &mut Painter, snap: &Snapshot) {
+    if !store().flag(setting::HELD) {
+        return;
+    }
+    let Some(held) = snap.held_count.as_ref() else {
+        return;
+    };
+    p.fill(0.0, 0.0, HELD_W, HELD_H, 0x9000_0000);
+    p.stack_icon_as(&held.stack, 2.0, 1.0, held.stack.item_use());
+    p.text_plain(&held.total.to_string(), 20.0, 5.0, TEXT_RGB, true);
+}
+
+pub fn draw_combo(p: &mut Painter, _snap: &Snapshot) {
+    if !store().flag(setting::COMBO) {
+        return;
+    }
+    let count = COMBO
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .count(now_secs());
+    let mut panel = TextPanel::new(p, COMBO_W);
+    panel.text(
+        &crate::lang::trf!("modmsg.hud_widget.combo", count),
+        TEXT_RGB,
+    );
+}
+
+pub fn draw_reach(p: &mut Painter, _snap: &Snapshot) {
+    if !store().flag(setting::REACH) {
+        return;
+    }
+    let Some(n) = REACH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .hundredths(now_secs())
+    else {
+        return;
+    };
+    let mut panel = TextPanel::new(p, REACH_W);
+    panel.text(
+        &crate::lang::trf!("modmsg.hud_widget.reach", format_hundredths(n)),
+        TEXT_RGB,
+    );
+
+    #[test]
+    fn hud_info_combo_confirms_hits_and_expires() {
+        let mut c = ComboTracker::default();
+        c.attacked(7, 10.0);
+        c.hurt(7, None, 10.5);
+        assert_eq!(c.count(11.0), 1);
+        c.attacked(8, 12.0);
+        c.hurt(9, None, 12.5);
+        assert_eq!(c.count(12.5), 1);
+        c.attacked(8, 13.0);
+        c.hurt(8, Some(true), 13.2);
+        assert_eq!(c.count(13.5), 2);
+        c.broken();
+        assert_eq!(c.count(13.6), 0);
+        c.attacked(8, 14.0);
+        c.hurt(8, Some(true), 14.2);
+        assert_eq!(c.count(17.3), 0);
+    }
+
+    #[test]
+    fn hud_info_reach_keeps_hundredths_for_three_seconds() {
+        let mut r = ReachTracker::default();
+        r.hit(3.054, 20.0);
+        assert_eq!(r.hundredths(22.9), Some(305));
+        assert_eq!(format_hundredths(305), "3.05");
+        assert_eq!(r.hundredths(23.1), None);
+    }
+
+    #[test]
+    fn hud_info_held_count_matches_items_and_arrows() {
+        use crate::session::SlotStack;
+        let stack = |item: &'static str, count: u8| SlotStack {
+            item,
+            count,
+            ..Default::default()
+        };
+        let mut hotbar = vec![SlotStack::default(); 10];
+        hotbar[0] = stack("diamond_pickaxe", 1);
+        let mut menu = vec![SlotStack::default(); 46];
+        menu[36] = stack("diamond_pickaxe", 1);
+        menu[10] = stack("diamond_pickaxe", 1);
+        // A single non-ranged item is not worth a widget.
+        assert!(held_count(&hotbar, &menu, 0).is_none());
+        menu[11] = stack("diamond_pickaxe", 2);
+        let held = held_count(&hotbar, &menu, 0).unwrap();
+        assert_eq!(held.total, 4);
+        // Bows count arrows, including the off hand.
+        hotbar[0] = stack("bow", 1);
+        menu[36] = stack("bow", 1);
+        menu[45] = stack("arrow", 3);
+        let held = held_count(&hotbar, &menu, 0).unwrap();
+        assert_eq!(held.total, 3);
+        assert_eq!(held.stack.item, "arrow");
+    }
+}

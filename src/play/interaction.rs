@@ -78,6 +78,7 @@ pub(crate) fn take_local_break(pos: BlockPos) -> bool {
 }
 
 pub(crate) fn reset_session_state() {
+    crate::modules::extra_hud::reset_combat();
     BREAK_DELAY.store(0, Ordering::Relaxed);
     PLACE_DELAY.store(0, Ordering::Relaxed);
     SERVER_USING_ITEM.store(false, Ordering::Relaxed);
@@ -403,9 +404,11 @@ pub fn handle_interaction(bot: &Client, shared: &SharedMutex) {
         && match &crosshair {
             #[cfg(lua_mods)]
             Some(HitResult::Entity(e)) if crate::modules::script::attack(bot, shared, e.entity) => {
+                note_hud_hit(bot, e);
                 true
             }
             Some(HitResult::Entity(e)) => {
+                note_hud_hit(bot, e);
                 bot.attack(e.entity);
                 swing_attack(bot, shared);
                 note_entity_attack(bot);
@@ -2113,6 +2116,22 @@ pub(crate) fn swing_hand(bot: &Client, shared: &SharedMutex, hand: InteractionHa
     let animation = hand_animation(bot, hand, false);
     crate::client::tick::swing_local_player(hand == InteractionHand::Off, animation, shared);
     crate::client::outbox::send_legacy_swing(bot, hand == InteractionHand::Off);
+}
+
+/// Feeds the ExtraHud reach and combo widgets from a hit that is about to be sent.
+fn note_hud_hit(bot: &Client, hit: &azalea_core::hit_result::EntityHitResult) {
+    if let Ok(eye) = bot.eye_position() {
+        let distance = ((hit.location.x - eye.x).powi(2)
+            + (hit.location.y - eye.y).powi(2)
+            + (hit.location.z - eye.z).powi(2))
+        .sqrt();
+        crate::modules::extra_hud::note_reach(distance);
+    }
+    let target_id = bot
+        .entity_component::<azalea_core::entity_id::MinecraftEntityId>(hit.entity)
+        .map(|id| id.0)
+        .ok();
+    crate::modules::extra_hud::note_attack(target_id);
 }
 
 pub(crate) fn note_entity_attack(bot: &Client) {
