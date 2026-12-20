@@ -720,6 +720,8 @@
     "modules.nametags.MAX_TAGS.tip": "",
     "modules.nametags.ARMOR.name": "Armor",
     "modules.nametags.ARMOR.tip": "Draw each player's armor above the name",
+    "modules.nametags.OWN.name": "Own Name Tag",
+    "modules.nametags.OWN.tip": "Show your own name above your head in third person, as other players see it",
     "modules.nametags.HELD.name": "Held Item",
     "modules.nametags.HELD.tip": "Add the main hand item before the armor and the offhand item after it",
     "modules.nametags.DURABILITY.name": "Durability",

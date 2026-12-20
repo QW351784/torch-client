@@ -71,6 +71,7 @@ mod tr {
         hide_lightning_flashes = "options.hideLightningFlashes",
         spyglass_polar_look = "options.spyglassPolarLook",
         smooth_chat = "options.smoothChat",
+        hide_chat_indicator = "options.hideChatIndicator",
         ui_sound_reserve = "options.uiSoundReserve",
         inactivity_fps_limit = "options.inactivityFpsLimit",
         inactivity_afk = "options.inactivityFpsLimit.afk",
@@ -632,7 +633,8 @@ const Y_GAME_ROW_1: f32 = Y_GAME_ROW_0 + ROW_H;
 const Y_GAME_ROW_2: f32 = Y_GAME_ROW_1 + ROW_H;
 const Y_CHAT_HEADER: f32 = Y_GAME_ROW_2 + ROW_H;
 const Y_CHAT_ROW_0: f32 = Y_CHAT_HEADER + HEADER_PAD_TOP + HEADER_H;
-const Y_TOAST_HEADER: f32 = Y_CHAT_ROW_0 + ROW_H;
+const Y_CHAT_ROW_1: f32 = Y_CHAT_ROW_0 + ROW_H;
+const Y_TOAST_HEADER: f32 = Y_CHAT_ROW_1 + ROW_H;
 const Y_TOAST_ROW_0: f32 = Y_TOAST_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_TOAST_ROW_1: f32 = Y_TOAST_ROW_0 + ROW_H;
 
@@ -2658,6 +2660,9 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     let (x, y) = cell(1.0, Y_CHAT_ROW_0);
     opt_toggle!(p, ctx, state; x, y, tr::smooth_chat(), smooth_chat);
+
+    let (x, y) = cell(0.0, Y_CHAT_ROW_1);
+    opt_toggle!(p, ctx, state; x, y, tr::hide_chat_indicator(), hide_chat_indicator);
 
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 

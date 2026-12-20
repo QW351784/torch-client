@@ -1427,6 +1427,39 @@ fn dress_player_tag(
         .cloned();
 }
 
+fn collect_own_tag(
+    view: &FrameView,
+    camera: &CameraView,
+    projector: &TagProjector,
+    tags: &mut Vec<crate::gui::hud::NameTag>,
+) {
+    let Some(cfg) = crate::modules::nametags::config() else {
+        return;
+    };
+    if !cfg.own
+        || !camera.third_person()
+        || view.sleeping
+        || view.gamemode == crate::session::Gamemode::Spectator
+        || view.local_body.hidden_to(view.gamemode)
+    {
+        return;
+    }
+    let username = crate::client::bot::username();
+    let tag = crate::client::tablist::with_lookup(|tab| tab.name_tag(&username, &username));
+    if tag.hidden_by_team || tag.name.is_empty() {
+        return;
+    }
+    let name: Arc<[crate::text::Span]> = tag.name.into();
+    let below: Arc<[crate::text::Span]> = tag.below.into();
+    let at = projector.anchor(view.player_lerp, view.local_body.bounding_box[1] + 0.5);
+    let Some(mut tag) = projector.project(&name, Some(&below), at, f32::INFINITY, 10.0) else {
+        return;
+    };
+    tag.discrete = view.local.crouching;
+    dress_player_tag(&mut tag, &cfg, None, 20.0, Some(view.gamemode), None, None);
+    tags.push(tag);
+}
+
 fn collect_player_tags(
     players: &[crate::session::OtherPlayerInfo],
     viewer: crate::session::Gamemode,
@@ -1666,6 +1699,7 @@ fn collect_hud_info(
         (None, None, Vec::new())
     };
     if let Some(projector) = &projector {
+        collect_own_tag(&view, &camera_view, projector, &mut nametags);
         collect_nametags(
             &view.entities,
             view.crosshair_entity,

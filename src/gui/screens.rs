@@ -345,6 +345,7 @@ pub fn draw(
                     chat_error,
                     state.advanced_tooltips,
                     state.options.smooth_chat,
+                    state.options.hide_chat_indicator,
                     shared,
                 )
             };

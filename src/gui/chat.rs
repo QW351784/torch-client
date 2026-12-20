@@ -651,6 +651,7 @@ pub fn draw(
     error: Option<String>,
     advanced_tooltips: bool,
     smooth: bool,
+    hide_indicator: bool,
     shared: &SharedMutex,
 ) {
     let tick = p.frame;
@@ -699,7 +700,7 @@ pub fn draw(
     }
 
     if visible {
-        draw_lines(p, chat, ctx, focused, smooth);
+        draw_lines(p, chat, ctx, focused, smooth, hide_indicator);
     }
 
     if focused {
@@ -1034,7 +1035,14 @@ fn move_in_history(chat: &mut ChatState, dir: i32) {
     chat.history_pos = next;
 }
 
-fn draw_lines(p: &mut Painter, chat: &ChatState, ctx: &ScreenCtx, focused: bool, smooth: bool) {
+fn draw_lines(
+    p: &mut Painter,
+    chat: &ChatState,
+    ctx: &ScreenCtx,
+    focused: bool,
+    smooth: bool,
+    hide_indicator: bool,
+) {
     let tick = p.frame;
     let bottom = chat_bottom(ctx);
     let page = chat.lines_per_page();
@@ -1086,7 +1094,7 @@ fn draw_lines(p: &mut Painter, chat: &ChatState, ctx: &ScreenCtx, focused: bool,
             );
         }
 
-        if let Some(rgb) = indicator_color(line.tag, focused) {
+        if !hide_indicator && let Some(rgb) = indicator_color(line.tag, focused) {
             p.fill(
                 left,
                 entry_top,

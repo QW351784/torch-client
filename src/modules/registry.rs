@@ -1905,6 +1905,9 @@ modules! {
         ARMOR: "Armor",
             "Draw each player's armor above the name",
             Toggle { on: true };
+        OWN: "Own Name Tag",
+            "Show your own name above your head in third person, as other players see it",
+            Toggle { on: false };
         HELD: "Held Item",
             "Add the main hand item before the armor and the offhand item after it",
             Toggle { on: true };

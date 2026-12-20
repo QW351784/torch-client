@@ -89,5 +89,6 @@
   "options.ShootMode.Full": "Полный",
   "options.spyglassPolarLook": "Полярный вид в подзорную трубу",
   "options.smoothChat": "Плавный чат",
+  "options.hideChatIndicator": "Скрыть индикатор чата",
   "options.uiSoundReserve": "Резервировать голоса для звуков интерфейса"
 }

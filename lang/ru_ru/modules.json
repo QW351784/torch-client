@@ -350,6 +350,8 @@
   "modules.nametags.DISTANCE.tip": "",
   "modules.nametags.ARMOR.name": "Броня",
   "modules.nametags.ARMOR.tip": "Рисует броню каждого игрока над именем",
+  "modules.nametags.OWN.name": "Свой ник над головой",
+  "modules.nametags.OWN.tip": "Показывает ваш ник над головой от третьего лица, как его видят другие игроки",
   "modules.nametags.HELD.name": "Предмет в руке",
   "modules.nametags.HELD.tip": "Добавляет предмет ведущей руки перед бронёй, а предмет второй руки после неё",
   "modules.nametags.DURABILITY.name": "Прочность",
