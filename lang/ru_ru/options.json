@@ -88,5 +88,6 @@
   "options.ShootMode.Release": "Отпуск",
   "options.ShootMode.Full": "Полный",
   "options.spyglassPolarLook": "Полярный вид в подзорную трубу",
-  "options.smoothChat": "Плавный чат"
+  "options.smoothChat": "Плавный чат",
+  "options.uiSoundReserve": "Резервировать голоса для звуков интерфейса"
 }

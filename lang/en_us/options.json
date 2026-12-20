@@ -149,5 +149,6 @@
     "options.ThrowRotate.Silent": "Silent",
     "options.ThrowRotate.Snap": "Snap",
     "options.spyglassPolarLook": "Polar spyglass look",
-    "options.smoothChat": "Smooth chat"
+    "options.smoothChat": "Smooth chat",
+    "options.uiSoundReserve": "Reserve voices for UI sounds"
 }

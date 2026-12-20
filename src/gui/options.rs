@@ -71,6 +71,7 @@ mod tr {
         hide_lightning_flashes = "options.hideLightningFlashes",
         spyglass_polar_look = "options.spyglassPolarLook",
         smooth_chat = "options.smoothChat",
+        ui_sound_reserve = "options.uiSoundReserve",
         inactivity_fps_limit = "options.inactivityFpsLimit",
         inactivity_afk = "options.inactivityFpsLimit.afk",
         inactivity_minimized = "options.inactivityFpsLimit.minimized",
@@ -1348,6 +1349,7 @@ pub fn draw_manage_storage(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCt
             reset_audio_options(&mut state.options);
             crate::audio::set_volumes(&state.options.volumes);
             crate::audio::set_subtitles(state.options.show_subtitles);
+            crate::audio::set_ui_sound_reserve(state.options.ui_sound_reserve);
             crate::audio::set_minutes_between_songs(state.options.music_frequency);
             crate::audio::devices::set_device(state.options.sound_device);
         }
@@ -2836,6 +2838,11 @@ pub fn draw_audio(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     if toggle(p, ctx, x, y, subtitles, &mut state.options.show_subtitles) {
         crate::gui::save_options(&state.options);
         crate::audio::set_subtitles(state.options.show_subtitles);
+    }
+    let (x, y) = cell(1.0, Y_AUDIO_SUBTITLES);
+    opt_toggle!(p, ctx, state; x, y, tr::ui_sound_reserve(), ui_sound_reserve);
+    if state.options.ui_sound_reserve != crate::audio::ui_sound_reserve() {
+        crate::audio::set_ui_sound_reserve(state.options.ui_sound_reserve);
     }
 
     let (x, y) = cell(0.0, Y_AUDIO_DEVICE);

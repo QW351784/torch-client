@@ -231,6 +231,7 @@ impl Plugin for GuiPlugin {
         {
             crate::audio::set_volumes(&options.volumes);
             crate::audio::set_subtitles(options.show_subtitles);
+            crate::audio::set_ui_sound_reserve(options.ui_sound_reserve);
             crate::audio::set_music_frequency(options.music_frequency);
             crate::audio::devices::set_device(options.sound_device);
         }

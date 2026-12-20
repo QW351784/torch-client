@@ -36,6 +36,30 @@ pub(super) struct Place {
 }
 
 pub(super) const MAX_VOICES: usize = 32;
+pub(super) const UI_RESERVE: usize = 4;
+
+/// How many voices a sound may start with: positional world sounds leave the
+/// UI reserve free while the `uiSoundReserve` option is on.
+pub(super) fn voice_limit(positional: bool, reserve_on: bool) -> usize {
+    if positional && reserve_on {
+        MAX_VOICES - UI_RESERVE
+    } else {
+        MAX_VOICES
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_sound_reserve_only_limits_positional_sounds() {
+        assert_eq!(voice_limit(false, false), 32);
+        assert_eq!(voice_limit(true, false), 32);
+        assert_eq!(voice_limit(false, true), 32);
+        assert_eq!(voice_limit(true, true), 28);
+    }
+}
 
 pub(super) const EAR_OFFSET: f32 = 0.125;
 

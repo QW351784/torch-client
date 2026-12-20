@@ -60,6 +60,17 @@ static VOLUMES: [AtomicU32; SoundCategory::COUNT] =
 pub const DEFAULT_VOLUME: u32 = 100;
 
 static LISTENER: Mutex<Listener> = Mutex::new(Listener::ORIGIN);
+static UI_SOUND_RESERVE: AtomicBool = AtomicBool::new(false);
+
+/// Keep a few voices for non-positional sounds (UI clicks, toasts) by limiting
+/// positional world sounds to `MAX_VOICES - UI_RESERVE` while enabled.
+pub fn set_ui_sound_reserve(on: bool) {
+    UI_SOUND_RESERVE.store(on, Ordering::Relaxed);
+}
+
+pub fn ui_sound_reserve() -> bool {
+    UI_SOUND_RESERVE.load(Ordering::Relaxed)
+}
 
 #[derive(Clone, Copy)]
 struct Listener {

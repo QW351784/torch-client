@@ -43,3 +43,6 @@ jobs:
 
       - name: Test smooth chat
         run: cargo test --lib smooth_chat
+
+      - name: Test UI sound reserve
+        run: cargo test --lib ui_sound_reserve

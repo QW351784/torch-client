@@ -225,7 +225,8 @@ fn run(index_id: &str) {
         };
         plain.retain(|(sink, _)| !sink.empty());
         spatial.retain(|(sink, _)| !sink.empty());
-        if plain.len() + spatial.len() >= MAX_VOICES {
+        let limit = super::voice::voice_limit(sound.relative.is_some(), super::ui_sound_reserve());
+        if plain.len() + spatial.len() >= limit {
             continue;
         }
         let tag = (sound.event, sound.category);
