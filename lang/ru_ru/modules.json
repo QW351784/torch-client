@@ -675,6 +675,8 @@
   "modules.inventory_tweaks.SORT.tip": "Нажмите средней кнопкой на сундук, шалкер или основной инвентарь, чтобы собрать стаки и отсортировать эту часть по id предмета. Не работает в творческом режиме, где средняя кнопка копирует",
   "modules.inventory_tweaks.SORT_KEY.name": "Клавиша сортировки",
   "modules.inventory_tweaks.SORT_KEY.tip": "Сортирует часть под курсором, а при отсутствии слота — хранилище, в любом экране со слотами",
+  "modules.inventory_tweaks.SORT_BUTTONS.name": "Кнопки сортировки",
+  "modules.inventory_tweaks.SORT_BUTTONS.tip": "Показывать маленькую кнопку сортировки над слотами хранилища и рядом с надписью «Инвентарь»",
   "modules.inventory_tweaks.MOUSE_TWEAKS.name": "Улучшения мыши",
   "modules.inventory_tweaks.MOUSE_TWEAKS.tip": "Перетаскивание как в Mouse Tweaks: сбор одинаковых стаков в руку и быстрый перенос одинаковых стаков при удерживаемом стаке. Работает в инвентаре, сундуках и подобных контейнерах, печах и верстаках",
   "modules.inventory_tweaks.MOUSE_TWEAKS_WHEEL.name": "Улучшения мыши: колесо",

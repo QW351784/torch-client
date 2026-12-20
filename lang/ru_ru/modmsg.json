@@ -39,6 +39,7 @@
   "modmsg.ui_utils.wake_up": "Пробуждение клиента",
   "modmsg.inventory_tweaks.steal": "Забрать",
   "modmsg.inventory_tweaks.store": "Сложить",
+  "modmsg.inventory_tweaks.sort": "Сорт",
   "modmsg.ui_utils.desync": "Рассинхронизация",
   "modmsg.ui_utils.send_packets_on": "Отправка пакетов: вкл.",
   "modmsg.ui_utils.send_packets_off": "Отправка пакетов: выкл.",

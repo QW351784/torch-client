@@ -50,6 +50,8 @@ static SORT_DOWN: AtomicBool = AtomicBool::new(false);
 
 const BUTTON_W: f32 = 50.0;
 const GAP: f32 = 2.0;
+const SORT_W: f32 = 28.0;
+const SORT_H: f32 = 12.0;
 
 const MAX_MOVES_PER_TICK: u16 = 64;
 const MAX_MOVES: u16 = 512;
@@ -193,6 +195,21 @@ impl View {
             [(x, top, BUTTON_W, h), (x, top + h + GAP, BUTTON_W, h)]
         })
     }
+
+    fn sort_buttons(self, ctx: &ScreenCtx) -> Vec<(Rect, Part)> {
+        let (left, top) = window_origin(self.layout, ctx);
+        let (w, h) = self.layout.size();
+        let x = left + w - 6.0 - SORT_W;
+        let inventory = (x, top + h - 96.0, SORT_W, SORT_H);
+        let mut out = Vec::with_capacity(2);
+        if self.container > 0 {
+            out.push(((x, top + 3.0, SORT_W, SORT_H), Part::Container));
+            out.push((inventory, Part::Player));
+        } else {
+            out.push((inventory, Part::Player));
+        }
+        out
+    }
 }
 
 pub fn mask(
@@ -235,16 +252,16 @@ pub fn mask(
     }
     let sort = sort.is_some();
 
-    let rects = if s.flag(setting::BUTTONS) {
-        view.buttons(ctx)
-    } else {
-        None
-    };
-    let rects: &[Rect] = match &rects {
-        Some(r) => r,
-        None => &[],
-    };
-    let hit = overlay_mask::hit(&mut state.inventory_tweaks.press, input, rects);
+    let mut rects: Vec<Rect> = Vec::with_capacity(4);
+    if s.flag(setting::BUTTONS)
+        && let Some(r) = view.buttons(ctx)
+    {
+        rects.extend(r);
+    }
+    if s.flag(setting::SORT) && s.flag(setting::SORT_BUTTONS) {
+        rects.extend(view.sort_buttons(ctx).into_iter().map(|(r, _)| r));
+    }
+    let hit = overlay_mask::hit(&mut state.inventory_tweaks.press, input, &rects);
     if !sort && !hit.over && !hit.held {
         return None;
     }
@@ -258,20 +275,30 @@ pub fn mask(
 
 pub fn draw(p: &mut Painter, screen: Screen, ctx: &ScreenCtx, shared: &SharedMutex) {
     let s = store();
-    if !s.enabled(Id::InventoryTweaks) || !s.flag(setting::BUTTONS) {
+    if !s.enabled(Id::InventoryTweaks) {
         return;
     }
-    let Some([steal, store_rect]) = View::of(screen).and_then(|v| v.buttons(ctx)) else {
-        return;
-    };
-    let steal_label = tr!("modmsg.inventory_tweaks.steal");
-    let store_label = tr!("modmsg.inventory_tweaks.store");
-    for ((x, y, w, h), label, request) in [
-        (steal, steal_label, Request::Steal),
-        (store_rect, store_label, Request::Store),
-    ] {
-        if Button::new(x, y, w, h, label).draw(p, ctx) {
-            push(shared, request);
+    let view = View::of(screen);
+    if s.flag(setting::BUTTONS)
+        && let Some([steal, store_rect]) = view.and_then(|v| v.buttons(ctx))
+    {
+        let steal_label = tr!("modmsg.inventory_tweaks.steal");
+        let store_label = tr!("modmsg.inventory_tweaks.store");
+        for ((x, y, w, h), label, request) in [
+            (steal, steal_label, Request::Steal),
+            (store_rect, store_label, Request::Store),
+        ] {
+            if Button::new(x, y, w, h, label).draw(p, ctx) {
+                push(shared, request);
+            }
+        }
+    }
+    if s.flag(setting::SORT) && s.flag(setting::SORT_BUTTONS) {
+        let label = tr!("modmsg.inventory_tweaks.sort");
+        for ((x, y, w, h), part) in view.map(|v| v.sort_buttons(ctx)).unwrap_or_default() {
+            if Button::new(x, y, w, h, label).draw(p, ctx) {
+                push(shared, Request::Sort(part));
+            }
         }
     }
 }

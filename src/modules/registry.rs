@@ -2710,6 +2710,9 @@ modules! {
         SORT_KEY: "Sort key",
             "Sorts the part under the cursor, or the storage when over no slot, with any slot screen open",
             Key { default: Bound::Unbound };
+        SORT_BUTTONS: "Sort buttons",
+            "Show a small Sort button over the storage slots and beside the Inventory label",
+            Toggle { on: true };
         STEAL_DROP: "Steal drops",
             "Steal throws each stack on the ground instead of taking it",
             Toggle { on: false };

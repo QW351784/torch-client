@@ -38,6 +38,7 @@
   "modmsg.ui_utils.status_disconnected": "Disconnected",
   "modmsg.inventory_tweaks.steal": "Steal",
   "modmsg.inventory_tweaks.store": "Store",
+  "modmsg.inventory_tweaks.sort": "Sort",
   "modmsg.ui_utils.disconnect_reason": "Disconnecting (UI-UTILS)",
   "modmsg.ui_utils.mount_no_save": "UI Utils: a mount's inventory cannot be saved.",
   "modmsg.ui_utils.saved": "UI Utils: GUI saved.",
