@@ -67,6 +67,7 @@ pub mod lunge_swap;
 pub mod mace_kill;
 pub mod mass_tpa;
 pub mod message_aura;
+pub mod minimap;
 pub mod nametags;
 mod nearby;
 pub mod new_chunks;

@@ -135,5 +135,6 @@
   "modmsg.logout_spots.ago_seconds": "%s s ago",
   "modmsg.logout_spots.ago_minutes": "%s min ago",
   "modmsg.logout_spots.ago_hours": "%s h ago",
-  "modmsg.hud_panel.keystrokes": "Keystrokes"
+  "modmsg.hud_panel.keystrokes": "Keystrokes",
+  "modmsg.hud_panel.minimap": "Minimap"
 }

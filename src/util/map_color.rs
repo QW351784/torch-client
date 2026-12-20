@@ -28,6 +28,287 @@ pub const fn rgba_from_packed_id(packed: u8) -> [u8; 4] {
     ]
 }
 
+/// The vanilla `MapColor` id for a block name, or 0 for blocks maps leave out.
+/// Mirrors the top-face colour a vanilla map item paints, including the
+/// `DyeColor` and wood/plant families.
+pub fn block_map_color(id: &str) -> u8 {
+    let id = id.rsplit(':').next().unwrap_or(id);
+    if let Some(color) = explicit_block_color(id) {
+        return color;
+    }
+    for suffix in [
+        "_glazed_terracotta",
+        "_concrete_powder",
+        "_concrete",
+        "_wool",
+        "_carpet",
+        "_stained_glass",
+    ] {
+        if let Some(dye) = id
+            .strip_suffix(suffix)
+            .and_then(crate::util::dye::id_by_name)
+        {
+            return if dye == 0 { 8 } else { 14 + dye as u8 };
+        }
+    }
+    if let Some(dye) = id
+        .strip_suffix("_terracotta")
+        .and_then(crate::util::dye::id_by_name)
+    {
+        return 36 + dye as u8;
+    }
+    if id.starts_with("crimson_") {
+        return if id.ends_with("hyphae") {
+            54
+        } else if id == "crimson_nylium" {
+            52
+        } else if id == "crimson_wart_block" {
+            28
+        } else {
+            53
+        };
+    }
+    if id.starts_with("warped_") {
+        return if id.ends_with("hyphae") {
+            57
+        } else if id == "warped_nylium" {
+            55
+        } else if id == "warped_wart_block" {
+            58
+        } else {
+            56
+        };
+    }
+    if is_plant(id) {
+        return 7;
+    }
+    if is_wood(id) {
+        return 13;
+    }
+    if id.contains("copper") {
+        return if id.contains("oxidized") { 27 } else { 15 };
+    }
+    if id.contains("deepslate") {
+        return 59;
+    }
+    if id.contains("ore") {
+        return 11;
+    }
+    if id.contains("glass") {
+        return 0;
+    }
+    11
+}
+
+fn explicit_block_color(id: &str) -> Option<u8> {
+    let color = match id {
+        "air" | "cave_air" | "void_air" | "barrier" | "light" | "structure_void"
+        | "moving_piston" | "glass" | "glass_pane" | "tinted_glass" | "nether_portal"
+        | "end_portal" | "end_gateway" | "end_portal_frame" => 0,
+        "grass_block" | "moss_block" | "moss_carpet" => 1,
+        "sand"
+        | "suspicious_sand"
+        | "sandstone"
+        | "cut_sandstone"
+        | "chiseled_sandstone"
+        | "smooth_sandstone"
+        | "red_sandstone"
+        | "cut_red_sandstone"
+        | "chiseled_red_sandstone"
+        | "smooth_red_sandstone"
+        | "end_stone"
+        | "end_stone_bricks" => 2,
+        "red_sand" => 15,
+        "lava" | "magma_block" | "fire" | "soul_fire" => 4,
+        "ice" | "packed_ice" | "blue_ice" | "frosted_ice" => 5,
+        "iron_block" | "anvil" | "chipped_anvil" | "damaged_anvil" | "iron_bars" | "hopper"
+        | "rail" | "powered_rail" | "detector_rail" | "activator_rail" | "stonecutter"
+        | "grindstone" | "bell" | "lodestone" => 6,
+        "water" | "bubble_column" | "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass" => 12,
+        "snow" | "snow_block" | "powder_snow" => 8,
+        "clay" | "terracotta" => 9,
+        "dirt"
+        | "coarse_dirt"
+        | "rooted_dirt"
+        | "farmland"
+        | "dirt_path"
+        | "mud"
+        | "packed_mud"
+        | "muddy_mangrove_roots" => 10,
+        "podzol" | "mycelium" => 34,
+        "obsidian"
+        | "bedrock"
+        | "coal_block"
+        | "blackstone"
+        | "gilded_blackstone"
+        | "polished_blackstone"
+        | "polished_blackstone_bricks"
+        | "cracked_polished_blackstone_bricks"
+        | "chiseled_polished_blackstone"
+        | "end_stone_brick_stairs" => 29,
+        "deepslate"
+        | "cobbled_deepslate"
+        | "polished_deepslate"
+        | "deepslate_bricks"
+        | "cracked_deepslate_bricks"
+        | "deepslate_tiles"
+        | "cracked_deepslate_tiles"
+        | "chiseled_deepslate"
+        | "reinforced_deepslate" => 59,
+        "quartz_block"
+        | "smooth_quartz"
+        | "quartz_pillar"
+        | "chiseled_quartz_block"
+        | "quartz_bricks"
+        | "calcite"
+        | "diorite"
+        | "polished_diorite"
+        | "dripstone_block"
+        | "pointed_dripstone" => 14,
+        "hay_block" | "sponge" | "wet_sponge" | "honey_block" | "honeycomb_block" | "pumpkin"
+        | "carved_pumpkin" | "jack_o_lantern" | "bamboo_block" => 18,
+        "slime_block" | "melon" | "melony_pumpkin" => 19,
+        "smooth_basalt" | "basalt" | "polished_basalt" => 21,
+        "soul_sand" | "soul_soil" | "brown_mushroom_block" | "brown_mushroom" => 26,
+        "cactus" | "bamboo" | "bamboo_sapling" | "sugar_cane" | "melon_stem" => 27,
+        "redstone_block" | "redstone_lamp" | "tnt" | "red_mushroom_block" | "red_mushroom"
+        | "red_nether_bricks" | "nether_wart_block" => 28,
+        "gold_block" | "raw_gold_block" | "glowstone" | "shroomlight" | "ochre_froglight"
+        | "nether_gold_ore" => 30,
+        "diamond_block" => 31,
+        "lapis_block" | "lapis_ore" | "deepslate_lapis_ore" => 32,
+        "emerald_block" | "emerald_ore" | "deepslate_emerald_ore" | "beacon" => 33,
+        "netherrack"
+        | "nether_bricks"
+        | "cracked_nether_bricks"
+        | "chiseled_nether_bricks"
+        | "nether_quartz_ore" => 35,
+        "crying_obsidian"
+        | "respawn_anchor"
+        | "purpur_block"
+        | "purpur_pillar"
+        | "purpur_stairs"
+        | "purpur_slab"
+        | "end_rod"
+        | "chorus_plant"
+        | "chorus_flower"
+        | "popped_chorus_fruit" => 24,
+        "raw_iron_block" | "raw_copper_block" => 60,
+        "sculk"
+        | "sculk_catalyst"
+        | "sculk_shrieker"
+        | "sculk_sensor"
+        | "calibrated_sculk_sensor"
+        | "glow_lichen" => 61,
+        "crimson_nylium" => 52,
+        "warped_nylium" => 55,
+        _ => return None,
+    };
+    Some(color)
+}
+
+fn is_plant(id: &str) -> bool {
+    const PLANTS: [&str; 46] = [
+        "short_grass",
+        "tall_grass",
+        "fern",
+        "large_fern",
+        "dandelion",
+        "poppy",
+        "blue_orchid",
+        "allium",
+        "azure_bluet",
+        "red_tulip",
+        "orange_tulip",
+        "white_tulip",
+        "pink_tulip",
+        "oxeye_daisy",
+        "cornflower",
+        "lily_of_the_valley",
+        "sunflower",
+        "lilac",
+        "rose_bush",
+        "peony",
+        "torchflower",
+        "closed_eyeblossom",
+        "open_eyeblossom",
+        "pink_petals",
+        "wildflowers",
+        "lily_pad",
+        "vine",
+        "sweet_berry_bush",
+        "cave_vines",
+        "cave_vines_plant",
+        "hanging_roots",
+        "spore_blossom",
+        "big_dripleaf",
+        "small_dripleaf",
+        "big_dripleaf_stem",
+        "azalea",
+        "flowering_azalea",
+        "mangrove_propagule",
+        "crimson_roots",
+        "warped_roots",
+        "nether_sprouts",
+        "weeping_vines",
+        "twisting_vines",
+        "sculk_vein",
+        "dead_bush",
+        "moss_carpet",
+    ];
+    PLANTS.contains(&id)
+        || id.ends_with("_leaves")
+        || id.ends_with("_sapling")
+        || id.ends_with("_tulip")
+        || id.ends_with("_propagule")
+}
+
+fn is_wood(id: &str) -> bool {
+    const WOODS: [&str; 10] = [
+        "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak",
+        "bamboo",
+    ];
+    const PIECES: [&str; 12] = [
+        "crafting_table",
+        "chest",
+        "trapped_chest",
+        "ender_chest",
+        "barrel",
+        "lectern",
+        "composter",
+        "beehive",
+        "bookshelf",
+        "chiseled_bookshelf",
+        "ladder",
+        "scaffolding",
+    ];
+    if PIECES.contains(&id) {
+        return true;
+    }
+    let wooden = WOODS.iter().any(|wood| {
+        id == *wood
+            || (id.starts_with(wood)
+                && id.as_bytes().get(wood.len()) == Some(&b'_')
+                && !id.ends_with("_leaves")
+                && !id.ends_with("_sapling")
+                && !id.ends_with("_propagule"))
+    });
+    wooden
+        || id.ends_with("_planks")
+        || id.ends_with("_log")
+        || id.ends_with("_wood")
+        || id.ends_with("_fence")
+        || id.ends_with("_fence_gate")
+        || id.ends_with("_door")
+        || id.ends_with("_trapdoor")
+        || id.ends_with("_stairs")
+        || id.ends_with("_slab")
+        || id.ends_with("_sign")
+        || id.ends_with("_hanging_sign")
+        || id.ends_with("_button")
+        || id.ends_with("_pressure_plate")
+}
+
 pub const PACKED_RGBA: [[u8; 4]; 256] = {
     let mut table = [[0u8; 4]; 256];
     let mut packed = 0;

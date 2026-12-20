@@ -3002,6 +3002,16 @@ modules! {
             Toggle { on: true };
     }
 
+    Minimap / minimap: Render, Legit,
+        "Shows a corner minimap of the terrain around you, built from vanilla map colours" {
+        ZOOM: "Zoom",
+            "Blocks shown per map pixel; lower numbers show a closer view",
+            Slider { min: 0.5, max: 4.0, value: 2.0, decimals: 1 };
+        ROTATE: "Rotate with player",
+            "Turn the map with your view instead of keeping north up",
+            Toggle { on: false };
+    }
+
 }
 
 #[cfg(test)]

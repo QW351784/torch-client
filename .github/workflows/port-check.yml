@@ -59,3 +59,6 @@ jobs:
       - name: Test LOD zoom detail
         run: cargo test --lib --features render_lod zoom_aim
 
+      - name: Test Minimap
+        run: cargo test --lib minimap
+

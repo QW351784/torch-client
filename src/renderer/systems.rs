@@ -992,6 +992,7 @@ fn poll_shared_state(
         transform.rotation *= view.hurt_tilt.inverse();
     }
     super::dynamic_lights::collect(&state, &view, gui.options.dynamic_lights);
+    crate::modules::minimap::tick(&view);
 
     state.profiling.record_lock_wait(lock_wait_ms);
     if *last_poll_ms > 0.0 {

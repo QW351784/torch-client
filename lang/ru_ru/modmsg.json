@@ -71,5 +71,6 @@
   "modmsg.ui_utils.form.not_connected": "Нужно подключиться к серверу!",
   "modmsg.ui_utils.form.sent": "Успешно отправлено!",
   "modmsg.ui_utils.not_built": "UI Utils: нет в этой сборке (функция ui_utils)",
-  "modmsg.hud_panel.keystrokes": "Нажатия клавиш"
+  "modmsg.hud_panel.keystrokes": "Нажатия клавиш",
+  "modmsg.hud_panel.minimap": "Миникарта"
 }

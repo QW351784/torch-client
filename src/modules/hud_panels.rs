@@ -83,6 +83,19 @@ const PANELS: &[Panel] = &[
         label: Key::of("modmsg.hud_panel.keystrokes"),
         draw: super::keystrokes::draw,
     },
+    Panel {
+        module: Id::Minimap,
+        def: ModPanel {
+            key: "mod:builtin.minimap/map",
+            label: "",
+            w: super::minimap::WIDTH,
+            h: super::minimap::HEIGHT,
+            anchor: Anchor::TopRight,
+            offset: Vec2::new(6.0, 6.0),
+        },
+        label: Key::of("modmsg.hud_panel.minimap"),
+        draw: super::minimap::draw,
+    },
 ];
 #[cfg(not(feature = "click_gui"))]
 const PANELS: &[Panel] = &[];

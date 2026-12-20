@@ -1454,5 +1454,11 @@
     "modules.keystrokes.name": "Keystrokes",
     "modules.keystrokes.desc": "Displays WASD, Space and mouse buttons, with clicks per second, as a movable HUD panel",
     "modules.keystrokes.CPS.name": "Show CPS",
-    "modules.keystrokes.CPS.tip": "Show how many clicks per second each mouse button had over the last second"
+    "modules.keystrokes.CPS.tip": "Show how many clicks per second each mouse button had over the last second",
+    "modules.minimap.name": "Minimap",
+    "modules.minimap.desc": "Shows a corner minimap of the terrain around you, built from vanilla map colours",
+    "modules.minimap.ZOOM.name": "Zoom",
+    "modules.minimap.ZOOM.tip": "Blocks shown per map pixel; lower numbers show a closer view",
+    "modules.minimap.ROTATE.name": "Rotate with player",
+    "modules.minimap.ROTATE.tip": "Turn the map with your view instead of keeping north up"
 }
