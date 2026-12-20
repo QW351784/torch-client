@@ -2995,6 +2995,13 @@ modules! {
             Toggle { on: false } if UI_UTILS_BYPASS;
     }
 
+    Keystrokes / keystrokes: Render, Legit,
+        "Shows WASD, Space and mouse buttons, with clicks per second, as a movable HUD panel" {
+        CPS: "Show CPS",
+            "Show how many clicks per second each mouse button had over the last second",
+            Toggle { on: true };
+    }
+
 }
 
 #[cfg(test)]

@@ -767,5 +767,9 @@
   "modules.ui_utils.BYPASS_PACK.name": "Обход набора ресурсов",
   "modules.ui_utils.BYPASS_PACK.tip": "Отвечает на обязательный набор ресурсов сервера, будто он принят и загружен, не скачивая его",
   "modules.ui_utils.FORCE_DENY.name": "Всегда отклонять",
-  "modules.ui_utils.FORCE_DENY.tip": "Обходит и необязательные наборы ресурсов, не только обязательные"
+  "modules.ui_utils.FORCE_DENY.tip": "Обходит и необязательные наборы ресурсов, не только обязательные",
+  "modules.keystrokes.name": "Нажатия клавиш",
+  "modules.keystrokes.desc": "Показывает WASD, пробел и кнопки мыши со скоростью кликов в виде перемещаемой панели HUD",
+  "modules.keystrokes.CPS.name": "Показывать CPS",
+  "modules.keystrokes.CPS.tip": "Показывает, сколько кликов в секунду было у каждой кнопки мыши за последнюю секунду"
 }

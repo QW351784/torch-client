@@ -770,6 +770,7 @@ pub(crate) fn collect_input(
     input.left_down = buttons.pressed(MouseButton::Left) || touch_down;
     input.right_down = buttons.pressed(MouseButton::Right);
     input.middle_down = buttons.pressed(MouseButton::Middle);
+    crate::modules::keystrokes::update(&keys, &buttons, input.time);
     input.left_release = buttons.just_released(MouseButton::Left) || touch_release;
     input.right_release = buttons.just_released(MouseButton::Right);
     input.hold_progress = None;

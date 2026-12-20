@@ -134,5 +134,6 @@
   "modmsg.logout_spots.health": "%1$s HP, %2$s",
   "modmsg.logout_spots.ago_seconds": "%s s ago",
   "modmsg.logout_spots.ago_minutes": "%s min ago",
-  "modmsg.logout_spots.ago_hours": "%s h ago"
+  "modmsg.logout_spots.ago_hours": "%s h ago",
+  "modmsg.hud_panel.keystrokes": "Keystrokes"
 }

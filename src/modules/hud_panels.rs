@@ -70,6 +70,19 @@ const PANELS: &[Panel] = &[
         label: Key::of("modmsg.hud_panel.auto_farm"),
         draw: super::farmer::hud::draw,
     },
+    Panel {
+        module: Id::Keystrokes,
+        def: ModPanel {
+            key: "mod:builtin.keystrokes/keys",
+            label: "",
+            w: super::keystrokes::WIDTH,
+            h: super::keystrokes::HEIGHT,
+            anchor: Anchor::TopLeft,
+            offset: Vec2::new(6.0, 96.0),
+        },
+        label: Key::of("modmsg.hud_panel.keystrokes"),
+        draw: super::keystrokes::draw,
+    },
 ];
 #[cfg(not(feature = "click_gui"))]
 const PANELS: &[Panel] = &[];

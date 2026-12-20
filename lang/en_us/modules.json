@@ -1450,5 +1450,9 @@
     "modules.ui_utils.BYPASS_PACK.name": "Bypass resource pack",
     "modules.ui_utils.BYPASS_PACK.tip": "Answer a required server resource pack as accepted and loaded without downloading it",
     "modules.ui_utils.FORCE_DENY.name": "Force deny",
-    "modules.ui_utils.FORCE_DENY.tip": "Bypass optional resource packs too, not only required ones"
+    "modules.ui_utils.FORCE_DENY.tip": "Bypass optional resource packs too, not only required ones",
+    "modules.keystrokes.name": "Keystrokes",
+    "modules.keystrokes.desc": "Displays WASD, Space and mouse buttons, with clicks per second, as a movable HUD panel",
+    "modules.keystrokes.CPS.name": "Show CPS",
+    "modules.keystrokes.CPS.tip": "Show how many clicks per second each mouse button had over the last second"
 }

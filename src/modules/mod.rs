@@ -54,6 +54,7 @@ pub mod hotbar;
 pub mod hud_panels;
 pub mod inventory_tweaks;
 pub mod items;
+pub mod keystrokes;
 pub mod kill_aura;
 mod lead;
 pub mod list;

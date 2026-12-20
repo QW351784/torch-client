@@ -46,3 +46,7 @@ jobs:
 
       - name: Test UI sound reserve
         run: cargo test --lib --features audio ui_sound_reserve
+
+      - name: Test Keystrokes HUD state
+        run: cargo test --lib keystrokes
+
