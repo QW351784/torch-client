@@ -62,3 +62,6 @@ jobs:
       - name: Test Minimap
         run: cargo test --lib minimap
 
+      - name: Test option wheel slider
+        run: cargo test --lib wheel_steps_a_slider
+

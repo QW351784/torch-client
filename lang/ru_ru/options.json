@@ -92,6 +92,7 @@
   "options.hideChatIndicator": "Скрыть индикатор чата",
   "options.mergeNamespacedSplashes": "Объединять сплэши всех пространств имён",
   "options.dynamicLights": "Динамическое освещение",
+  "options.wheelCyclesSettings": "Колесо меняет настройки",
   "options.lodZoomDetail": "Подробный дальний рельеф при приближении",
   "options.uiSoundReserve": "Резервировать голоса для звуков интерфейса",
   "options.musicPage": "Музыка...",

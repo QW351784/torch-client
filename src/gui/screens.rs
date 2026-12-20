@@ -530,7 +530,9 @@ pub fn draw(
         #[cfg(feature = "audio")]
         Screen::AudioSettings => {
             backdrop(p, state, &ctx);
+            options::wheel_begin(state.options.wheel_cycles_settings);
             options::draw_audio(p, state, &ctx);
+            options::wheel_end();
             None
         }
         #[cfg(feature = "audio")]
@@ -1819,6 +1821,7 @@ pub fn dim_background(p: &mut Painter, vw: f32, vh: f32) {
 }
 
 fn draw_options_page(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
+    options::wheel_begin(state.options.wheel_cycles_settings);
     match state.screen {
         Screen::VideoSettings => options::draw_video(p, state, ctx),
         Screen::Controls => options::draw_controls(p, state, ctx),
@@ -1827,6 +1830,7 @@ fn draw_options_page(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         Screen::ManageStorage => options::draw_manage_storage(p, state, ctx),
         _ => options::draw(p, state, ctx),
     }
+    options::wheel_end();
 }
 
 fn backdrop(p: &mut Painter, state: &GuiState, ctx: &ScreenCtx) {

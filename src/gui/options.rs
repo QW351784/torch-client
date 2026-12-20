@@ -75,6 +75,7 @@ mod tr {
         hide_chat_indicator = "options.hideChatIndicator",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
+        wheel_cycles_settings = "options.wheelCyclesSettings",
         ui_sound_reserve = "options.uiSoundReserve",
         #[cfg(feature = "render_lod")]
         lod_zoom_detail = "options.lodZoomDetail",
@@ -442,6 +443,61 @@ pub(in crate::gui) fn scroll_input(
     );
 }
 
+#[derive(Default)]
+struct WheelState {
+    active: bool,
+    enabled: bool,
+    prev: Vec<(f32, f32, f32, f32)>,
+    next: Vec<(f32, f32, f32, f32)>,
+}
+
+std::thread_local! {
+    static WHEEL: std::cell::RefCell<WheelState> = std::cell::RefCell::new(WheelState::default());
+}
+
+pub(in crate::gui) fn wheel_begin(enabled: bool) {
+    WHEEL.with(|w| {
+        let mut w = w.borrow_mut();
+        w.active = true;
+        w.enabled = enabled;
+        w.next.clear();
+    });
+}
+
+pub(in crate::gui) fn wheel_end() {
+    WHEEL.with(|w| {
+        let mut w = w.borrow_mut();
+        w.active = false;
+        w.prev = std::mem::take(&mut w.next);
+    });
+}
+
+fn wheel_owns(ctx: &ScreenCtx) -> bool {
+    WHEEL.with(|w| {
+        let w = w.borrow();
+        if !w.active || !w.enabled {
+            return false;
+        }
+        let Some(m) = ctx.mouse() else {
+            return false;
+        };
+        w.prev
+            .iter()
+            .any(|&(x, y, ww, hh)| m.x >= x && m.x < x + ww && m.y >= y && m.y < y + hh)
+    })
+}
+
+pub(in crate::gui) fn wheel_control(ctx: &ScreenCtx, x: f32, y: f32, w: f32, h: f32) -> f32 {
+    WHEEL.with(|s| {
+        let mut s = s.borrow_mut();
+        if !s.active || !s.enabled || !ctx.hovering(x, y, w, h) {
+            return 0.0;
+        }
+        s.next.push((x, y, w, h));
+        ctx.input.scroll
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::gui) fn scroll_input_in(
     scroll: &mut f32,
@@ -461,7 +517,7 @@ pub(in crate::gui) fn scroll_input_in(
         return;
     }
 
-    if ctx.input.scroll != 0.0 && ctx.hovering(list_x, list_y, list_w, list_h) {
+    if ctx.input.scroll != 0.0 && ctx.hovering(list_x, list_y, list_w, list_h) && !wheel_owns(ctx) {
         *scroll -= ctx.input.scroll * SCROLL_RATE;
     }
 
@@ -639,7 +695,8 @@ const Y_GAME_ROW_0: f32 = 0.0;
 const Y_GAME_ROW_1: f32 = Y_GAME_ROW_0 + ROW_H;
 const Y_GAME_ROW_2: f32 = Y_GAME_ROW_1 + ROW_H;
 const Y_GAME_ROW_3: f32 = Y_GAME_ROW_2 + ROW_H;
-const Y_CHAT_HEADER: f32 = Y_GAME_ROW_3 + ROW_H;
+const Y_GAME_ROW_4: f32 = Y_GAME_ROW_3 + ROW_H;
+const Y_CHAT_HEADER: f32 = Y_GAME_ROW_4 + ROW_H;
 const Y_CHAT_ROW_0: f32 = Y_CHAT_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_CHAT_ROW_1: f32 = Y_CHAT_ROW_0 + ROW_H;
 const Y_TOAST_HEADER: f32 = Y_CHAT_ROW_1 + ROW_H;
@@ -940,8 +997,17 @@ fn gui_scale_label(value: i32) -> String {
 
 fn toggle(p: &mut Painter, ctx: &ScreenCtx, x: f32, y: f32, label: &str, value: &mut bool) -> bool {
     let caption = generic_value(label, if *value { tr::on() } else { tr::off() });
-
-    if !Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, ctx) {
+    let ticks = wheel_control(ctx, x, y, COLUMN_W, WIDGET_HEIGHT);
+    let clicked = Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, ctx);
+    if ticks != 0.0 {
+        let on = ticks > 0.0;
+        if *value == on {
+            return false;
+        }
+        *value = on;
+        return true;
+    }
+    if !clicked {
         return false;
     }
 
@@ -2668,6 +2734,17 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     let (x, y) = cell(1.0, Y_GAME_ROW_3);
     opt_toggle!(p, ctx, state; x, y, tr::dynamic_lights(), dynamic_lights);
+
+    let (x, y) = cell(0.0, Y_GAME_ROW_4);
+    opt_toggle!(
+        p,
+        ctx,
+        state;
+        x,
+        y,
+        tr::wheel_cycles_settings(),
+        wheel_cycles_settings
+    );
 
     header(p, Y_CHAT_HEADER, tr::chat_header());
 

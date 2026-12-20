@@ -2038,6 +2038,18 @@ pub fn slider_value_from_mouse(mouse_x: f32, x: f32, w: f32, min: i32, max: i32)
     slider_value_from_fraction(fraction, min, max)
 }
 
+pub fn slider_wheel_value(value: i32, ticks: f32, min: i32, max: i32) -> i32 {
+    let span = (max - min).max(0);
+    let step = if span <= 20 {
+        1.0
+    } else {
+        (span as f32 / 20.0).round().max(1.0)
+    };
+    (value as f32 + ticks * step)
+        .round()
+        .clamp(min as f32, max as f32) as i32
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::gui) fn draw_slider(
     p: &mut Painter,
@@ -2094,6 +2106,10 @@ impl<F: Fn(i32) -> String> Slider<F> {
         let track = slider_track_cursor(self.id, ctx.input.scale, hovered, ctx.input);
         if track && let Some(m) = ctx.mouse() {
             value = slider_value_from_mouse(m.x, self.x, self.w, self.min, self.max);
+        }
+        let ticks = crate::gui::options::wheel_control(ctx, self.x, self.y, self.w, self.h);
+        if ticks != 0.0 && !track {
+            value = slider_wheel_value(value, ticks, self.min, self.max);
         }
         if track {
             #[cfg(not(feature = "mobile_ui"))]
@@ -2171,6 +2187,15 @@ mod tests {
         assert_eq!(slider_value_from_mouse(x + w - 4.0, x, w, 0, 4), 4);
         assert_eq!(slider_value_from_mouse(x + w + 50.0, x, w, 0, 4), 4);
         assert_eq!(slider_value_from_mouse(x + 4.0 + 96.0, x, w, 0, 4), 2);
+    }
+
+    #[test]
+    fn wheel_steps_a_slider_and_clamps() {
+        assert_eq!(slider_wheel_value(10, 1.0, 0, 100), 15);
+        assert_eq!(slider_wheel_value(10, -1.0, 0, 100), 5);
+        assert_eq!(slider_wheel_value(100, 1.0, 0, 100), 100);
+        assert_eq!(slider_wheel_value(0, -1.0, 0, 100), 0);
+        assert_eq!(slider_wheel_value(4, 1.0, 0, 10), 5);
     }
 
     #[test]
