@@ -145,7 +145,8 @@ mod tests {
             assert_eq!(st.left_clicks.len(), 1);
             assert_eq!(st.right_clicks.len(), 0);
         }
-        // Half a second later: still recent.
+        // Half a second later: still recent. Bevy clears just-pressed each frame.
+        buttons.clear();
         update(&keys, &buttons, 10.5);
         assert_eq!(STATE.lock().unwrap().as_ref().unwrap().left_clicks.len(), 1);
         // More than a second later without new clicks: pruned.
