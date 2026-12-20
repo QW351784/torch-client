@@ -91,5 +91,17 @@
   "options.smoothChat": "Плавный чат",
   "options.hideChatIndicator": "Скрыть индикатор чата",
   "options.mergeNamespacedSplashes": "Объединять сплэши всех пространств имён",
-  "options.uiSoundReserve": "Резервировать голоса для звуков интерфейса"
+  "options.uiSoundReserve": "Резервировать голоса для звуков интерфейса",
+  "options.musicPage": "Музыка...",
+  "options.musicPage.title": "Музыка",
+  "options.musicPage.group.menu": "Меню",
+  "options.musicPage.group.game": "Верхний мир",
+  "options.musicPage.group.creative": "Творческий режим",
+  "options.musicPage.group.underwater": "Под водой",
+  "options.musicPage.group.end": "Край",
+  "options.musicPage.group.boss": "Босс",
+  "options.musicPage.group.credits": "Титры",
+  "options.musicPage.group.overworld": "Биомы Верхнего мира",
+  "options.musicPage.group.nether": "Биомы Незера",
+  "options.musicPage.group.other": "Другая музыка"
 }

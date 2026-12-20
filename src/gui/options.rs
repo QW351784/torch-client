@@ -26,6 +26,7 @@ mod tr {
         controls = "options.controls",
         #[cfg(feature = "audio")]
         audio = "options.sounds",
+        music_page = "options.musicPage",
         display_header = "options.video.display.header",
         quality_header = "options.video.quality.header",
         done = "gui.done",
@@ -697,9 +698,11 @@ const Y_AUDIO_DEVICE: f32 = Y_AUDIO_ROW_4 + ROW_H;
 const Y_AUDIO_SUBTITLES: f32 = Y_AUDIO_DEVICE + ROW_H;
 #[cfg(feature = "audio")]
 const Y_AUDIO_MUSIC: f32 = Y_AUDIO_SUBTITLES + ROW_H;
+#[cfg(feature = "audio")]
+const Y_AUDIO_MUSIC_PAGE: f32 = Y_AUDIO_MUSIC + ROW_H;
 
 #[cfg(feature = "audio")]
-const AUDIO_CONTENT_H: f32 = Y_AUDIO_MUSIC + ROW_H;
+const AUDIO_CONTENT_H: f32 = Y_AUDIO_MUSIC_PAGE + ROW_H;
 
 #[cfg(feature = "audio")]
 const AUDIO_LIST_H: f32 = AUDIO_CONTENT_H + LIST_PAD_BOTTOM;
@@ -984,7 +987,7 @@ pub(crate) fn corner_covers_list(
             true
         }
         #[cfg(feature = "audio")]
-        Screen::AudioSettings => true,
+        Screen::AudioSettings | Screen::Music => true,
         #[cfg(feature = "gamepad")]
         Screen::GamepadSettings => true,
         _ => false,
@@ -1197,6 +1200,11 @@ fn open_page(state: &mut GuiState, screen: Screen) {
     state.controls_scroll = 0.0;
     state.controls_scroll_drag = None;
     state.keybinds.capturing = None;
+    #[cfg(feature = "audio")]
+    {
+        state.music_scroll = 0.0;
+        state.music_scroll_drag = None;
+    }
     #[cfg(feature = "audio")]
     if screen == Screen::AudioSettings {
         crate::audio::devices::scan();
@@ -2898,6 +2906,11 @@ pub fn draw_audio(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         crate::gui::save_options(&state.options);
     }
 
+    let (x, y) = cell(0.0, Y_AUDIO_MUSIC_PAGE);
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, tr::music_page()).draw(p, ctx) {
+        open_page(state, Screen::Music);
+    }
+
     p.pop_clip(clip);
     draw_scrollbar(
         p,
@@ -2911,6 +2924,111 @@ pub fn draw_audio(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     if draw_done(p, screen_ctx) {
         state.nav = Some(Screen::Options);
+    }
+}
+
+#[cfg(feature = "audio")]
+const MUSIC_PAGE_TITLE: Key = Key::of("options.musicPage.title");
+
+#[cfg(feature = "audio")]
+const MUSIC_PAGE_GROUP_H: f32 = 22.0;
+
+#[cfg(feature = "audio")]
+const MUSIC_PAGE_PLAY_W: f32 = 230.0;
+
+#[cfg(feature = "audio")]
+fn music_track_title(track: &crate::audio::MusicTrack) -> String {
+    let translated = crate::gui::tooltip::translate(&track.title_key, &[]);
+    if translated != track.title_key {
+        return translated;
+    }
+    let name = track
+        .title_key
+        .rsplit('.')
+        .next()
+        .unwrap_or(&track.title_key)
+        .trim_end_matches(".ogg");
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return translated;
+    };
+    let rest = chars.as_str().replace('_', " ");
+    let mut title: String = first.to_uppercase().collect();
+    title.push_str(&rest);
+    title
+}
+
+#[cfg(feature = "audio")]
+pub fn draw_music_page(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
+    draw_title(p, ctx, MUSIC_PAGE_TITLE.get());
+
+    let left = (ctx.vw / 2.0 - GRID_LEFT_OFFSET).floor();
+    let (list_x, list_y, list_w, list_h) = LAYOUT.content_rect(ctx.vw, ctx.vh);
+    let groups = crate::audio::music_groups();
+    let content_h = groups
+        .iter()
+        .map(|group| MUSIC_PAGE_GROUP_H + group.tracks.len() as f32 * ROW_H + 6.0)
+        .sum::<f32>()
+        + LIST_PAD_BOTTOM;
+    scroll_input(
+        &mut state.music_scroll,
+        &mut state.music_scroll_drag,
+        ctx,
+        left,
+        BIG_W,
+        list_y,
+        list_h,
+        content_h.max(list_h),
+    );
+    let top = (list_y - state.music_scroll).floor();
+    let list_input = masked_input(
+        ctx,
+        (list_x, list_y, list_w, list_h),
+        state.music_scroll_drag.is_some(),
+    );
+    let screen_ctx = ctx;
+    let ctx = &ctx.with_input(&list_input);
+    let clip = p.push_clip(list_x, list_y, list_w, list_h);
+
+    let mut y = top;
+    for group in &groups {
+        if row_visible(y, MUSIC_PAGE_GROUP_H, list_y, list_h) {
+            let label = crate::gui::tooltip::translate(group.label_key, &[]);
+            p.text_plain(&label, left, y + 4.0, 0xFFD700, true);
+        }
+        y += MUSIC_PAGE_GROUP_H;
+        for track in &group.tracks {
+            if row_visible(y, ROW_H, list_y, list_h) {
+                let title = music_track_title(track);
+                if Button::new(left, y, MUSIC_PAGE_PLAY_W, WIDGET_HEIGHT, &title).draw(p, ctx) {
+                    crate::audio::play_music_track(&track.target);
+                }
+                let off = crate::audio::track_is_off(&track.target);
+                let toggle = if off { tr::off() } else { tr::on() };
+                let toggle_x = left + MUSIC_PAGE_PLAY_W + 4.0;
+                let toggle_w = BIG_W - MUSIC_PAGE_PLAY_W - 4.0;
+                if Button::new(toggle_x, y, toggle_w, WIDGET_HEIGHT, toggle).draw(p, ctx) {
+                    crate::audio::set_track_off(&track.target, !off);
+                }
+            }
+            y += ROW_H;
+        }
+        y += 6.0;
+    }
+
+    p.pop_clip(clip);
+    draw_scrollbar(
+        p,
+        state.music_scroll,
+        left,
+        BIG_W,
+        list_y,
+        list_h,
+        content_h.max(list_h),
+    );
+
+    if draw_done(p, screen_ctx) {
+        state.nav = Some(Screen::AudioSettings);
     }
 }
 

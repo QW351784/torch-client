@@ -212,6 +212,8 @@ pub enum Screen {
     Benchmark,
     #[cfg(feature = "audio")]
     AudioSettings,
+    #[cfg(feature = "audio")]
+    Music,
     #[cfg(resource_packs)]
     ResourcePacks,
     #[cfg(explore_modrinth)]
@@ -359,7 +361,7 @@ impl Screen {
             return true;
         }
         #[cfg(feature = "audio")]
-        if self == Screen::AudioSettings {
+        if matches!(self, Screen::AudioSettings | Screen::Music) {
             return true;
         }
         #[cfg(resource_packs)]
@@ -1703,6 +1705,10 @@ pub struct GuiState {
     pub profile: profile::ProfileState,
     pub video_scroll: f32,
     pub video_scroll_drag: Option<f32>,
+    #[cfg(feature = "audio")]
+    pub music_scroll: f32,
+    #[cfg(feature = "audio")]
+    pub music_scroll_drag: Option<f32>,
     pub game_scroll: f32,
     pub game_scroll_drag: Option<f32>,
     #[cfg(feature = "asset_download")]

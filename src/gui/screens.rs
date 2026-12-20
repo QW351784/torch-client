@@ -533,6 +533,12 @@ pub fn draw(
             options::draw_audio(p, state, &ctx);
             None
         }
+        #[cfg(feature = "audio")]
+        Screen::Music => {
+            backdrop(p, state, &ctx);
+            options::draw_music_page(p, state, &ctx);
+            None
+        }
         #[cfg(resource_packs)]
         Screen::ResourcePacks => {
             crate::gui::menu::dirt_background(p, ctx.vw, ctx.vh);

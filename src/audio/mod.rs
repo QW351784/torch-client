@@ -42,9 +42,41 @@ use std::sync::{Arc, Mutex};
 pub(crate) use attributes::{clear_synced, publish_synced};
 pub use category::SoundCategory;
 pub use music::{
-    MusicFrequency, NowPlaying, jukebox_start, jukebox_stop, now_playing,
-    set_minutes_between_songs, set_music_frequency,
+    MusicFrequency, NowPlaying, jukebox_start, jukebox_stop, now_playing, play_music_track,
+    set_minutes_between_songs, set_music_frequency, set_track_off, track_is_off,
 };
+
+#[derive(Clone, Debug)]
+pub struct MusicTrack {
+    pub target: String,
+    pub title_key: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct MusicGroup {
+    pub label_key: &'static str,
+    pub tracks: Vec<MusicTrack>,
+}
+
+pub fn music_groups() -> Vec<MusicGroup> {
+    let Some(defs) = defs() else {
+        return Vec::new();
+    };
+    defs.music_groups()
+        .into_iter()
+        .map(|group| MusicGroup {
+            label_key: group.label_key,
+            tracks: group
+                .tracks
+                .into_iter()
+                .map(|target| MusicTrack {
+                    title_key: defs::language_key(&target),
+                    target,
+                })
+                .collect(),
+        })
+        .collect()
+}
 
 static DEFS: parking_lot::RwLock<Option<Arc<defs::Defs>>> = parking_lot::RwLock::new(None);
 
@@ -562,7 +594,12 @@ fn start_held(
     pick: &mut impl FnMut(u32) -> u32,
 ) -> Option<(LoopId, f32, Arc<str>)> {
     let defs = defs()?;
-    let Some((name, entry)) = defs.resolve(event, pick) else {
+    let resolved = if category == SoundCategory::Music {
+        defs.resolve_music(event, pick)
+    } else {
+        defs.resolve(event, pick)
+    };
+    let Some((name, entry)) = resolved else {
         let range = note_silent(&defs, event, volume, spot, looping)?;
         if let Some(live) = live {
             live.store(0, Ordering::Relaxed);
@@ -571,6 +608,20 @@ fn start_held(
     };
     let (at, range) = spot.reach(entry.attenuation * (volume * entry.volume).max(1.0));
     note_subtitle(&defs, name, at, range, looping);
+    start_entry(name, entry, category, volume, pitch, at, range, live)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn start_entry(
+    name: &'static str,
+    entry: defs::Entry,
+    category: SoundCategory,
+    volume: f32,
+    pitch: f32,
+    at: Option<[f64; 3]>,
+    range: f32,
+    live: Option<Arc<AtomicUsize>>,
+) -> Option<(LoopId, f32, Arc<str>)> {
     let place = at.map(|at| held_place(at, range));
     let order = START_ORDER.lock().ok()?;
     let id = NEXT_LOOP.fetch_add(1, Ordering::Relaxed);
@@ -590,6 +641,28 @@ fn start_held(
     });
     drop(order);
     sent.then_some((LoopId(id), range, key))
+}
+
+fn start_tracked_key(target: &str, category: SoundCategory, volume: f32) -> Option<Tracked> {
+    let defs = defs()?;
+    let (name, entry) = defs.find_track(target)?;
+    let live = Arc::new(AtomicUsize::new(1));
+    let range = entry.attenuation;
+    let (id, range, key) = start_entry(
+        name,
+        entry,
+        category,
+        volume,
+        1.0,
+        None,
+        range,
+        Some(live.clone()),
+    )?;
+    Some(Tracked {
+        placed: Placed { id, range },
+        live,
+        key,
+    })
 }
 
 fn held_place(at: [f64; 3], range: f32) -> engine::Place {

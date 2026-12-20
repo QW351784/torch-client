@@ -43,6 +43,8 @@ slots! {
     MODRINTH_PACKS = "modrinth_packs.json";
     #[cfg(feature = "shader_support")]
     SHADER_PACK = "shaderpack.txt";
+    #[cfg(feature = "audio")]
+    SOUNDS_MUSIC_OFF = "music_off.json";
     #[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
     SOUNDS_SKIPPED = "sounds_skipped.txt";
     #[cfg(all(feature = "audio", target_arch = "wasm32"))]

@@ -152,5 +152,17 @@
     "options.smoothChat": "Smooth chat",
     "options.hideChatIndicator": "Hide chat indicator",
     "options.mergeNamespacedSplashes": "Merge namespaced splashes",
-    "options.uiSoundReserve": "Reserve voices for UI sounds"
+    "options.uiSoundReserve": "Reserve voices for UI sounds",
+    "options.musicPage": "Music...",
+    "options.musicPage.title": "Music",
+    "options.musicPage.group.menu": "Menu",
+    "options.musicPage.group.game": "Overworld",
+    "options.musicPage.group.creative": "Creative",
+    "options.musicPage.group.underwater": "Underwater",
+    "options.musicPage.group.end": "The End",
+    "options.musicPage.group.boss": "Boss",
+    "options.musicPage.group.credits": "Credits",
+    "options.musicPage.group.overworld": "Overworld biomes",
+    "options.musicPage.group.nether": "Nether biomes",
+    "options.musicPage.group.other": "Other music"
 }

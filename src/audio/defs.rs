@@ -220,18 +220,49 @@ impl Defs {
         event: &str,
         roll: &mut impl FnMut(u32) -> u32,
     ) -> Option<(&'static str, Entry)> {
+        self.resolve_with(event, roll, &|_| true)
+    }
+
+    /// Pick a music event's entry while skipping tracks turned off by the player.
+    pub fn resolve_music(
+        &self,
+        event: &str,
+        roll: &mut impl FnMut(u32) -> u32,
+    ) -> Option<(&'static str, Entry)> {
+        self.resolve_with(event, roll, &|target| !super::music::track_is_off(target))
+    }
+
+    fn resolve_with(
+        &self,
+        event: &str,
+        roll: &mut impl FnMut(u32) -> u32,
+        allow: &dyn Fn(&str) -> bool,
+    ) -> Option<(&'static str, Entry)> {
         let (key, mut event) = self.events.get_key_value(event)?;
         let (mut volume, mut pitch, mut stream) = (1.0, 1.0, false);
         for _ in 0..MAX_INDIRECTION {
-            let mut remaining = roll(event.total_weight.max(1)) as i64;
-            let mut chosen = event.entries.last()?;
-            for entry in &event.entries {
-                remaining -= entry.weight as i64;
+            let weights: Vec<u32> = event
+                .entries
+                .iter()
+                .map(|entry| self.allowed_weight(entry, 0, allow))
+                .collect();
+            let total = sum_weights(weights.iter().copied());
+            if total == 0 {
+                return None;
+            }
+            let mut remaining = roll(total) as i64;
+            let mut chosen_index = None;
+            for (index, weight) in weights.iter().enumerate() {
+                if *weight == 0 {
+                    continue;
+                }
+                remaining -= i64::from(*weight);
                 if remaining < 0 {
-                    chosen = entry;
+                    chosen_index = Some(index);
                     break;
                 }
             }
+            let chosen = event.entries.get(chosen_index?)?;
             volume *= chosen.volume;
             pitch *= chosen.pitch;
             stream |= chosen.stream;
@@ -252,6 +283,151 @@ impl Defs {
         }
         None
     }
+
+    fn allowed_weight(&self, entry: &Entry, depth: usize, allow: &dyn Fn(&str) -> bool) -> u32 {
+        if depth >= MAX_INDIRECTION {
+            return 0;
+        }
+        match entry.kind {
+            EntryKind::File => {
+                if allow(&entry.target) {
+                    entry.weight
+                } else {
+                    0
+                }
+            }
+            EntryKind::Event => self.allowed_event_weight(&entry.target, depth + 1, allow),
+        }
+    }
+
+    fn allowed_event_weight(&self, event: &str, depth: usize, allow: &dyn Fn(&str) -> bool) -> u32 {
+        if depth >= MAX_INDIRECTION {
+            return 0;
+        }
+        let Some((_, event)) = self.events.get_key_value(event) else {
+            return 0;
+        };
+        sum_weights(
+            event
+                .entries
+                .iter()
+                .map(|entry| self.allowed_weight(entry, depth, allow)),
+        )
+    }
+
+    /// Find a file entry for a track target so the music page can play it directly.
+    pub fn find_track(&self, target: &str) -> Option<(&'static str, Entry)> {
+        let mut names: Vec<&'static str> = self.events.keys().copied().collect();
+        names.sort_unstable();
+        for name in names {
+            let Some(event) = self.events.get(name) else {
+                continue;
+            };
+            for entry in &event.entries {
+                if entry.kind == EntryKind::File && &*entry.target == target {
+                    return Some((name, entry.clone()));
+                }
+            }
+        }
+        None
+    }
+
+    fn collect_tracks(&self, event: &str, out: &mut Vec<String>, depth: usize) {
+        if depth >= MAX_INDIRECTION {
+            return;
+        }
+        let Some(entry) = self.events.get(event) else {
+            return;
+        };
+        for item in &entry.entries {
+            match item.kind {
+                EntryKind::File => {
+                    if !out.iter().any(|target| target == &*item.target) {
+                        out.push(item.target.to_string());
+                    }
+                }
+                EntryKind::Event => self.collect_tracks(&item.target, out, depth + 1),
+            }
+        }
+    }
+
+    pub fn music_groups(&self) -> Vec<MusicGroupData> {
+        let mut names: Vec<&'static str> = self
+            .events
+            .keys()
+            .copied()
+            .filter(|name| name.starts_with("music."))
+            .collect();
+        names.sort_unstable();
+        let mut seen = HashSet::new();
+        let mut groups = Vec::new();
+        let builtins: [(&'static str, &[&str]); 7] = [
+            ("options.musicPage.group.menu", &["music.menu"]),
+            ("options.musicPage.group.game", &["music.game"]),
+            ("options.musicPage.group.creative", &["music.creative"]),
+            (
+                "options.musicPage.group.underwater",
+                &["music.under_water", "music.underwater"],
+            ),
+            ("options.musicPage.group.end", &["music.end"]),
+            ("options.musicPage.group.boss", &["music.dragon"]),
+            ("options.musicPage.group.credits", &["music.credits"]),
+        ];
+        let mut claimed = HashSet::new();
+        for (label, events) in builtins {
+            let mut tracks = Vec::new();
+            for event in events {
+                if self.events.contains_key(event) {
+                    claimed.insert(*event);
+                    self.collect_tracks(event, &mut tracks, 0);
+                }
+            }
+            tracks.retain(|target| seen.insert(target.clone()));
+            if !tracks.is_empty() {
+                groups.push(MusicGroupData {
+                    label_key: label,
+                    tracks,
+                });
+            }
+        }
+        for (label, prefix) in [
+            ("options.musicPage.group.overworld", "music.overworld."),
+            ("options.musicPage.group.nether", "music.nether."),
+        ] {
+            let mut tracks = Vec::new();
+            for name in &names {
+                if name.starts_with(prefix) && claimed.insert(*name) {
+                    self.collect_tracks(name, &mut tracks, 0);
+                }
+            }
+            tracks.retain(|target| seen.insert(target.clone()));
+            if !tracks.is_empty() {
+                groups.push(MusicGroupData {
+                    label_key: label,
+                    tracks,
+                });
+            }
+        }
+        let mut tracks = Vec::new();
+        for name in &names {
+            if claimed.insert(*name) {
+                self.collect_tracks(name, &mut tracks, 0);
+            }
+        }
+        tracks.retain(|target| seen.insert(target.clone()));
+        if !tracks.is_empty() {
+            groups.push(MusicGroupData {
+                label_key: "options.musicPage.group.other",
+                tracks,
+            });
+        }
+        groups
+    }
+}
+
+pub(crate) struct MusicGroupData {
+    pub label_key: &'static str,
+    pub tracks: Vec<String>,
 }
 
 fn sum_weights(weights: impl Iterator<Item = u32>) -> u32 {

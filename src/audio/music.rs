@@ -1,5 +1,6 @@
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use super::attributes::Music;
 use super::{SoundCategory, Tracked};
@@ -81,6 +82,48 @@ pub struct NowPlaying {
 static NOW_PLAYING: Mutex<Option<NowPlaying>> = Mutex::new(None);
 static SONGS_STARTED: AtomicU32 = AtomicU32::new(0);
 
+const MANUAL_TRACK: &str = "music.manual";
+
+static MUSIC_OFF: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| {
+    let stored = crate::platform::storage::SOUNDS_MUSIC_OFF
+        .load()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default();
+    Mutex::new(stored.into_iter().collect())
+});
+
+static REQUESTED_TRACK: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn track_is_off(target: &str) -> bool {
+    MUSIC_OFF
+        .lock()
+        .map(|off| off.contains(target))
+        .unwrap_or(false)
+}
+
+pub fn set_track_off(target: &str, off: bool) {
+    let list = {
+        let mut guard = MUSIC_OFF.lock().unwrap_or_else(|e| e.into_inner());
+        if off {
+            guard.insert(target.to_owned());
+        } else {
+            guard.remove(target);
+        }
+        let mut list: Vec<String> = guard.iter().cloned().collect();
+        list.sort_unstable();
+        list
+    };
+    let text = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_owned());
+    crate::platform::storage::SOUNDS_MUSIC_OFF.store(&text);
+}
+
+/// Play a track from the music page immediately, taking over the music slot.
+pub fn play_music_track(target: &str) {
+    if let Ok(mut requested) = REQUESTED_TRACK.lock() {
+        *requested = Some(target.to_owned());
+    }
+}
+
 pub fn now_playing() -> Option<NowPlaying> {
     NOW_PLAYING.lock().ok()?.clone()
 }
@@ -116,6 +159,11 @@ impl Default for MusicManager {
 
 impl MusicManager {
     pub fn tick(&mut self, music: Option<Music>, volume: f32) {
+        if let Ok(mut requested) = REQUESTED_TRACK.lock()
+            && let Some(target) = requested.take()
+        {
+            self.start_manual(&target);
+        }
         let reselect = RESELECT.swap(false, Ordering::Relaxed);
         let frequency = MusicFrequency::from_index(FREQUENCY.load(Ordering::Relaxed));
         if reselect {
@@ -129,7 +177,7 @@ impl MusicManager {
             return;
         };
         if let Some((voice, event)) = &self.current {
-            let replaced = music.replace && music.event != *event;
+            let replaced = *event != MANUAL_TRACK && music.replace && music.event != *event;
             if replaced {
                 self.delay = next_int(0, music.min_delay / 2);
             }
@@ -148,6 +196,23 @@ impl MusicManager {
                 self.start_playing(music);
             }
         }
+    }
+
+    fn start_manual(&mut self, target: &str) {
+        if let Some((voice, _)) = self.current.take() {
+            super::end_loop(voice.id());
+        }
+        set_now_playing(None);
+        let Some(voice) = super::start_tracked_key(target, SoundCategory::Music, self.gain) else {
+            return;
+        };
+        let key: Arc<str> = super::defs::language_key(voice.key()).into();
+        self.current = Some((voice, MANUAL_TRACK));
+        set_now_playing(Some(NowPlaying {
+            key,
+            serial: SONGS_STARTED.fetch_add(1, Ordering::Relaxed) + 1,
+        }));
+        self.delay = i32::MAX;
     }
 
     fn start_playing(&mut self, music: Music) {
