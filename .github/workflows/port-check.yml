@@ -45,4 +45,4 @@ jobs:
         run: cargo test --lib smooth_chat
 
       - name: Test UI sound reserve
-        run: cargo test --lib ui_sound_reserve
+        run: cargo test --lib --features desktop_clickgui ui_sound_reserve
