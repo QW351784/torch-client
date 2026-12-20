@@ -46,6 +46,12 @@ pub struct SharedState {
     pub session_epoch: u64,
     pub end_notice: Option<String>,
     pub disconnect_reason: Option<Vec<crate::text::Span>>,
+    /// Translation key of the server's disconnect reason, when it was translatable.
+    pub disconnect_key: Option<String>,
+    /// Whether the disconnect reason came from the server rather than a connection failure.
+    pub disconnect_from_server: bool,
+    /// Last non-local server address used by the session (survives `end_session`).
+    pub last_address: Option<String>,
     pub transfer: Option<Box<Transfer>>,
     pub transfer_unseen: bool,
     pub reload_chunks_requested: bool,
@@ -64,6 +70,11 @@ pub struct SharedState {
 impl SharedState {
     pub fn end_session(&mut self, status: String, reason: Option<Vec<crate::text::Span>>) -> bool {
         let first = !std::mem::replace(&mut self.session_ended, true);
+        if self.session.current_address.is_some() {
+            self.last_address = self.session.current_address.clone();
+        }
+        self.disconnect_key = None;
+        self.disconnect_from_server = false;
         if first {
             self.disconnected_pending = true;
             self.end_notice = Some(match &reason {

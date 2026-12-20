@@ -261,7 +261,9 @@ fn effects(event: &LevelEventEmit, ctx: &mut Emitter) {
             } else {
                 brushed_sound(cell, state);
             }
-            destroy_burst(ctx, cell, state);
+            if !hide_block_particles() {
+                destroy_burst(ctx, cell, state);
+            }
         }
         2019 | 2020 => {
             let Some(state) =
@@ -288,6 +290,9 @@ fn effects(event: &LevelEventEmit, ctx: &mut Emitter) {
                 [-1.0, 0.0, 0.0],
                 [1.0, 0.0, 0.0],
             ];
+            if hide_block_particles() {
+                return;
+            }
             let spawn = crate::session::ParticleSpawn {
                 pos: cell,
                 state,
@@ -301,7 +306,9 @@ fn effects(event: &LevelEventEmit, ctx: &mut Emitter) {
                 .ok()
                 .and_then(|id| azalea::block::BlockState::try_from(id).ok());
             let Some(state) = state else { return };
-            destroy_burst(ctx, cell, state);
+            if !hide_block_particles() {
+                destroy_burst(ctx, cell, state);
+            }
         }
         2015 | 2016 | 2017 => {
             let (rx, ry, rz) = match event.id {
@@ -799,6 +806,10 @@ fn flame_particle(data: u32) -> P {
     } else {
         P::Flame
     }
+}
+
+fn hide_block_particles() -> bool {
+    crate::modules::no_render::config().has(crate::modules::no_render::Part::BlockBreakParticles)
 }
 
 fn destroy_burst(ctx: &mut Emitter, cell: [i32; 3], state: azalea::block::BlockState) {

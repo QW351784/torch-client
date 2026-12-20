@@ -1,0 +1,42 @@
+name: Port Check
+
+on:
+  push:
+    branches:
+      - horizon-port-batch1
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: port-check
+
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev libx11-dev libxkbcommon-dev libwayland-dev
+
+      - name: Check default library
+        run: cargo check --lib
+
+      - name: Check desktop_clickgui library
+        run: cargo check --lib --features desktop_clickgui
+
+      - name: Test auto-reconnect
+        run: cargo test --lib reconnect
+
+      - name: Test polar spyglass look
+        run: cargo test --lib spyglass_polar_look
+
+      - name: Test NoRender parts
+        run: cargo test --lib no_render

@@ -434,6 +434,8 @@
   "modules.no_render.WEATHER.tip": "Без дождя и снега и без брызг дождя; звук дождя и тёмное небо остаются",
   "modules.no_render.LIGHTNING.name": "Зарницы",
   "modules.no_render.LIGHTNING.tip": "Без вспышки неба при ударе молнии",
+  "modules.no_render.BLOCK_BREAK_PARTICLES.name": "Частицы разрушения блоков",
+  "modules.no_render.BLOCK_BREAK_PARTICLES.tip": "Без обломков при разрушении блока и крошек при добыче; блок всё так же ломается и выпадает",
   "modules.freecam.name": "Фрикам",
   "modules.freecam.desc": "Отсоединяет камеру и оставляет ваше тело на месте",
   "modules.freecam.SPEED.name": "Скорость",

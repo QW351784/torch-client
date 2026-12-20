@@ -21,9 +21,10 @@ pub enum Part {
     BossSky,
     Weather,
     Lightning,
+    BlockBreakParticles,
 }
 
-const PARTS: [(Part, handle::Toggle); 18] = [
+const PARTS: [(Part, handle::Toggle); 19] = [
     (Part::HurtCam, setting::HURT_CAM),
     (Part::Portal, setting::PORTAL),
     (Part::Fire, setting::FIRE),
@@ -42,6 +43,7 @@ const PARTS: [(Part, handle::Toggle); 18] = [
     (Part::BossSky, setting::BOSS_SKY),
     (Part::Weather, setting::WEATHER),
     (Part::Lightning, setting::LIGHTNING),
+    (Part::BlockBreakParticles, setting::BLOCK_BREAK_PARTICLES),
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -92,7 +94,7 @@ mod tests {
         }
         assert_eq!(seen.count_ones() as usize, PARTS.len());
         assert!(
-            Part::Lightning as u32 == PARTS.len() as u32 - 1,
+            Part::BlockBreakParticles as u32 == PARTS.len() as u32 - 1,
             "a Part is missing from PARTS"
         );
     }

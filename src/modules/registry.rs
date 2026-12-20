@@ -2009,6 +2009,9 @@ modules! {
             Toggle { on: false };
         LIGHTNING: "Lightning flash", "No sky flash when lightning strikes",
             Toggle { on: false };
+        BLOCK_BREAK_PARTICLES: "Block-break particles",
+            "No debris when a block breaks or crumbs while mining; the block still breaks and drops as usual",
+            Toggle { on: false };
         FAKE_AIR: "Fake air filter",
             "No faces inside small air pockets sealed in solid blocks, the kind an anti-xray scatters through terrain",
             Toggle { on: false };

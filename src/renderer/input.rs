@@ -214,6 +214,9 @@ fn reset_session_screens(
 
 struct NavPoll {
     ended: Option<Option<Vec<crate::text::Span>>>,
+    ended_key: Option<String>,
+    ended_from_server: bool,
+    ended_address: Option<String>,
     transfer_ready: bool,
     transfer_unseen: bool,
     in_world: bool,
@@ -265,6 +268,7 @@ pub(super) fn apply_gui_nav(
         return;
     }
     if std::mem::take(&mut state.disconnect) {
+        state.reconnect.reset();
         #[cfg(singleplayer)]
         let local = crate::gui::worlds::session::leave(&mut state, false);
         #[cfg(not(singleplayer))]
@@ -285,6 +289,15 @@ pub(super) fn apply_gui_nav(
         let mut s = shared.0.lock().unwrap();
         let ended = std::mem::replace(&mut s.disconnected_pending, false)
             .then(|| s.disconnect_reason.take());
+        let (ended_key, ended_from_server, ended_address) = if ended.is_some() {
+            (
+                s.disconnect_key.take(),
+                std::mem::take(&mut s.disconnect_from_server),
+                s.last_address.clone(),
+            )
+        } else {
+            (None, false, None)
+        };
         let dead = s.session.dead;
         let death_opening = dead
             && (state.screen == Screen::None
@@ -296,6 +309,9 @@ pub(super) fn apply_gui_nav(
             && s.session.show_death_screen;
         NavPoll {
             ended,
+            ended_key,
+            ended_from_server,
+            ended_address,
             transfer_ready: s
                 .transfer
                 .as_mut()
@@ -351,7 +367,33 @@ pub(super) fn apply_gui_nav(
             Screen::LevelLoading
         });
     }
+    if poll.in_world {
+        state
+            .reconnect
+            .joined(crate::platform::time::Instant::now());
+    }
     if let Some(reason) = poll.ended {
+        let now = crate::platform::time::Instant::now();
+        if let Some(address) = poll.ended_address.as_deref() {
+            state.reconnect.set_address(address);
+        }
+        let reason_text = reason
+            .as_ref()
+            .map(|spans| spans.iter().map(|s| s.text.as_str()).collect::<String>())
+            .unwrap_or_default();
+        if let Some(retry) = state.reconnect.ended(
+            &reason_text,
+            poll.ended_key.as_deref(),
+            poll.ended_from_server,
+            now,
+        ) {
+            crate::log_info!(
+                "reconnect",
+                "connection ended; retry {} in {}s",
+                retry.attempt,
+                retry.seconds_left(now)
+            );
+        }
         reset_session_gui(
             &mut state,
             #[cfg(feature = "skins")]
@@ -362,7 +404,18 @@ pub(super) fn apply_gui_nav(
         #[cfg(singleplayer)]
         crate::gui::worlds::session::leave(&mut state, true);
     }
+    if state.connect.is_none()
+        && (state.nav == Some(Screen::Disconnected) || state.screen == Screen::Disconnected)
+        && let Some(address) = state
+            .reconnect
+            .due_address(crate::platform::time::Instant::now())
+    {
+        state.connect = Some(address);
+    }
     if let Some(address) = state.connect.take() {
+        state
+            .reconnect
+            .connecting(&address, crate::platform::time::Instant::now());
         match crate::client::bot::start_bot(address) {
             Ok(()) => {
                 state.level_loading.begin_connect();
@@ -613,6 +666,7 @@ pub(super) fn mouse_look(
     shared: Res<Shared>,
     camera: Res<CameraView>,
     state: Res<crate::gui::GuiState>,
+    view: Res<super::FrameView>,
     time: Res<Time>,
 ) {
     #[cfg(feature = "budget")]
@@ -625,7 +679,12 @@ pub(super) fn mouse_look(
         let hand = if state.screen.is_open() || !crate::platform::pointer::is_locked() {
             Vec2::ZERO
         } else {
-            hand_turn(motion.delta, &state.options)
+            hand_turn(
+                motion.delta,
+                &state.options,
+                view.local.is_scoping(),
+                angles.pitch,
+            )
         };
         if hand == Vec2::ZERO && !crate::modules::hooks::drives_look() {
             return;
@@ -641,13 +700,16 @@ pub(super) fn mouse_look(
     }
 }
 
-fn hand_turn(delta: Vec2, options: &crate::gui::GuiOptions) -> Vec2 {
+fn hand_turn(delta: Vec2, options: &crate::gui::GuiOptions, scoping: bool, pitch: f32) -> Vec2 {
     let mut hand = delta * look_scale() * crate::modules::zoom::look_ratio();
     if options.invert_mouse_x {
         hand.x = -hand.x;
     }
     if options.invert_mouse_y {
         hand.y = -hand.y;
+    }
+    if scoping && options.spyglass_polar_look {
+        hand.x *= crate::spyglass_polar_look::yaw_scale(pitch, true) as f32;
     }
     hand
 }

@@ -38,6 +38,7 @@ mod platform;
 mod play;
 #[cfg(feature = "multiversion")]
 mod protocol;
+mod reconnect;
 mod renderer;
 #[cfg(feature = "replay")]
 mod replay;
@@ -48,6 +49,7 @@ mod session;
 mod shaderpack;
 #[cfg(singleplayer)]
 mod singleplayer;
+mod spyglass_polar_look;
 mod text;
 mod util;
 

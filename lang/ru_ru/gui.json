@@ -4,6 +4,7 @@
   "gui.creative.search_hint": "Поиск...",
   "gui.disconnected.title": "Отключение",
   "gui.disconnected.connection_lost": "Соединение потеряно",
+  "gui.disconnected.reconnecting": "Переподключение через %s с (попытка %s из %s)",
   "gui.enchant.unknown": "Чары №%s",
   "gui.multiplayer.proxy_full": "Java-прокси: %s",
   "gui.multiplayer.proxy_short": "Прокси: %s",

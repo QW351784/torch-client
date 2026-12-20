@@ -4,6 +4,7 @@
   "gui.creative.search_hint": "Search…",
   "gui.disconnected.title": "Disconnected",
   "gui.disconnected.connection_lost": "Connection lost",
+  "gui.disconnected.reconnecting": "Reconnecting in %s s (attempt %s of %s)",
   "gui.enchant.unknown": "Enchantment #%s",
   "gui.multiplayer.proxy_full": "Java proxy: %s",
   "gui.multiplayer.proxy_short": "Proxy: %s",

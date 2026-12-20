@@ -804,6 +804,8 @@
     "modules.no_render.WEATHER.tip": "No rain or snow and no rain splashes; the rain sound and the darker sky stay",
     "modules.no_render.LIGHTNING.name": "Lightning flash",
     "modules.no_render.LIGHTNING.tip": "No sky flash when lightning strikes",
+    "modules.no_render.BLOCK_BREAK_PARTICLES.name": "Block-break particles",
+    "modules.no_render.BLOCK_BREAK_PARTICLES.tip": "No debris when a block breaks or crumbs while mining; the block still breaks and drops as usual",
     "modules.no_render.FAKE_AIR.name": "Fake air filter",
     "modules.no_render.FAKE_AIR.tip": "No faces inside small air pockets sealed in solid blocks, the kind an anti-xray scatters through terrain",
     "modules.no_render.POCKET_SIZE.name": "Pocket size",

@@ -19,13 +19,19 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) -> Option<Sc
     );
 
     let width = WRAP_W.min(ctx.vw - 40.0).max(80.0);
-    let lines: Vec<Vec<Span>> = match &state.disconnect_reason {
+    let mut lines: Vec<Vec<Span>> = match &state.disconnect_reason {
         Some(reason) if !reason.is_empty() => p.atlas.font.wrap(reason, width),
         _ => p.atlas.font.wrap(
             &crate::text::parse_formatted(crate::lang::tr!("gui.disconnected.connection_lost")),
             width,
         ),
     };
+    if let Some(text) = state
+        .reconnect
+        .status_text(crate::platform::time::Instant::now())
+    {
+        lines.extend(p.atlas.font.wrap(&[Span::new(text)], width));
+    }
 
     let block_h = lines.len() as f32 * LINE_HEIGHT;
     let (_, content_y, _, content_h) = LAYOUT.content_rect(ctx.vw, ctx.vh);
@@ -59,6 +65,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) -> Option<Sc
     if !pressed {
         return None;
     }
+    state.reconnect.reset();
     #[cfg(singleplayer)]
     {
         state.worlds.disconnected_local = false;

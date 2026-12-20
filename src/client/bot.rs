@@ -952,6 +952,11 @@ async fn handle_event(
                 .as_ref()
                 .map(|r| r.to_string())
                 .unwrap_or_else(|| "no reason".to_string());
+            let (key, from_server) = match &reason {
+                Some(FormattedText::Translatable(t)) => (Some(t.key.clone()), true),
+                Some(_) => (None, true),
+                None => (None, false),
+            };
             crate::diag::on_disconnected();
             log_warn!("net", "disconnected: {msg}");
             bot.exit();
@@ -974,6 +979,8 @@ async fn handle_event(
                 status,
                 reason.as_ref().map(crate::client::chat_text::to_spans),
             );
+            s.disconnect_key = key;
+            s.disconnect_from_server = from_server;
             if let Some(FormattedText::Translatable(t)) = &reason
                 && matches!(
                     t.key.as_str(),

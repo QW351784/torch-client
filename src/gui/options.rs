@@ -69,6 +69,7 @@ mod tr {
         screen_effects = "options.screenEffectScale",
         damage_tilt = "options.damageTiltStrength",
         hide_lightning_flashes = "options.hideLightningFlashes",
+        spyglass_polar_look = "options.spyglassPolarLook",
         inactivity_fps_limit = "options.inactivityFpsLimit",
         inactivity_afk = "options.inactivityFpsLimit.afk",
         inactivity_minimized = "options.inactivityFpsLimit.minimized",
@@ -2331,6 +2332,17 @@ pub fn draw_mouse(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     let (x, y) = cell(0.0, Y_MOUSE_ROW_2);
     opt_toggle!(p, ctx, state; x, y, tr::invert_mouse_y(), invert_mouse_y);
+
+    let (x, y) = cell(1.0, Y_MOUSE_ROW_2);
+    opt_toggle!(
+        p,
+        ctx,
+        state;
+        x,
+        y,
+        tr::spyglass_polar_look(),
+        spyglass_polar_look
+    );
 
     let (x, y) = cell(0.0, Y_MOUSE_RESET_ROW);
     if Button::new(x, y, BIG_W, WIDGET_HEIGHT, RESET_MOUSE.get()).draw(p, ctx) {

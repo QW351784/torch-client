@@ -147,5 +147,6 @@
     "options.CrackMode.Fast": "Fast",
     "options.ThrowRotate.Legit": "Legit",
     "options.ThrowRotate.Silent": "Silent",
-    "options.ThrowRotate.Snap": "Snap"
+    "options.ThrowRotate.Snap": "Snap",
+    "options.spyglassPolarLook": "Polar spyglass look"
 }
