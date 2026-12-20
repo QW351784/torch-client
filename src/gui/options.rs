@@ -72,6 +72,7 @@ mod tr {
         spyglass_polar_look = "options.spyglassPolarLook",
         smooth_chat = "options.smoothChat",
         hide_chat_indicator = "options.hideChatIndicator",
+        merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         ui_sound_reserve = "options.uiSoundReserve",
         inactivity_fps_limit = "options.inactivityFpsLimit",
         inactivity_afk = "options.inactivityFpsLimit.afk",
@@ -631,7 +632,8 @@ pub(in crate::gui) fn draw_scrollbar(
 const Y_GAME_ROW_0: f32 = 0.0;
 const Y_GAME_ROW_1: f32 = Y_GAME_ROW_0 + ROW_H;
 const Y_GAME_ROW_2: f32 = Y_GAME_ROW_1 + ROW_H;
-const Y_CHAT_HEADER: f32 = Y_GAME_ROW_2 + ROW_H;
+const Y_GAME_ROW_3: f32 = Y_GAME_ROW_2 + ROW_H;
+const Y_CHAT_HEADER: f32 = Y_GAME_ROW_3 + ROW_H;
 const Y_CHAT_ROW_0: f32 = Y_CHAT_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_CHAT_ROW_1: f32 = Y_CHAT_ROW_0 + ROW_H;
 const Y_TOAST_HEADER: f32 = Y_CHAT_ROW_1 + ROW_H;
@@ -2625,6 +2627,17 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         let (x, y) = cell(1.0, Y_GAME_ROW_2);
         opt_toggle!(p, ctx, state; x, y, LOG_EVERYTHING.get(), log_everything);
     }
+
+    let (x, y) = cell(0.0, Y_GAME_ROW_3);
+    opt_toggle!(
+        p,
+        ctx,
+        state;
+        x,
+        y,
+        tr::merge_namespaced_splashes(),
+        merge_namespaced_splashes
+    );
 
     header(p, Y_CHAT_HEADER, tr::chat_header());
 

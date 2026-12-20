@@ -1,5 +1,3 @@
-use std::sync::OnceLock;
-
 use crate::gui::menu;
 use crate::gui::painter::Painter;
 use crate::gui::tooltip::label;
@@ -72,11 +70,11 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let logo_x = (ctx.vw / 2.0 - LOGO_W / 2.0).floor();
     logo(p, ctx.vw, LOGO_Y);
 
-    if let Some(splash) = session_splash() {
+    if let Some(splash) = session_splash(state.options.merge_namespaced_splashes) {
         let splash_x = logo_x + LOGO_W * 0.7;
         let splash_y = LOGO_Y + LOGO_H - 3.0;
         p.scaled(1.5, splash_x, splash_y, |p| {
-            p.text_plain(splash, 0.0, 0.0, 0xFFFF00, true);
+            p.text_plain(&splash, 0.0, 0.0, 0xFFFF00, true);
         });
     }
 
@@ -353,14 +351,23 @@ pub(crate) fn link(
 
 const EAGLER_MODE: Key = Key::of("title.eagler_mode");
 
-fn session_splash() -> Option<&'static str> {
-    static SPLASH: OnceLock<Option<String>> = OnceLock::new();
-    SPLASH
-        .get_or_init(|| {
-            let seed = crate::platform::time::unix_time().as_nanos() as u64;
+fn session_splash(merge: bool) -> Option<String> {
+    static SPLASH: std::sync::OnceLock<std::sync::Mutex<Option<(bool, Option<String>)>>> =
+        std::sync::OnceLock::new();
+    let mut guard = SPLASH
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if guard.as_ref().is_none_or(|(cached, _)| *cached != merge) {
+        let seed = crate::platform::time::unix_time().as_nanos() as u64;
+        let splash = if merge {
+            texts::splash_for_merged(seed)
+        } else {
             texts::splash_for(seed)
-        })
-        .as_deref()
+        };
+        *guard = Some((merge, splash));
+    }
+    guard.as_ref().and_then(|(_, splash)| splash.clone())
 }
 
 #[cfg(test)]

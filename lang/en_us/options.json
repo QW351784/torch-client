@@ -151,5 +151,6 @@
     "options.spyglassPolarLook": "Polar spyglass look",
     "options.smoothChat": "Smooth chat",
     "options.hideChatIndicator": "Hide chat indicator",
+    "options.mergeNamespacedSplashes": "Merge namespaced splashes",
     "options.uiSoundReserve": "Reserve voices for UI sounds"
 }

@@ -59,6 +59,22 @@ pub(crate) fn read_stack(path: impl AsRef<Path>) -> Vec<Cow<'static, str>> {
     out
 }
 
+pub(crate) fn namespaced_splashes() -> Vec<(String, String)> {
+    #[cfg(resource_packs)]
+    {
+        archive::pack_namespaced_splashes()
+            .into_iter()
+            .filter_map(|(namespace, bytes)| {
+                utf8(Cow::Owned(bytes)).map(|text| (namespace, text.into_owned()))
+            })
+            .collect()
+    }
+    #[cfg(not(resource_packs))]
+    {
+        Vec::new()
+    }
+}
+
 pub(crate) fn read_metadata(png: impl AsRef<Path>) -> Option<Cow<'static, [u8]>> {
     let png = png.as_ref();
     #[cfg(resource_packs)]
@@ -416,6 +432,32 @@ pub(crate) mod archive {
             .filter(|namespace| !namespace.contains('/'))
             .map(str::to_owned)
             .collect()
+    }
+
+    #[cfg(resource_packs)]
+    pub(crate) fn pack_namespaced_splashes() -> Vec<(String, Vec<u8>)> {
+        let mounted = MOUNTED.read();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut out = Vec::new();
+        for layer in mounted.layers() {
+            for key in layer.files.keys() {
+                let Some(rest) = key.strip_prefix("assets/") else {
+                    continue;
+                };
+                let Some(namespace) = rest.strip_suffix("/texts/splashes.txt") else {
+                    continue;
+                };
+                if namespace.contains('/') || namespace == "minecraft" {
+                    continue;
+                }
+                if seen.insert(namespace.to_owned())
+                    && let Some(bytes) = layer.get(key)
+                {
+                    out.push((namespace.to_owned(), bytes.to_vec()));
+                }
+            }
+        }
+        out
     }
 
     #[cfg(resource_packs)]

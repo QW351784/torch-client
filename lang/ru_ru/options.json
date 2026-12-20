@@ -90,5 +90,6 @@
   "options.spyglassPolarLook": "Полярный вид в подзорную трубу",
   "options.smoothChat": "Плавный чат",
   "options.hideChatIndicator": "Скрыть индикатор чата",
+  "options.mergeNamespacedSplashes": "Объединять сплэши всех пространств имён",
   "options.uiSoundReserve": "Резервировать голоса для звуков интерфейса"
 }

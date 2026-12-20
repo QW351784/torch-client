@@ -17,6 +17,13 @@ static SPLASHES: Reloadable<Vec<String>> = Reloadable::new(|| {
         .map(|text| parse_splashes(&text))
         .unwrap_or_default()
 });
+static MERGED_SPLASHES: Reloadable<Vec<String>> = Reloadable::new(|| {
+    let mut list = (*SPLASHES.get()).clone();
+    for (_, text) in crate::platform::assets::namespaced_splashes() {
+        list.extend(parse_splashes(&text));
+    }
+    list
+});
 static END: Reloadable<Option<String>> = Reloadable::new(|| read_text("texts/end.txt"));
 static POST: Reloadable<Option<String>> = Reloadable::new(|| read_text("texts/postcredits.txt"));
 static CREDITS: Reloadable<Vec<CreditsSection>> = Reloadable::new(|| {
@@ -33,6 +40,7 @@ fn read_text(path: &str) -> Option<String> {
 
 pub(crate) fn reset() {
     SPLASHES.reset();
+    MERGED_SPLASHES.reset();
     END.reset();
     POST.reset();
     CREDITS.reset();
@@ -49,6 +57,14 @@ pub fn splash_for(seed: u64) -> Option<String> {
     }
     let index = (seed % list.len() as u64) as usize;
     Some(list[index].clone())
+}
+
+pub fn splash_for_merged(seed: u64) -> Option<String> {
+    let list = MERGED_SPLASHES.get();
+    if list.is_empty() {
+        return None;
+    }
+    Some(list[(seed % list.len() as u64) as usize].clone())
 }
 
 pub fn end_poem() -> Option<String> {

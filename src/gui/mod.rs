@@ -677,6 +677,7 @@ pub struct GuiOptions {
     pub spyglass_polar_look: bool,
     pub smooth_chat: bool,
     pub hide_chat_indicator: bool,
+    pub merge_namespaced_splashes: bool,
     pub ui_sound_reserve: bool,
     pub clouds: crate::renderer::clouds::CloudStatus,
     pub particles: crate::util::particles::ParticleStatus,
@@ -1159,6 +1160,9 @@ impl GuiOptions {
             hide_chat_indicator: value("hideChatIndicator")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            merge_namespaced_splashes: value("mergeNamespacedSplashes")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             ui_sound_reserve: value("uiSoundReserve")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1535,6 +1539,7 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "spyglassPolarLook": options.spyglass_polar_look,
         "smoothChat": options.smooth_chat,
         "hideChatIndicator": options.hide_chat_indicator,
+        "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "uiSoundReserve": options.ui_sound_reserve,
         "renderClouds": options.clouds.serialized_name(),
         "particles": options.particles.serialized_name(),
