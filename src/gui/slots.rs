@@ -971,7 +971,9 @@ fn quick_target(layout: Layout, slots: &[SlotStack], slot: usize, item: &str) ->
 
 fn other_side(layout: Layout, slots: &[SlotStack], slot: usize, item: &str) -> Option<usize> {
     let (own, main, hotbar) = regions(layout);
-    let player: Vec<usize> = main.clone().chain(hotbar.clone()).collect();
+    let main = main.collect::<Vec<_>>();
+    let hotbar = hotbar.collect::<Vec<_>>();
+    let player: Vec<usize> = main.iter().chain(hotbar.iter()).copied().collect();
     if slot < own {
         return first_taking(layout, slots, player.iter(), item);
     }
