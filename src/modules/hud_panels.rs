@@ -96,6 +96,58 @@ const PANELS: &[Panel] = &[
         label: Key::of("modmsg.hud_panel.minimap"),
         draw: super::minimap::draw,
     },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/clock",
+            label: "",
+            w: super::extra_hud::CLOCK_W,
+            h: super::extra_hud::WIDGET_H,
+            anchor: Anchor::TopRight,
+            offset: Vec2::new(6.0, 78.0),
+        },
+        label: Key::of("modmsg.hud_panel.clock"),
+        draw: super::extra_hud::draw_clock,
+    },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/ping",
+            label: "",
+            w: super::extra_hud::PING_W,
+            h: super::extra_hud::WIDGET_H,
+            anchor: Anchor::TopRight,
+            offset: Vec2::new(6.0, 99.0),
+        },
+        label: Key::of("modmsg.hud_panel.ping"),
+        draw: super::extra_hud::draw_ping,
+    },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/server",
+            label: "",
+            w: super::extra_hud::SERVER_W,
+            h: super::extra_hud::WIDGET_H,
+            anchor: Anchor::TopRight,
+            offset: Vec2::new(6.0, 120.0),
+        },
+        label: Key::of("modmsg.hud_panel.server"),
+        draw: super::extra_hud::draw_server,
+    },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/speed",
+            label: "",
+            w: super::extra_hud::SPEED_W,
+            h: super::extra_hud::WIDGET_H,
+            anchor: Anchor::TopLeft,
+            offset: Vec2::new(2.0, 180.0),
+        },
+        label: Key::of("modmsg.hud_panel.speed"),
+        draw: super::extra_hud::draw_speed,
+    },
 ];
 #[cfg(not(feature = "click_gui"))]
 const PANELS: &[Panel] = &[];

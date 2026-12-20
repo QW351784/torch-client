@@ -6,6 +6,11 @@ use crate::gui::Snapshot;
 use crate::gui::painter::Painter;
 use crate::session::SlotStack;
 
+mod widgets;
+pub use widgets::{
+    CLOCK_W, PING_W, SERVER_W, SPEED_W, WIDGET_H, draw_clock, draw_ping, draw_server, draw_speed,
+};
+
 options! {
     pub enum Shown {
         Always = "Always",

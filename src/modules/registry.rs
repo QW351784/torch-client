@@ -1942,7 +1942,7 @@ modules! {
     }
 
     ExtraHud / extra_hud: Render, Legit,
-        "Adds HUD panels: your armor, its durability and a low durability warning" {
+        "Adds HUD panels: armor durability, clock, ping, speed and server address" {
         SHOWN: "Shown",
             "Which armor slots get a box: all four, all four while any is worn, worn pieces, or pieces below the warning",
             Enum<Shown> { default: Shown::NotEmpty };
@@ -1965,6 +1965,14 @@ modules! {
             Slider { min: 0.0, max: 100.0, value: 10.0, decimals: 0 } if EXTRA_HUD_WARN;
         BOB: "Bob", "How many pixels the warning icon jitters by, 0 for still",
             Slider { min: 0.0, max: 8.0, value: 3.0, decimals: 0 } if EXTRA_HUD_WARN;
+        CLOCK: "Clock", "Show your computer's local time as HH:MM",
+            Toggle { on: false };
+        PING: "Ping", "Show the latency the server reports for you, in milliseconds; multiplayer only",
+            Toggle { on: false };
+        SPEED: "Speed", "Show how fast you move across the ground, in blocks per second",
+            Toggle { on: false };
+        SERVER: "Server address", "Show the address of the server you play on; multiplayer only",
+            Toggle { on: false };
     }
 
     Fullbright / fullbright: Render, Legit,

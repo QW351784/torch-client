@@ -137,5 +137,12 @@
   "modmsg.logout_spots.ago_minutes": "%s min ago",
   "modmsg.logout_spots.ago_hours": "%s h ago",
   "modmsg.hud_panel.keystrokes": "Keystrokes",
-  "modmsg.hud_panel.minimap": "Minimap"
+  "modmsg.hud_panel.minimap": "Minimap",
+  "modmsg.hud_panel.clock": "Clock",
+  "modmsg.hud_panel.ping": "Ping",
+  "modmsg.hud_panel.server": "Server address",
+  "modmsg.hud_panel.speed": "Speed",
+  "modmsg.hud_widget.ping": "Ping: %s ms",
+  "modmsg.hud_widget.speed": "Speed: %s b/s",
+  "modmsg.hud_widget.server": "%s"
 }

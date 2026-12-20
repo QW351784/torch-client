@@ -68,3 +68,6 @@ jobs:
       - name: Test dynamic resolution
         run: cargo test --lib dynamic_resolution
 
+      - name: Test HUD info widgets
+        run: cargo test --lib hud_info
+

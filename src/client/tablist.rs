@@ -20,6 +20,8 @@ pub struct TabList {
     pub footer: Vec<Span>,
     pub rows: Vec<TabRow>,
     pub objective: Option<TabObjective>,
+    /// The server-reported latency of the local player, when their player-list entry is known.
+    pub own_latency: Option<i32>,
 }
 
 #[derive(Clone, Default)]
@@ -555,11 +557,18 @@ fn build(s: &State) -> TabList {
         })
         .collect();
 
+    let own_name = crate::client::bot::username();
+    let own_latency = s
+        .players
+        .values()
+        .find(|e| e.name.eq_ignore_ascii_case(&own_name))
+        .map(|e| e.latency);
     TabList {
         header: s.header.clone(),
         footer: s.footer.clone(),
         rows,
         objective: objective.map(|(_, o)| TabObjective { hearts: o.hearts }),
+        own_latency,
     }
 }
 

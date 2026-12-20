@@ -139,6 +139,8 @@ pub fn draw(
             } else {
                 Default::default()
             },
+            latency: s.session.tab_list.own_latency,
+            server_address: s.session.current_address.clone(),
         }
     };
 

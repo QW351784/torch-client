@@ -73,5 +73,12 @@
   "modmsg.ui_utils.form.sent": "Успешно отправлено!",
   "modmsg.ui_utils.not_built": "UI Utils: нет в этой сборке (функция ui_utils)",
   "modmsg.hud_panel.keystrokes": "Нажатия клавиш",
-  "modmsg.hud_panel.minimap": "Миникарта"
+  "modmsg.hud_panel.minimap": "Миникарта",
+  "modmsg.hud_panel.clock": "Часы",
+  "modmsg.hud_panel.ping": "Пинг",
+  "modmsg.hud_panel.server": "Адрес сервера",
+  "modmsg.hud_panel.speed": "Скорость",
+  "modmsg.hud_widget.ping": "Пинг: %s мс",
+  "modmsg.hud_widget.speed": "Скорость: %s б/с",
+  "modmsg.hud_widget.server": "%s"
 }

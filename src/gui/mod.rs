@@ -1897,6 +1897,10 @@ pub struct Snapshot {
     pub camera_pitch: f32,
     pub sleep_timer: u32,
     pub tab_list: std::sync::Arc<crate::client::tablist::TabList>,
+    /// Latency the server reports for the local player (multiplayer player list).
+    pub latency: Option<i32>,
+    /// Address of the connected multiplayer server; `None` in singleplayer.
+    pub server_address: Option<String>,
     pub sidebar: std::sync::Arc<crate::client::tablist::Sidebar>,
     pub boss_bars: std::sync::Arc<Vec<crate::client::bossbar::BossBar>>,
     #[allow(
