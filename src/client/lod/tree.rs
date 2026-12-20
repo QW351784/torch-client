@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use super::curve::Curve;
 use super::pos::{MAX_DETAIL, SectionPos};
 use super::store::{Store, nearest_distance};
+use super::zoom_aim::ZoomAim;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RealArea {
@@ -31,6 +32,7 @@ pub fn select(
     radius: f64,
     real: RealArea,
     curve: &Curve,
+    aim: Option<ZoomAim>,
 ) -> HashSet<SectionPos> {
     let mut wanted = HashSet::new();
     let lo = SectionPos::containing(
@@ -52,6 +54,7 @@ pub fn select(
                 radius,
                 real,
                 curve,
+                aim,
                 &mut wanted,
             );
         }
@@ -66,6 +69,7 @@ fn visit(
     radius: f64,
     real: RealArea,
     curve: &Curve,
+    aim: Option<ZoomAim>,
     wanted: &mut HashSet<SectionPos>,
 ) {
     if nearest_distance(pos, eye) > radius || real.covers(pos) || !store.has_data(pos) {
@@ -73,10 +77,15 @@ fn visit(
     }
     let (cx, cz) = pos.center_block();
     let distance = ((cx - eye.0).powi(2) + (cz - eye.1).powi(2)).sqrt();
-    let expected = curve.detail_at(distance);
+    let mut expected = curve.detail_at(distance);
+    if let Some(aim) = aim
+        && aim.covers(pos, eye)
+    {
+        expected = expected.max(curve.detail_at(distance / f64::from(aim.boost())));
+    }
     if pos.detail > expected {
         for i in 0..4 {
-            visit(store, pos.child(i), eye, radius, real, curve, wanted);
+            visit(store, pos.child(i), eye, radius, real, curve, aim, wanted);
         }
     } else {
         wanted.insert(pos);

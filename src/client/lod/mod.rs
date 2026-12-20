@@ -12,6 +12,9 @@ mod section;
 mod store;
 mod transform;
 mod tree;
+mod zoom_aim;
+
+pub use zoom_aim::ZoomAim;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -29,6 +32,8 @@ pub struct Settings {
     pub quality: LodQuality,
     pub eye: [f64; 3],
     pub in_world: bool,
+    /// Finer far tiles inside a zoomed view (`lodZoomDetail`).
+    pub aim: Option<ZoomAim>,
 }
 
 impl Settings {
@@ -38,6 +43,7 @@ impl Settings {
         quality: LodQuality::Medium,
         eye: [0.0; 3],
         in_world: false,
+        aim: None,
     };
 
     pub fn lod_chunks(&self) -> u32 {
@@ -184,7 +190,7 @@ struct Worker {
     lighting: bool,
 }
 
-type SelectKey = (i32, i32, i32, u32, u32, LodQuality);
+type SelectKey = (i32, i32, i32, u32, u32, LodQuality, Option<ZoomAim>);
 
 const REAL_COVER_MARGIN: f64 = 32.0;
 
@@ -300,6 +306,7 @@ impl Worker {
             settings.render_distance,
             settings.lod_chunks(),
             settings.quality,
+            settings.aim,
         );
         if self.reselect || self.selected_for != Some(key) {
             self.select(eye, &settings, key);
@@ -436,7 +443,7 @@ impl Worker {
             max_y: self.max_y,
         };
         let radius = f64::from(settings.lod_chunks()) * 16.0;
-        self.wanted = tree::select(&self.store, eye, radius, real, &curve);
+        self.wanted = tree::select(&self.store, eye, radius, real, &curve, settings.aim);
         self.ready
             .retain(|p| self.wanted.contains(p) || self.displayed.contains(p));
         let mut queue: Vec<SectionPos> = self

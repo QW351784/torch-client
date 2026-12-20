@@ -14,6 +14,7 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 
 use crate::client::lod::{LodOp, mesh::MeshBuffers, pos::SectionPos};
+use crate::renderer::systems::WorldCamera;
 use crate::renderer::{FrameView, FrameViewSystems, RenderOrigin};
 
 pub const ATTRIBUTE_COLOR: MeshVertexAttribute =
@@ -116,14 +117,34 @@ impl Plugin for LodPlugin {
     }
 }
 
-fn publish_settings(state: Res<crate::gui::GuiState>, view: Res<FrameView>) {
+fn publish_settings(
+    state: Res<crate::gui::GuiState>,
+    view: Res<FrameView>,
+    camera: Query<&Projection, With<WorldCamera>>,
+) {
     let o = &state.options;
+    let fov_degrees = camera
+        .single()
+        .ok()
+        .and_then(|p| match p {
+            Projection::Perspective(p) => Some(p.fov.to_degrees()),
+            _ => None,
+        })
+        .filter(|f| f.is_finite() && *f > 0.01)
+        .unwrap_or(o.fov as f32);
+    let magnification = (o.fov as f32 / fov_degrees).max(1.0);
+    let aim = if o.lod_zoom_detail {
+        crate::client::lod::ZoomAim::new(view.camera_yaw, fov_degrees, magnification)
+    } else {
+        None
+    };
     crate::client::lod::publish_settings(crate::client::lod::Settings {
         render_distance: o.render_distance,
         lod_distance: o.lod_distance,
         quality: o.lod_quality,
         eye: view.camera_world.to_array(),
         in_world: view.in_world,
+        aim,
     });
     #[cfg(target_arch = "wasm32")]
     crate::client::lod::drain_on_caller(WEB_BUDGET);

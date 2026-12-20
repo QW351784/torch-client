@@ -724,6 +724,7 @@ pub struct GuiOptions {
     pub mouse_hides_controls: bool,
     pub lod_distance: u32,
     pub lod_quality: LodQuality,
+    pub lod_zoom_detail: bool,
     pub allow_signed_chat: bool,
     pub always_show_op_items: bool,
     pub log_everything: bool,
@@ -1333,6 +1334,9 @@ impl GuiOptions {
             lod_quality: value("lodQuality")
                 .and_then(|v| v.as_str().and_then(LodQuality::from_serialized_name))
                 .unwrap_or_default(),
+            lod_zoom_detail: value("lodZoomDetail")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             allow_signed_chat: value("allowSignedChat")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1576,6 +1580,7 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "touchSneak": options.touch_sneak.serialized_name(),
         "lodDistance": options.lod_distance,
         "lodQuality": options.lod_quality.serialized_name(),
+        "lodZoomDetail": options.lod_zoom_detail,
         "allowSignedChat": options.allow_signed_chat,
         "alwaysShowOpItems": options.always_show_op_items,
         (LOG_EVERYTHING_KEY): options.log_everything,

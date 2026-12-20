@@ -32,6 +32,9 @@ jobs:
       - name: Check desktop_clickgui library
         run: cargo check --lib --features desktop_clickgui
 
+      - name: Check render_lod library
+        run: cargo check --lib --features render_lod
+
       - name: Test auto-reconnect
         run: cargo test --lib reconnect
 
@@ -52,4 +55,7 @@ jobs:
 
       - name: Test dynamic lights
         run: cargo test --lib dynamic_lights
+
+      - name: Test LOD zoom detail
+        run: cargo test --lib --features render_lod zoom_aim
 

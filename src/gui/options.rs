@@ -76,6 +76,8 @@ mod tr {
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         ui_sound_reserve = "options.uiSoundReserve",
+        #[cfg(feature = "render_lod")]
+        lod_zoom_detail = "options.lodZoomDetail",
         inactivity_fps_limit = "options.inactivityFpsLimit",
         inactivity_afk = "options.inactivityFpsLimit.afk",
         inactivity_minimized = "options.inactivityFpsLimit.minimized",
@@ -350,7 +352,9 @@ const Y_LOD_ROW_1: f32 = Y_LOD_ROW_0 + ROW_H;
 #[cfg(feature = "render_lod")]
 const Y_LOD_ROW_2: f32 = Y_LOD_ROW_1 + ROW_H;
 #[cfg(feature = "render_lod")]
-const Y_QUALITY_HEADER: f32 = Y_LOD_ROW_2 + ROW_H;
+const Y_LOD_ROW_3: f32 = Y_LOD_ROW_2 + ROW_H;
+#[cfg(feature = "render_lod")]
+const Y_QUALITY_HEADER: f32 = Y_LOD_ROW_3 + ROW_H;
 #[cfg(not(feature = "render_lod"))]
 const Y_QUALITY_HEADER: f32 = Y_DISPLAY_ROW_5 + ROW_H;
 const Y_QUALITY_ROW_0: f32 = Y_QUALITY_HEADER + HEADER_PAD_TOP + HEADER_H;
@@ -877,6 +881,9 @@ fn draw_lod_group(
         state.options.lod_quality = all[picked as usize];
         crate::gui::save_options(&state.options);
     }
+
+    let (x, y) = cell(0.0, Y_LOD_ROW_3);
+    opt_toggle!(p, ctx, state; x, y, tr::lod_zoom_detail(), lod_zoom_detail);
 }
 
 fn brightness_label(value: i32) -> String {

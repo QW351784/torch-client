@@ -153,6 +153,7 @@
     "options.hideChatIndicator": "Hide chat indicator",
     "options.mergeNamespacedSplashes": "Merge namespaced splashes",
     "options.dynamicLights": "Dynamic lights",
+    "options.lodZoomDetail": "Finer far terrain while zoomed",
     "options.uiSoundReserve": "Reserve voices for UI sounds",
     "options.musicPage": "Music...",
     "options.musicPage.title": "Music",
