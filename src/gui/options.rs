@@ -80,6 +80,9 @@ mod tr {
         clear_water = "options.clearWater",
         clear_lava = "options.clearLava",
         numeric_enchantments = "options.numericEnchants",
+        low_fire = "options.lowFire",
+        shield_size = "options.shieldSize",
+        totem_size = "options.totemSize",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
@@ -719,7 +722,8 @@ const Y_CHAT_ROW_3: f32 = Y_CHAT_ROW_2 + ROW_H;
 const Y_PVP_HEADER: f32 = Y_CHAT_ROW_3 + ROW_H;
 const Y_PVP_ROW_0: f32 = Y_PVP_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_PVP_ROW_1: f32 = Y_PVP_ROW_0 + ROW_H;
-const Y_TOAST_HEADER: f32 = Y_PVP_ROW_1 + ROW_H;
+const Y_PVP_ROW_2: f32 = Y_PVP_ROW_1 + ROW_H;
+const Y_TOAST_HEADER: f32 = Y_PVP_ROW_2 + ROW_H;
 const Y_TOAST_ROW_0: f32 = Y_TOAST_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_TOAST_ROW_1: f32 = Y_TOAST_ROW_0 + ROW_H;
 
@@ -846,6 +850,10 @@ const RENDER_SCALE_SLIDER_ID: u32 = 35;
 
 #[cfg(feature = "render_scale")]
 const TARGET_FPS_SLIDER_ID: u32 = 39;
+
+const LOW_FIRE_SLIDER_ID: u32 = 40;
+const SHIELD_SIZE_SLIDER_ID: u32 = 41;
+const TOTEM_SIZE_SLIDER_ID: u32 = 42;
 
 #[cfg(feature = "render_scale")]
 fn render_scale_label(step: i32) -> String {
@@ -2842,6 +2850,17 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     opt_toggle!(p, ctx, state; x, y, tr::clear_lava(), clear_lava);
     let (x, y) = cell(0.0, Y_PVP_ROW_1);
     opt_toggle!(p, ctx, state; x, y, tr::numeric_enchantments(), numeric_enchantments);
+    let (x, y) = cell(1.0, Y_PVP_ROW_1);
+    opt_slider!(p, ctx, state; x, y, LOW_FIRE_SLIDER_ID, low_fire,
+        0, crate::gui::LOW_FIRE_MAX, |v| percent_value(tr::low_fire(), v));
+    let (x, y) = cell(0.0, Y_PVP_ROW_2);
+    opt_slider!(p, ctx, state; x, y, SHIELD_SIZE_SLIDER_ID, shield_size,
+        crate::gui::SHIELD_SIZE_MIN, crate::gui::SHIELD_SIZE_MAX,
+        |v| percent_value(tr::shield_size(), v));
+    let (x, y) = cell(1.0, Y_PVP_ROW_2);
+    opt_slider!(p, ctx, state; x, y, TOTEM_SIZE_SLIDER_ID, totem_size,
+        crate::gui::TOTEM_SIZE_MIN, crate::gui::TOTEM_SIZE_MAX,
+        |v| percent_value(tr::totem_size(), v));
 
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 
@@ -3278,6 +3297,31 @@ mod tests {
 
         assert_eq!(values, vec![1; 8]);
         assert_eq!(scales, vec![3.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn pvp_visual_tweaks_parse_clamp_and_save() {
+        let defaults = GuiOptions::from_stored(None);
+        assert_eq!(
+            (defaults.low_fire, defaults.shield_size, defaults.totem_size),
+            (0, 100, 100)
+        );
+        let stored = serde_json::json!({"lowFire": 40, "shieldSize": 50, "totemSize": 25});
+        let parsed = GuiOptions::from_stored(Some(&stored));
+        assert_eq!(
+            (parsed.low_fire, parsed.shield_size, parsed.totem_size),
+            (40, 50, 25)
+        );
+        let json = crate::gui::options_json(&parsed);
+        assert_eq!(json["lowFire"].as_u64(), Some(40));
+        assert_eq!(json["shieldSize"].as_u64(), Some(50));
+        assert_eq!(json["totemSize"].as_u64(), Some(25));
+        let stored = serde_json::json!({"lowFire": 500, "shieldSize": 5, "totemSize": 300});
+        let clamped = GuiOptions::from_stored(Some(&stored));
+        assert_eq!(
+            (clamped.low_fire, clamped.shield_size, clamped.totem_size),
+            (80, 50, 100)
+        );
     }
 
     #[test]

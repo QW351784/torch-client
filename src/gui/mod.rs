@@ -686,6 +686,9 @@ pub struct GuiOptions {
     pub clear_water: bool,
     pub clear_lava: bool,
     pub numeric_enchantments: bool,
+    pub low_fire: u32,
+    pub shield_size: u32,
+    pub totem_size: u32,
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
@@ -1112,6 +1115,17 @@ pub const SCREEN_EFFECTS_DEFAULT: u32 = 100;
 
 pub const DAMAGE_TILT_DEFAULT: u32 = 100;
 
+pub const LOW_FIRE_DEFAULT: u32 = 0;
+pub const LOW_FIRE_MAX: i32 = 80;
+
+pub const SHIELD_SIZE_DEFAULT: u32 = 100;
+pub const SHIELD_SIZE_MIN: i32 = 50;
+pub const SHIELD_SIZE_MAX: i32 = 100;
+
+pub const TOTEM_SIZE_DEFAULT: u32 = 100;
+pub const TOTEM_SIZE_MIN: i32 = 25;
+pub const TOTEM_SIZE_MAX: i32 = 100;
+
 #[cfg(feature = "skins")]
 pub const MODEL_PART_KEYS: [(&str, u8); 7] = [
     ("modelPart_cape", 0),
@@ -1195,6 +1209,21 @@ impl GuiOptions {
             numeric_enchantments: value("numericEnchants")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            low_fire: value("lowFire")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32)
+                .unwrap_or(LOW_FIRE_DEFAULT)
+                .min(LOW_FIRE_MAX as u32),
+            shield_size: value("shieldSize")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32)
+                .unwrap_or(SHIELD_SIZE_DEFAULT)
+                .clamp(SHIELD_SIZE_MIN as u32, SHIELD_SIZE_MAX as u32),
+            totem_size: value("totemSize")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32)
+                .unwrap_or(TOTEM_SIZE_DEFAULT)
+                .clamp(TOTEM_SIZE_MIN as u32, TOTEM_SIZE_MAX as u32),
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1597,6 +1626,9 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "clearWater": options.clear_water,
         "clearLava": options.clear_lava,
         "numericEnchants": options.numeric_enchantments,
+        "lowFire": options.low_fire,
+        "shieldSize": options.shield_size,
+        "totemSize": options.totem_size,
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,

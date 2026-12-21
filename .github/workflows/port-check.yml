@@ -79,3 +79,15 @@ jobs:
       - name: Test chat QoL
         run: cargo test --lib chat_qol
 
+      - name: Test PvP visual tweak options
+        run: cargo test --lib pvp_visual_tweaks
+
+      - name: Test lowered fire overlay
+        run: cargo test --lib pvp_fire_lowering
+
+      - name: Test shield size scaling
+        run: cargo test --lib hand_shield_
+
+      - name: Test totem animation size
+        run: cargo test --lib totem_size_scales
+

@@ -43,6 +43,7 @@ pub struct Underwater {
 pub struct ScreenEffects {
     pub view_blocked: bool,
     pub on_fire: bool,
+    pub fire_lower: f32,
     pub confusion: f32,
     pub portal: f32,
     pub portal_frame: u64,
@@ -69,6 +70,11 @@ fn vignette_color(border: &azalea::world::WorldBorder, x: f64, z: f64) -> u32 {
 
 pub(crate) fn screen_effect_scale(screen_effects: u32) -> f32 {
     screen_effects.min(100) as f32 / 100.0
+}
+
+/// How many fire-overlay heights to move the first-person flames down (0 is vanilla's).
+pub(crate) fn fire_lower_shift(low_fire: u32) -> f32 {
+    low_fire.min(crate::gui::LOW_FIRE_MAX as u32) as f32 / 100.0
 }
 
 impl ScreenEffects {
@@ -123,6 +129,7 @@ impl ScreenEffects {
         ScreenEffects {
             view_blocked,
             on_fire: overlay && !hide.has(Part::Fire) && view.local_body.on_fire,
+            fire_lower: fire_lower_shift(options.low_fire),
             confusion,
             portal,
             portal_frame: view.game_time % PORTAL_FRAMES,
@@ -193,7 +200,7 @@ pub fn draw(p: &mut Painter, fx: &ScreenEffects, vw: f32, vh: f32) {
         draw_water(p, water, fx.hud_fov, vw, vh);
     }
     if fx.on_fire {
-        draw_fire(p, fx.hud_fov, vw, vh);
+        draw_fire(p, fx.hud_fov, fx.fire_lower, vw, vh);
     }
 }
 
@@ -247,7 +254,7 @@ fn draw_water(p: &mut Painter, water: &Underwater, hud_fov: f32, vw: f32, vh: f3
     }
 }
 
-fn draw_fire(p: &mut Painter, hud_fov: f32, vw: f32, vh: f32) {
+fn draw_fire(p: &mut Painter, hud_fov: f32, fire_lower: f32, vw: f32, vh: f32) {
     let tan_half = (hud_fov.to_radians() / 2.0).tan();
     let aspect = vw / vh;
     let project = |[x, y, z]: [f32; 3]| {
@@ -265,7 +272,7 @@ fn draw_fire(p: &mut Painter, hud_fov: f32, vw: f32, vh: f32) {
             let z = -lx * sin + FIRE_Z * cos;
             project([
                 x + side * FIRE_X_OFFSET,
-                ly + FIRE_Y_OFFSET - FIRE_LOWERED_BY,
+                ly + FIRE_Y_OFFSET - FIRE_LOWERED_BY - fire_lower,
                 z,
             ])
         };
@@ -354,4 +361,17 @@ pub fn draw_confusion(p: &mut Painter, fx: &ScreenEffects, vw: f32, vh: f32) {
         argb,
         true,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pvp_fire_lowering_uses_screen_heights() {
+        assert_eq!(fire_lower_shift(0), 0.0);
+        assert!((fire_lower_shift(40) - 0.4).abs() < 1e-6);
+        assert!((fire_lower_shift(80) - 0.8).abs() < 1e-6);
+        assert_eq!(fire_lower_shift(500), 0.8);
+    }
 }

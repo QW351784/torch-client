@@ -526,6 +526,21 @@ fn use_duration_ticks(id: &str) -> f32 {
     }
 }
 
+/// The held item's own scale in first person: PvP & HUD's shield size, 1 for everything else.
+fn held_item_scale(options: &crate::gui::GuiOptions, item_id: &str) -> f32 {
+    if item_id == "shield" {
+        options
+            .shield_size
+            .clamp(
+                crate::gui::SHIELD_SIZE_MIN as u32,
+                crate::gui::SHIELD_SIZE_MAX as u32,
+            ) as f32
+            / 100.0
+    } else {
+        1.0
+    }
+}
+
 fn arm_with_item(f: &HandFrame) -> Chain {
     let mut c = Chain::new();
     let invert = f.invert();
@@ -637,7 +652,12 @@ fn apply_view_lag(c: &mut Chain, f: &HandFrame) {
     c.rot_y(f.view_lag_y);
 }
 
-pub(super) fn apply_display_transform(c: &mut Chain, t: &ItemTransform, left_hand: bool) {
+pub(super) fn apply_display_transform(
+    c: &mut Chain,
+    t: &ItemTransform,
+    left_hand: bool,
+    item_scale: f32,
+) {
     let (tx, ry, rz) = if left_hand {
         (-t.translation[0], -t.rotation[1], -t.rotation[2])
     } else {
@@ -650,6 +670,9 @@ pub(super) fn apply_display_transform(c: &mut Chain, t: &ItemTransform, left_han
             * Quat::from_rotation_z(rz * DEG_TO_RAD),
     );
     c.scale(t.scale[0], t.scale[1], t.scale[2]);
+    if item_scale != 1.0 {
+        c.scale(item_scale, item_scale, item_scale);
+    }
     c.translate(-0.5, -0.5, -0.5);
 }
 
@@ -1691,7 +1714,8 @@ fn sync_hands(
         };
 
         let mut chain = arm_with_item(&frame);
-        apply_display_transform(&mut chain, &display, frame.is_left());
+        let item_scale = held_item_scale(&gui.options, &frame.item.id);
+        apply_display_transform(&mut chain, &display, frame.is_left(), item_scale);
         let (pose_transform, item_transform) = chain.transforms();
         write(&mut nodes, state.nodes.pose, pose_transform, true);
         write(&mut nodes, state.nodes.item, item_transform, true);
@@ -2145,9 +2169,9 @@ mod tests {
             scale: [0.68, 0.68, 0.68],
         };
         let mut right = Chain::new();
-        apply_display_transform(&mut right, &t, false);
+        apply_display_transform(&mut right, &t, false, 1.0);
         let mut left = Chain::new();
-        apply_display_transform(&mut left, &t, true);
+        apply_display_transform(&mut left, &t, true, 1.0);
         assert!(
             (item_origin(&right).x + item_origin(&left).x).abs() < 1e-6,
             "{} vs {}",
@@ -2523,6 +2547,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn hand_shield_size_scales_only_the_shield() {
+        let mut options = crate::gui::GuiOptions::defaults();
+        assert_eq!(held_item_scale(&options, "shield"), 1.0);
+        options.shield_size = 50;
+        assert_eq!(held_item_scale(&options, "shield"), 0.5);
+        assert_eq!(held_item_scale(&options, "diamond_sword"), 1.0);
+        options.shield_size = 20;
+        assert_eq!(held_item_scale(&options, "shield"), 0.5);
+        options.shield_size = 300;
+        assert_eq!(held_item_scale(&options, "shield"), 1.0);
+    }
+
+    #[test]
+    fn hand_shield_scale_is_applied_before_centering() {
+        let t = ItemTransform {
+            rotation: [0.0, 0.0, 0.0],
+            translation: [0.0, 0.0, 0.0],
+            scale: [1.0, 1.0, 1.0],
+        };
+        let mut chain = Chain::new();
+        apply_display_transform(&mut chain, &t, false, 0.5);
+        let (pose, item) = chain.transforms();
+        let origin = (pose.compute_affine() * item.compute_affine()).translation;
+        assert!((origin - Vec3::splat(-0.25)).length() < 1e-6, "{origin}");
     }
 
     #[test]

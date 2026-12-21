@@ -22,7 +22,7 @@ const SPIN_DEGREES: f32 = 900.0;
 const WOBBLE_DEGREES: f32 = 6.0;
 const WOBBLE_RATE: f32 = 8.0;
 
-fn pose(progress: f32, swing: [f32; 2], aspect: f32) -> Chain {
+fn pose(progress: f32, swing: [f32; 2], aspect: f32, size: f32) -> Chain {
     let pi_scale = ease(progress) * std::f32::consts::PI;
     let swing_out = (pi_scale * 2.0).sin().abs();
     let mut chain = Chain::new();
@@ -31,7 +31,7 @@ fn pose(progress: f32, swing: [f32; 2], aspect: f32) -> Chain {
         swing[1] * SWING_SCALE * swing_out,
         START_Z + APPROACH_Z * pi_scale.sin(),
     );
-    chain.scale(SIZE, SIZE, SIZE);
+    chain.scale(size, size, size);
     chain.rot_y(SPIN_DEGREES * pi_scale.sin().abs());
     let wobble = WOBBLE_DEGREES * (progress * WOBBLE_RATE).cos();
     chain.rot_x(wobble);
@@ -43,6 +43,15 @@ fn ease(t: f32) -> f32 {
     let t2 = t * t;
     let t3 = t * t2;
     10.25 * t3 * t2 - 24.95 * t2 * t2 + 25.5 * t3 - 13.8 * t2 + 4.0 * t
+}
+
+/// The totem animation's size about the item's centre (100% is vanilla's).
+fn totem_animation_scale(totem_size: u32) -> f32 {
+    totem_size.clamp(
+        crate::gui::TOTEM_SIZE_MIN as u32,
+        crate::gui::TOTEM_SIZE_MAX as u32,
+    ) as f32
+        / 100.0
 }
 
 struct Running {
@@ -204,8 +213,9 @@ fn sync_item_activation(
     let aspect = window
         .single()
         .map_or(1.0, |w| w.width() / w.height().max(1.0));
-    let mut chain = pose(progress, running.swing, aspect);
-    apply_display_transform(&mut chain, &display, false);
+    let totem_scale = totem_animation_scale(gui.options.totem_size);
+    let mut chain = pose(progress, running.swing, aspect, SIZE * totem_scale);
+    apply_display_transform(&mut chain, &display, false, 1.0);
     let (pose_transform, item_transform) = chain.transforms();
     for (entity, transform) in [(nodes.pose, pose_transform), (nodes.item, item_transform)] {
         if let Ok((mut current, mut visibility)) = placed.get_mut(entity) {
@@ -279,7 +289,7 @@ mod tests {
     #[test]
     fn starts_and_ends_far_and_centred() {
         for progress in [0.0, 1.0] {
-            let at = origin(&pose(progress, [1.0, -1.0], 16.0 / 9.0));
+            let at = origin(&pose(progress, [1.0, -1.0], 16.0 / 9.0, SIZE));
             assert!((at.z - START_Z).abs() < 1e-3, "z {} at {progress}", at.z);
             assert!(at.x.abs() < 1e-3 && at.y.abs() < 1e-3, "{at} at {progress}");
         }
@@ -288,16 +298,35 @@ mod tests {
     #[test]
     fn comes_close_to_the_camera_on_the_way() {
         let nearest = (1..40)
-            .map(|tick| origin(&pose(tick as f32 / LENGTH_TICKS, [0.0, 0.0], 1.0)).z)
+            .map(|tick| origin(&pose(tick as f32 / LENGTH_TICKS, [0.0, 0.0], 1.0, SIZE)).z)
             .fold(f32::NEG_INFINITY, f32::max);
         assert!(nearest > -1.1 && nearest < -0.9, "nearest z {nearest}");
     }
 
     #[test]
+    fn totem_size_scales_the_animation() {
+        assert_eq!(totem_animation_scale(100), 1.0);
+        assert_eq!(totem_animation_scale(25), 0.25);
+        assert_eq!(totem_animation_scale(5), 0.25);
+        assert_eq!(totem_animation_scale(500), 1.0);
+        let full = pose(0.3, [0.25, -0.25], 16.0 / 9.0, SIZE)
+            .transforms()
+            .0
+            .compute_affine();
+        let half = pose(0.3, [0.25, -0.25], 16.0 / 9.0, SIZE * 0.5)
+            .transforms()
+            .0
+            .compute_affine();
+        assert!((full.x_axis.length() / half.x_axis.length() - 2.0).abs() < 1e-4);
+        assert!((full.y_axis.length() / half.y_axis.length() - 2.0).abs() < 1e-4);
+        assert!((full.z_axis.length() / half.z_axis.length() - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
     fn swing_scales_with_aspect_on_x_only() {
         let progress = 0.1;
-        let narrow = origin(&pose(progress, [1.0, 1.0], 1.0));
-        let wide = origin(&pose(progress, [1.0, 1.0], 2.0));
+        let narrow = origin(&pose(progress, [1.0, 1.0], 1.0, SIZE));
+        let wide = origin(&pose(progress, [1.0, 1.0], 2.0, SIZE));
         assert!((wide.x - 2.0 * narrow.x).abs() < 1e-5);
         assert!((wide.y - narrow.y).abs() < 1e-6);
     }
