@@ -90,4 +90,3 @@ jobs:
 
       - name: Test totem animation size
         run: cargo test --lib totem_size_scales
-
