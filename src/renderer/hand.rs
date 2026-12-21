@@ -2572,7 +2572,9 @@ mod tests {
         let mut chain = Chain::new();
         apply_display_transform(&mut chain, &t, false, 0.5);
         let (pose, item) = chain.transforms();
-        let origin = (pose.compute_affine() * item.compute_affine()).translation;
+        let origin: Vec3 = (pose.compute_affine() * item.compute_affine())
+            .translation
+            .into();
         assert!((origin - Vec3::splat(-0.25)).length() < 1e-6, "{origin}");
     }
 

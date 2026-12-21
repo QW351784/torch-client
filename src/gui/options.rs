@@ -3230,7 +3230,7 @@ fn signing_available(state: &mut GuiState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gui::GuiInput;
+    use crate::gui::{GuiInput, GuiOptions};
     use crate::gui::render::effective_gui_scale;
     use crate::gui::widgets::{slider_track_cursor, slider_value_from_mouse};
 
