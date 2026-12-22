@@ -155,7 +155,7 @@ fn underwater(view: &crate::renderer::frame_view::FrameView) -> Option<Underwate
     }
     let dim = crate::renderer::dimension::current();
     let (block, sky) = crate::renderer::lightmap::levels_at(eye);
-    let darken = crate::entities::shadow::sky_darken(dim, view.day_ticks);
+    let darken = crate::entities::shadow::sky_darken(dim, view.view_day_ticks);
     let level = i32::from(block).max(i32::from(sky) - darken);
     let (y_rot, x_rot) = (-view.camera_yaw - 180.0, -view.camera_pitch);
     Some(Underwater {

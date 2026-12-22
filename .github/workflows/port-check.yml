@@ -90,3 +90,10 @@ jobs:
 
       - name: Test totem animation size
         run: cargo test --lib totem_size_scales
+
+      - name: Test view time and weather options
+        run: cargo test --lib view_sky_options
+      - name: Test view time keeps world day
+        run: cargo test --lib view_time_keeps_the_day
+      - name: Test view weather override
+        run: cargo test --lib view_weather_overrides

@@ -1,11 +1,12 @@
 use crate::gui::focus;
 use crate::gui::painter::Painter;
 use crate::gui::render::{GuiInput, auto_gui_scale};
+use crate::gui::tooltip::label;
 use crate::gui::widgets::{
     self, Button, FOOTER_GAP, FOOTER_W, HeaderFooter, Slider, WIDGET_HEIGHT, WIDGET_WIDTH_BIG,
     centered_row_x, centered_x,
 };
-use crate::gui::{GAMMA_MAX, GuiState, Screen, ScreenCtx, keybinds};
+use crate::gui::{GAMMA_MAX, GuiState, Screen, ScreenCtx, ViewTime, ViewWeather, keybinds};
 use crate::lang::Key;
 use crate::text::LINE_HEIGHT;
 
@@ -83,6 +84,8 @@ mod tr {
         low_fire = "options.lowFire",
         shield_size = "options.shieldSize",
         totem_size = "options.totemSize",
+        view_time = "options.viewTime",
+        view_weather = "options.viewWeather",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
@@ -723,7 +726,8 @@ const Y_PVP_HEADER: f32 = Y_CHAT_ROW_3 + ROW_H;
 const Y_PVP_ROW_0: f32 = Y_PVP_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_PVP_ROW_1: f32 = Y_PVP_ROW_0 + ROW_H;
 const Y_PVP_ROW_2: f32 = Y_PVP_ROW_1 + ROW_H;
-const Y_TOAST_HEADER: f32 = Y_PVP_ROW_2 + ROW_H;
+const Y_PVP_ROW_3: f32 = Y_PVP_ROW_2 + ROW_H;
+const Y_TOAST_HEADER: f32 = Y_PVP_ROW_3 + ROW_H;
 const Y_TOAST_ROW_0: f32 = Y_TOAST_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_TOAST_ROW_1: f32 = Y_TOAST_ROW_0 + ROW_H;
 
@@ -902,6 +906,25 @@ fn lod_quality_label(index: i32) -> String {
     let q = crate::gui::LodQuality::ALL
         [(index.max(0) as usize).min(crate::gui::LodQuality::ALL.len() - 1)];
     crate::lang::trf!("options_screen.lod.quality", q.caption())
+}
+
+fn view_time_label(time: ViewTime) -> &'static str {
+    match time {
+        ViewTime::World => label!("options.viewTime.world"),
+        ViewTime::Morning => label!("options.viewTime.morning"),
+        ViewTime::Noon => label!("options.viewTime.noon"),
+        ViewTime::Sunset => label!("options.viewTime.sunset"),
+        ViewTime::Midnight => label!("options.viewTime.midnight"),
+    }
+}
+
+fn view_weather_label(weather: ViewWeather) -> &'static str {
+    match weather {
+        ViewWeather::World => label!("options.viewWeather.world"),
+        ViewWeather::Clear => label!("options.viewWeather.clear"),
+        ViewWeather::Rain => label!("options.viewWeather.rain"),
+        ViewWeather::Thunder => label!("options.viewWeather.thunder"),
+    }
 }
 
 #[cfg(feature = "render_lod")]
@@ -2862,6 +2885,20 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         crate::gui::TOTEM_SIZE_MIN, crate::gui::TOTEM_SIZE_MAX,
         |v| percent_value(tr::totem_size(), v));
 
+    let (x, y) = cell(0.0, Y_PVP_ROW_3);
+    let time_label = generic_value(tr::view_time(), view_time_label(state.options.view_time));
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &time_label).draw(p, ctx) {
+        state.options.view_time = state.options.view_time.next();
+        crate::gui::save_options(&state.options);
+    }
+    let (x, y) = cell(1.0, Y_PVP_ROW_3);
+    let weather_label =
+        generic_value(tr::view_weather(), view_weather_label(state.options.view_weather));
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &weather_label).draw(p, ctx) {
+        state.options.view_weather = state.options.view_weather.next();
+        crate::gui::save_options(&state.options);
+    }
+
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 
     let (x, y) = cell(0.0, Y_TOAST_ROW_0);
@@ -3321,6 +3358,33 @@ mod tests {
         assert_eq!(
             (clamped.low_fire, clamped.shield_size, clamped.totem_size),
             (80, 50, 100)
+        );
+    }
+
+    #[test]
+    fn view_sky_options_parse_and_save() {
+        let defaults = GuiOptions::from_stored(None);
+        assert_eq!(
+            (defaults.view_time, defaults.view_weather),
+            (ViewTime::World, ViewWeather::World)
+        );
+        let json = crate::gui::options_json(&defaults);
+        assert_eq!(json["viewTime"].as_str(), Some("off"));
+        assert_eq!(json["viewWeather"].as_str(), Some("off"));
+        let stored = serde_json::json!({"viewTime": "noon", "viewWeather": "thunder"});
+        let parsed = GuiOptions::from_stored(Some(&stored));
+        assert_eq!(
+            (parsed.view_time, parsed.view_weather),
+            (ViewTime::Noon, ViewWeather::Thunder)
+        );
+        let json = crate::gui::options_json(&parsed);
+        assert_eq!(json["viewTime"].as_str(), Some("noon"));
+        assert_eq!(json["viewWeather"].as_str(), Some("thunder"));
+        let stored = serde_json::json!({"viewTime": "dusk", "viewWeather": 7});
+        let fallback = GuiOptions::from_stored(Some(&stored));
+        assert_eq!(
+            (fallback.view_time, fallback.view_weather),
+            (ViewTime::World, ViewWeather::World)
         );
     }
 

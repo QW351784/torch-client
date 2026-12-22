@@ -573,6 +573,52 @@ mod tests {
     }
 
     #[test]
+    fn view_weather_overrides_the_drawn_sky_and_rain() {
+        let bases = Bases::for_dimension(Dimension::Overworld);
+        let layer = BiomeLayer::from(&bases);
+        let mut clear = Environment::default();
+        clear.resolve(
+            Dimension::Overworld,
+            6000.0,
+            &layer,
+            8,
+            0.0,
+            || 15.0,
+            true,
+            false,
+            Some((0.0, 0.0)),
+        );
+        let mut storm = Environment::default();
+        storm.resolve(
+            Dimension::Overworld,
+            6000.0,
+            &layer,
+            8,
+            0.0,
+            || 15.0,
+            true,
+            false,
+            Some((1.0, 1.0)),
+        );
+        assert_eq!((clear.rain, clear.thunder), (0.0, 0.0));
+        assert_eq!((storm.rain, storm.thunder), (1.0, 1.0));
+        assert!(storm.sky.sky_light_factor < clear.sky.sky_light_factor);
+        let mut world = Environment::default();
+        world.resolve(
+            Dimension::Overworld,
+            6000.0,
+            &layer,
+            8,
+            0.0,
+            || 15.0,
+            true,
+            false,
+            None,
+        );
+        assert_eq!((world.rain, world.thunder), (rain_level(), thunder_level()));
+    }
+
+    #[test]
     fn precipitation_follows_temperature_and_height() {
         let warm = BiomeEnv {
             has_precipitation: true,
@@ -645,6 +691,7 @@ impl Environment {
         sky_light: impl FnOnce() -> f32,
         has_precipitation: bool,
         sky_flash: bool,
+        view_weather: Option<(f32, f32)>,
     ) {
         let bases = Bases::for_dimension(dim);
 
@@ -667,11 +714,14 @@ impl Environment {
             }
         }
 
-        let (rain, thunder) = if dim.can_have_weather() {
+        let (rain, thunder) = if dim == Dimension::Overworld && dim.can_have_weather() {
+            view_weather.unwrap_or_else(|| (rain_level(), thunder_level()))
+        } else if dim.can_have_weather() {
             (rain_level(), thunder_level())
         } else {
             (0.0, 0.0)
         };
+        let (rain, thunder) = (clamp_level(rain), clamp_level(thunder));
         apply_weather(&mut sky, rain, thunder);
         if sky_flash {
             apply_sky_flash(&mut sky);

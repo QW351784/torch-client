@@ -436,7 +436,10 @@ fn drive_sun(
     if *visibility != wanted {
         *visibility = wanted;
     }
-    let (authoritative, rate) = (view.day_ticks, view.day_rate as f64);
+    let (authoritative, rate) = (
+        view.view_day_ticks,
+        if view.view_time_fixed { 0.0 } else { view.day_rate as f64 },
+    );
 
     let ticks = {
         let drift = authoritative - clock.ticks;

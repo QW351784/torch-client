@@ -173,7 +173,7 @@ pub(crate) fn gather_inputs(
         .as_deref()
         .is_none_or(|c| c.installed.old_hand_light);
     let partial = view.partial;
-    let day_ticks = view.day_ticks;
+    let day_ticks = view.view_day_ticks;
     let pos = DVec3::from_array(view.player_lerp);
     let eye = DVec3::from_array(view.lerp_eye());
     let body_vector = view_vector(-view.camera_pitch, -view.camera_yaw - 180.0);

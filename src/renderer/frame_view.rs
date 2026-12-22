@@ -53,6 +53,8 @@ pub struct FrameView {
     pub portal: f32,
     pub spin_degrees: f32,
     pub day_ticks: f64,
+    pub view_day_ticks: f64,
+    pub view_time_fixed: bool,
     pub day_rate: f32,
     pub end_ticks: f64,
     pub biome: Option<BiomeLayer>,
@@ -153,6 +155,8 @@ impl FrameView {
         self.spin_degrees = session.spinning_effect.sample(world_partial);
         self.hide_effects();
         self.day_ticks = session.day_clock.at(world_partial);
+        self.view_day_ticks = self.day_ticks;
+        self.view_time_fixed = false;
         self.day_rate = if session.world_run.runs {
             session.day_clock.rate
         } else {
@@ -248,6 +252,21 @@ impl FrameView {
         ((self.world_time - self.world_time_prev) * 0.05).clamp(0.0, MAX_DELTA) as f32
     }
 
+    pub fn apply_view_time(
+        &mut self,
+        time: crate::gui::ViewTime,
+        dim: crate::renderer::dimension::Dimension,
+    ) {
+        use crate::renderer::dimension::Dimension;
+        self.view_time_fixed =
+            matches!(dim, Dimension::Overworld) && time != crate::gui::ViewTime::World;
+        self.view_day_ticks = if matches!(dim, Dimension::Overworld) {
+            time.day_ticks(self.day_ticks)
+        } else {
+            self.day_ticks
+        };
+    }
+
     pub fn tick_eye(&self) -> [f64; 3] {
         [
             self.player_pos[0],
@@ -299,6 +318,25 @@ mod tests {
         view.fill(&s, true);
         assert_eq!(view.partial, 1.0);
         assert_eq!(view.player_lerp, [4.0, 8.0, 12.0]);
+    }
+
+    #[test]
+    fn view_time_keeps_the_day_and_only_changes_the_overworld_sky() {
+        use crate::gui::ViewTime;
+        use crate::renderer::dimension::Dimension;
+        let mut view = FrameView {
+            day_ticks: 40_000.0,
+            view_day_ticks: 40_000.0,
+            ..Default::default()
+        };
+        view.apply_view_time(ViewTime::Noon, Dimension::Overworld);
+        assert_eq!(view.day_ticks, 40_000.0);
+        assert_eq!(view.view_day_ticks, 24_000.0 + 6_000.0);
+        assert!(view.view_time_fixed);
+        assert_eq!(ViewTime::Noon.day_ticks(-100.0), -24_000.0 + 6_000.0);
+        view.apply_view_time(ViewTime::Noon, Dimension::Nether);
+        assert_eq!(view.view_day_ticks, 40_000.0);
+        assert!(!view.view_time_fixed);
     }
 
     #[test]

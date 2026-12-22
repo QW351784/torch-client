@@ -497,7 +497,7 @@ pub(crate) fn sync_shadows(
                     "light:shadow",
                 );
                 let dim = crate::renderer::dimension::current();
-                let (darken, ambient) = (sky_darken(dim, view.day_ticks), ambient_light(dim));
+                let (darken, ambient) = (sky_darken(dim, view.view_day_ticks), ambient_light(dim));
                 for caster in casters.iter() {
                     cast(
                         caster,

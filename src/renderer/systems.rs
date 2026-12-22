@@ -99,7 +99,7 @@ fn update_environment(
     gui: Res<crate::gui::GuiState>,
 ) {
     crate::prof_span!("render:update_environment");
-    let ticks = view.day_ticks;
+    let ticks = view.view_day_ticks;
     let eye = view.tick_eye();
 
     let dim = super::dimension::current();
@@ -108,6 +108,11 @@ fn update_environment(
         .biome
         .unwrap_or_else(|| super::environment::BiomeLayer::from(&bases));
     let delta_ticks = time.delta_secs() * 20.0;
+    let view_weather = if matches!(dim, super::dimension::Dimension::Overworld) {
+        gui.options.view_weather.levels()
+    } else {
+        None
+    };
     env.resolve(
         dim,
         ticks,
@@ -117,6 +122,7 @@ fn update_environment(
         || super::lightmap::levels_at(eye).1 as f32,
         crate::client::envprobe::camera_has_precipitation(),
         view.sky_flash && !gui.options.hide_lightning_flashes,
+        view_weather,
     );
 }
 
@@ -964,6 +970,7 @@ fn poll_shared_state(
 
     sync_bot_options(&mut state, &gui, &camera_view);
     view.fill(&state, true);
+    view.apply_view_time(gui.options.view_time, super::dimension::current());
     let drawn = angles.drawn();
     view.camera_yaw += drawn.yaw - angles.yaw;
     view.camera_pitch += drawn.pitch - angles.pitch;
@@ -1138,6 +1145,7 @@ fn refresh_frame_view(
     let mut state = shared.0.lock().unwrap();
     sync_bot_options(&mut state, &gui, &camera);
     view.fill(&state, false);
+    view.apply_view_time(gui.options.view_time, super::dimension::current());
     super::dynamic_lights::clear();
 }
 

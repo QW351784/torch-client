@@ -668,6 +668,120 @@ crate::util::named_cycle::named_cycle!(LodQuality);
 
 pub const LOD_DISTANCE_DEFAULT: u32 = 256;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewTime {
+    #[default]
+    World,
+    Morning,
+    Noon,
+    Sunset,
+    Midnight,
+}
+
+impl ViewTime {
+    pub fn serialized_name(self) -> &'static str {
+        match self {
+            ViewTime::World => "off",
+            ViewTime::Morning => "morning",
+            ViewTime::Noon => "noon",
+            ViewTime::Sunset => "sunset",
+            ViewTime::Midnight => "midnight",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let values = [
+            (ViewTime::World, "off"),
+            (ViewTime::Morning, "morning"),
+            (ViewTime::Noon, "noon"),
+            (ViewTime::Sunset, "sunset"),
+            (ViewTime::Midnight, "midnight"),
+        ];
+        values
+            .into_iter()
+            .find(|(_, value)| *value == name)
+            .map(|(time, _)| time)
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            ViewTime::World => ViewTime::Morning,
+            ViewTime::Morning => ViewTime::Noon,
+            ViewTime::Noon => ViewTime::Sunset,
+            ViewTime::Sunset => ViewTime::Midnight,
+            ViewTime::Midnight => ViewTime::World,
+        }
+    }
+
+    pub fn day_time(self) -> Option<i64> {
+        match self {
+            ViewTime::World => None,
+            ViewTime::Morning => Some(1000),
+            ViewTime::Noon => Some(6000),
+            ViewTime::Sunset => Some(12500),
+            ViewTime::Midnight => Some(18000),
+        }
+    }
+
+    pub fn day_ticks(self, world: f64) -> f64 {
+        match self.day_time() {
+            Some(ticks) => world.div_euclid(24000.0) * 24000.0 + ticks as f64,
+            None => world,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewWeather {
+    #[default]
+    World,
+    Clear,
+    Rain,
+    Thunder,
+}
+
+impl ViewWeather {
+    pub fn serialized_name(self) -> &'static str {
+        match self {
+            ViewWeather::World => "off",
+            ViewWeather::Clear => "clear",
+            ViewWeather::Rain => "rain",
+            ViewWeather::Thunder => "thunder",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        let values = [
+            (ViewWeather::World, "off"),
+            (ViewWeather::Clear, "clear"),
+            (ViewWeather::Rain, "rain"),
+            (ViewWeather::Thunder, "thunder"),
+        ];
+        values
+            .into_iter()
+            .find(|(_, value)| *value == name)
+            .map(|(weather, _)| weather)
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            ViewWeather::World => ViewWeather::Clear,
+            ViewWeather::Clear => ViewWeather::Rain,
+            ViewWeather::Rain => ViewWeather::Thunder,
+            ViewWeather::Thunder => ViewWeather::World,
+        }
+    }
+
+    pub fn levels(self) -> Option<(f32, f32)> {
+        match self {
+            ViewWeather::World => None,
+            ViewWeather::Clear => Some((0.0, 0.0)),
+            ViewWeather::Rain => Some((1.0, 0.0)),
+            ViewWeather::Thunder => Some((1.0, 1.0)),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct GuiOptions {
     pub gui_scale: u32,
@@ -689,6 +803,8 @@ pub struct GuiOptions {
     pub low_fire: u32,
     pub shield_size: u32,
     pub totem_size: u32,
+    pub view_time: ViewTime,
+    pub view_weather: ViewWeather,
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
@@ -1224,6 +1340,12 @@ impl GuiOptions {
                 .map(|v| v as u32)
                 .unwrap_or(TOTEM_SIZE_DEFAULT)
                 .clamp(TOTEM_SIZE_MIN as u32, TOTEM_SIZE_MAX as u32),
+            view_time: value("viewTime")
+                .and_then(|v| v.as_str().and_then(ViewTime::from_name))
+                .unwrap_or_default(),
+            view_weather: value("viewWeather")
+                .and_then(|v| v.as_str().and_then(ViewWeather::from_name))
+                .unwrap_or_default(),
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1629,6 +1751,8 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "lowFire": options.low_fire,
         "shieldSize": options.shield_size,
         "totemSize": options.totem_size,
+        "viewTime": options.view_time.serialized_name(),
+        "viewWeather": options.view_weather.serialized_name(),
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,

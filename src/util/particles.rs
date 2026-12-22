@@ -809,7 +809,7 @@ fn spawn_particles(
                     atlas,
                     status,
                     sky_darken: frame_sky_darken(&view),
-                    day_ticks: view.day_ticks,
+                    day_ticks: view.view_day_ticks,
                     eye,
                     live: &mut live.0,
                     rng: &mut *rng,
@@ -879,7 +879,7 @@ fn spawn_particles(
             atlas,
             status,
             sky_darken: frame_sky_darken(&view),
-            day_ticks: view.day_ticks,
+            day_ticks: view.view_day_ticks,
             eye,
             live: &mut live.0,
             rng,
@@ -1664,7 +1664,7 @@ struct AnimateLevel {
 }
 
 fn frame_sky_darken(view: &crate::renderer::FrameView) -> i32 {
-    crate::entities::shadow::sky_darken(crate::renderer::dimension::current(), view.day_ticks)
+    crate::entities::shadow::sky_darken(crate::renderer::dimension::current(), view.view_day_ticks)
 }
 
 fn animate_tick_particles(
@@ -1734,7 +1734,7 @@ fn animate_tick_particles(
         atlas,
         status,
         sky_darken: frame_sky_darken(&view),
-        day_ticks: view.day_ticks,
+        day_ticks: view.view_day_ticks,
         eye,
         live: &mut live.0,
         rng: &mut particle_rng.0,
