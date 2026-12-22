@@ -97,3 +97,12 @@ jobs:
         run: cargo test --lib view_time_keeps_the_day
       - name: Test view weather override
         run: cargo test --lib view_weather_overrides
+
+      - name: Test custom crosshair options
+        run: cargo test --lib crosshair_options_parse
+      - name: Test custom crosshair mask
+        run: cargo test --lib default_crosshair_covers
+      - name: Test custom crosshair shapes
+        run: cargo test --lib gap_thickness_shapes
+      - name: Test custom crosshair outline and hover
+        run: cargo test --lib entity_colour_overrides

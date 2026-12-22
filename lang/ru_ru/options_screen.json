@@ -75,6 +75,7 @@
   "options_screen.signed_chat": "Разрешить подписанный чат",
   "options_screen.signed_chat.unavailable": "Нужен аккаунт Microsoft",
   "options_screen.pvp_header": "PvP и HUD",
+  "options_screen.crosshair_header": "Прицел",
   "options_screen.toast_header": "Уведомления",
   "options_screen.toast_recipe": "Рецепты",
   "options_screen.toast_system": "Системные",

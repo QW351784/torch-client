@@ -6,6 +6,7 @@ use crate::gui::widgets::{
     self, Button, FOOTER_GAP, FOOTER_W, HeaderFooter, Slider, WIDGET_HEIGHT, WIDGET_WIDTH_BIG,
     centered_row_x, centered_x,
 };
+use crate::gui::crosshair::{CrosshairColour, CrosshairShape};
 use crate::gui::{GAMMA_MAX, GuiState, Screen, ScreenCtx, ViewTime, ViewWeather, keybinds};
 use crate::lang::Key;
 use crate::text::LINE_HEIGHT;
@@ -86,6 +87,15 @@ mod tr {
         totem_size = "options.totemSize",
         view_time = "options.viewTime",
         view_weather = "options.viewWeather",
+        custom_crosshair = "options.customCrosshair",
+        crosshair_shape = "options.crosshairShape",
+        crosshair_size = "options.crosshairSize",
+        crosshair_gap = "options.crosshairGap",
+        crosshair_thickness = "options.crosshairThickness",
+        crosshair_colour = "options.crosshairColour",
+        crosshair_outline = "options.crosshairOutline",
+        crosshair_dot = "options.crosshairDot",
+        crosshair_hover = "options.crosshairHover",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
@@ -276,6 +286,8 @@ fn skin_part_labels() -> [&'static str; 7] {
 const SIGNED_CHAT: Key = Key::of("options_screen.signed_chat");
 
 const PVP_HEADER: Key = Key::of("options_screen.pvp_header");
+
+const CROSSHAIR_HEADER: Key = Key::of("options_screen.crosshair_header");
 
 const TOAST_HEADER: Key = Key::of("options_screen.toast_header");
 
@@ -727,7 +739,13 @@ const Y_PVP_ROW_0: f32 = Y_PVP_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_PVP_ROW_1: f32 = Y_PVP_ROW_0 + ROW_H;
 const Y_PVP_ROW_2: f32 = Y_PVP_ROW_1 + ROW_H;
 const Y_PVP_ROW_3: f32 = Y_PVP_ROW_2 + ROW_H;
-const Y_TOAST_HEADER: f32 = Y_PVP_ROW_3 + ROW_H;
+const Y_CROSSHAIR_HEADER: f32 = Y_PVP_ROW_3 + ROW_H;
+const Y_CROSSHAIR_ROW_0: f32 = Y_CROSSHAIR_HEADER + HEADER_PAD_TOP + HEADER_H;
+const Y_CROSSHAIR_ROW_1: f32 = Y_CROSSHAIR_ROW_0 + ROW_H;
+const Y_CROSSHAIR_ROW_2: f32 = Y_CROSSHAIR_ROW_1 + ROW_H;
+const Y_CROSSHAIR_ROW_3: f32 = Y_CROSSHAIR_ROW_2 + ROW_H;
+const Y_CROSSHAIR_ROW_4: f32 = Y_CROSSHAIR_ROW_3 + ROW_H;
+const Y_TOAST_HEADER: f32 = Y_CROSSHAIR_ROW_4 + ROW_H;
 const Y_TOAST_ROW_0: f32 = Y_TOAST_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_TOAST_ROW_1: f32 = Y_TOAST_ROW_0 + ROW_H;
 
@@ -859,6 +877,10 @@ const LOW_FIRE_SLIDER_ID: u32 = 40;
 const SHIELD_SIZE_SLIDER_ID: u32 = 41;
 const TOTEM_SIZE_SLIDER_ID: u32 = 42;
 
+const CROSSHAIR_SIZE_SLIDER_ID: u32 = 43;
+const CROSSHAIR_GAP_SLIDER_ID: u32 = 44;
+const CROSSHAIR_THICKNESS_SLIDER_ID: u32 = 45;
+
 #[cfg(feature = "render_scale")]
 fn render_scale_label(step: i32) -> String {
     let percent = crate::gui::render_scale_percent(step.max(0) as u32);
@@ -924,6 +946,39 @@ fn view_weather_label(weather: ViewWeather) -> &'static str {
         ViewWeather::Clear => label!("options.viewWeather.clear"),
         ViewWeather::Rain => label!("options.viewWeather.rain"),
         ViewWeather::Thunder => label!("options.viewWeather.thunder"),
+    }
+}
+
+fn crosshair_shape_label(shape: CrosshairShape) -> &'static str {
+    match shape {
+        CrosshairShape::Cross => label!("options.crosshairShape.cross"),
+        CrosshairShape::T => label!("options.crosshairShape.t"),
+        CrosshairShape::X => label!("options.crosshairShape.x"),
+        CrosshairShape::Circle => label!("options.crosshairShape.circle"),
+        CrosshairShape::Square => label!("options.crosshairShape.square"),
+        CrosshairShape::Dot => label!("options.crosshairShape.dot"),
+    }
+}
+
+fn crosshair_colour_label(colour: CrosshairColour) -> &'static str {
+    match colour {
+        CrosshairColour::Inverted => label!("options.crosshairColour.inverted"),
+        CrosshairColour::White => label!("options.crosshairColour.white"),
+        CrosshairColour::Red => label!("options.crosshairColour.red"),
+        CrosshairColour::Orange => label!("options.crosshairColour.orange"),
+        CrosshairColour::Yellow => label!("options.crosshairColour.yellow"),
+        CrosshairColour::Green => label!("options.crosshairColour.green"),
+        CrosshairColour::Cyan => label!("options.crosshairColour.cyan"),
+        CrosshairColour::Blue => label!("options.crosshairColour.blue"),
+        CrosshairColour::Magenta => label!("options.crosshairColour.magenta"),
+        CrosshairColour::Black => label!("options.crosshairColour.black"),
+    }
+}
+
+fn crosshair_hover_label(hover: Option<CrosshairColour>) -> &'static str {
+    match hover {
+        Some(colour) => crosshair_colour_label(colour),
+        None => label!("options.off"),
     }
 }
 
@@ -2899,6 +2954,64 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         crate::gui::save_options(&state.options);
     }
 
+    header(p, Y_CROSSHAIR_HEADER, CROSSHAIR_HEADER.get());
+    let (x, y) = cell(0.0, Y_CROSSHAIR_ROW_0);
+    opt_toggle!(p, ctx, state; x, y, tr::custom_crosshair(), crosshair_custom);
+    let (x, y) = cell(1.0, Y_CROSSHAIR_ROW_0);
+    let shape_label = generic_value(
+        tr::crosshair_shape(),
+        crosshair_shape_label(state.options.crosshair_shape),
+    );
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &shape_label).draw(p, ctx) {
+        state.options.crosshair_shape = state.options.crosshair_shape.next();
+        crate::gui::save_options(&state.options);
+    }
+
+    let (x, y) = cell(0.0, Y_CROSSHAIR_ROW_1);
+    opt_slider!(p, ctx, state; x, y, CROSSHAIR_SIZE_SLIDER_ID, crosshair_size,
+        crate::gui::crosshair::CROSSHAIR_SIZE_MIN as i32,
+        crate::gui::crosshair::CROSSHAIR_SIZE_MAX as i32,
+        |v| generic_value(tr::crosshair_size(), &v.to_string()));
+    let (x, y) = cell(1.0, Y_CROSSHAIR_ROW_1);
+    opt_slider!(p, ctx, state; x, y, CROSSHAIR_GAP_SLIDER_ID, crosshair_gap,
+        crate::gui::crosshair::CROSSHAIR_GAP_MIN as i32,
+        crate::gui::crosshair::CROSSHAIR_GAP_MAX as i32,
+        |v| generic_value(tr::crosshair_gap(), &v.to_string()));
+
+    let (x, y) = cell(0.0, Y_CROSSHAIR_ROW_2);
+    opt_slider!(p, ctx, state; x, y, CROSSHAIR_THICKNESS_SLIDER_ID, crosshair_thickness,
+        crate::gui::crosshair::CROSSHAIR_THICKNESS_MIN as i32,
+        crate::gui::crosshair::CROSSHAIR_THICKNESS_MAX as i32,
+        |v| generic_value(tr::crosshair_thickness(), &v.to_string()));
+    let (x, y) = cell(1.0, Y_CROSSHAIR_ROW_2);
+    let colour_label = generic_value(
+        tr::crosshair_colour(),
+        crosshair_colour_label(state.options.crosshair_colour),
+    );
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &colour_label).draw(p, ctx) {
+        state.options.crosshair_colour = state.options.crosshair_colour.next();
+        crate::gui::save_options(&state.options);
+    }
+
+    let (x, y) = cell(0.0, Y_CROSSHAIR_ROW_3);
+    let hover_label = generic_value(
+        tr::crosshair_hover(),
+        crosshair_hover_label(state.options.crosshair_hover),
+    );
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &hover_label).draw(p, ctx) {
+        state.options.crosshair_hover = match state.options.crosshair_hover {
+            None => Some(CrosshairColour::Inverted),
+            Some(CrosshairColour::Black) => None,
+            Some(colour) => Some(colour.next()),
+        };
+        crate::gui::save_options(&state.options);
+    }
+    let (x, y) = cell(1.0, Y_CROSSHAIR_ROW_3);
+    opt_toggle!(p, ctx, state; x, y, tr::crosshair_outline(), crosshair_outline);
+
+    let (x, y) = cell(0.0, Y_CROSSHAIR_ROW_4);
+    opt_toggle!(p, ctx, state; x, y, tr::crosshair_dot(), crosshair_dot);
+
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 
     let (x, y) = cell(0.0, Y_TOAST_ROW_0);
@@ -3359,6 +3472,64 @@ mod tests {
             (clamped.low_fire, clamped.shield_size, clamped.totem_size),
             (80, 50, 100)
         );
+    }
+
+    #[test]
+    fn crosshair_options_parse_clamp_and_save() {
+        let defaults = GuiOptions::from_stored(None);
+        assert!(!defaults.crosshair_custom);
+        assert_eq!(defaults.crosshair_shape, CrosshairShape::Cross);
+        assert_eq!(
+            (
+                defaults.crosshair_size,
+                defaults.crosshair_gap,
+                defaults.crosshair_thickness,
+            ),
+            (7, 0, 1)
+        );
+        assert_eq!(defaults.crosshair_colour, CrosshairColour::Inverted);
+        assert!(!defaults.crosshair_outline && !defaults.crosshair_dot);
+        assert_eq!(defaults.crosshair_hover, None);
+
+        let stored = serde_json::json!({
+            "crosshair": true,
+            "crosshairShape": "circle",
+            "crosshairSize": 99,
+            "crosshairGap": 99,
+            "crosshairThickness": 0,
+            "crosshairColour": "red",
+            "crosshairOutline": true,
+            "crosshairDot": true,
+            "crosshairHover": "cyan"
+        });
+        let parsed = GuiOptions::from_stored(Some(&stored));
+        assert!(parsed.crosshair_custom && parsed.crosshair_outline && parsed.crosshair_dot);
+        assert_eq!(parsed.crosshair_shape, CrosshairShape::Circle);
+        assert_eq!(
+            (
+                parsed.crosshair_size,
+                parsed.crosshair_gap,
+                parsed.crosshair_thickness,
+            ),
+            (12, 8, 1)
+        );
+        assert_eq!(parsed.crosshair_colour, CrosshairColour::Red);
+        assert_eq!(parsed.crosshair_hover, Some(CrosshairColour::Cyan));
+        let json = crate::gui::options_json(&parsed);
+        assert_eq!(json["crosshair"].as_bool(), Some(true));
+        assert_eq!(json["crosshairShape"].as_str(), Some("circle"));
+        assert_eq!(json["crosshairSize"].as_u64(), Some(12));
+        assert_eq!(json["crosshairColour"].as_str(), Some("red"));
+        assert_eq!(json["crosshairHover"].as_str(), Some("cyan"));
+
+        let off = GuiOptions::from_stored(Some(&serde_json::json!({
+            "crosshairHover": "off",
+            "crosshairColour": "bogus"
+        })));
+        assert_eq!(off.crosshair_hover, None);
+        assert_eq!(off.crosshair_colour, CrosshairColour::Inverted);
+        let json = crate::gui::options_json(&off);
+        assert_eq!(json["crosshairHover"].as_str(), Some("off"));
     }
 
     #[test]

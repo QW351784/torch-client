@@ -111,6 +111,7 @@ pub struct GuiPipeline {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GuiPipelineKind {
     Gui,
+    Invert,
     Blit,
     Vignette,
     BlurDown,
@@ -176,6 +177,21 @@ impl SpecializedRenderPipeline for GuiPipeline {
                     "fragment",
                     vec![gui_vertex_layout()],
                     Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    glint_def(),
+                ),
+                GuiPipelineKind::Invert => (
+                    "gui_invert",
+                    &self.shaders.gui,
+                    self.gui_layout.clone(),
+                    "vertex",
+                    "invert_fragment",
+                    vec![gui_vertex_layout()],
+                    Some(crate::renderer::blend(
+                        F::OneMinusDst,
+                        F::Zero,
+                        F::Zero,
+                        F::One,
+                    )),
                     glint_def(),
                 ),
                 GuiPipelineKind::Vignette => (
@@ -262,6 +278,7 @@ struct WindowPass {
     clear: LinearRgba,
     blit: Option<CachedRenderPipelineId>,
     gui: Option<CachedRenderPipelineId>,
+    invert: Option<CachedRenderPipelineId>,
     vignette: Option<CachedRenderPipelineId>,
     blur: Option<BlurPipelines>,
     fsr: Option<FsrPipelines>,
@@ -698,6 +715,12 @@ fn plan_gui_passes(
                 None => continue,
             }
         };
+        let invert = pool
+            .ranges
+            .iter()
+            .any(|r| r.window == window && r.texture == super::painter::INVERT_TEXTURE)
+            .then(|| specialize(GuiPipelineKind::Invert, format))
+            .flatten();
         let vignette = pool
             .ranges
             .iter()
@@ -748,6 +771,7 @@ fn plan_gui_passes(
             },
             blit,
             gui,
+            invert,
             vignette,
             blur,
             fsr,
@@ -924,11 +948,30 @@ pub(crate) fn gui_pass(world: &World, mut ctx: RenderContext) {
             render_pass.set_index_buffer(indices.slice(..), IndexFormat::Uint32);
             let atlas = crate::gui::painter::ATLAS_TEXTURE;
             let mut bound = atlas;
+            let invert = pass
+                .invert
+                .and_then(|id| pipeline_cache.get_render_pipeline(id));
             let vignette = pass
                 .vignette
                 .and_then(|id| pipeline_cache.get_render_pipeline(id));
             for range in &pool.ranges {
                 if range.window != pass.window || range.index_count == 0 {
+                    continue;
+                }
+                if range.texture == crate::gui::painter::INVERT_TEXTURE {
+                    if let Some(invert) = invert {
+                        if bound != atlas {
+                            render_pass.set_bind_group(0, group, &[]);
+                            bound = atlas;
+                        }
+                        render_pass.set_render_pipeline(invert);
+                        render_pass.draw_indexed(
+                            range.first_index..range.first_index + range.index_count,
+                            range.base_vertex,
+                            0..1,
+                        );
+                        render_pass.set_render_pipeline(pipeline);
+                    }
                     continue;
                 }
                 if range.texture == crate::gui::painter::VIGNETTE_TEXTURE {

@@ -118,6 +118,13 @@ fn srgb_decode(c: vec3<f32>) -> vec3<f32> {
     return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
 }
 
+// White source with the pipeline's `OneMinusDst` colour blend writes `1 - dst` while
+// the alpha blend keeps the destination alpha. Used for the Inverted crosshair colour.
+@fragment
+fn invert_fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(1.0 + in.color.a * 0.0, 1.0, 1.0, 1.0);
+}
+
 @fragment
 fn vignette_fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let texel = textureSampleLevel(atlas_texture, atlas_sampler, in.uv, 0.0);

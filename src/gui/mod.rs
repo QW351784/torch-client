@@ -28,6 +28,7 @@ pub mod confirmlink;
 pub mod container;
 pub mod creative;
 pub mod credits;
+pub mod crosshair;
 pub mod death;
 pub mod dialog;
 pub mod disconnected;
@@ -805,6 +806,15 @@ pub struct GuiOptions {
     pub totem_size: u32,
     pub view_time: ViewTime,
     pub view_weather: ViewWeather,
+    pub crosshair_custom: bool,
+    pub crosshair_shape: crate::gui::crosshair::CrosshairShape,
+    pub crosshair_size: u32,
+    pub crosshair_gap: u32,
+    pub crosshair_thickness: u32,
+    pub crosshair_colour: crate::gui::crosshair::CrosshairColour,
+    pub crosshair_outline: bool,
+    pub crosshair_dot: bool,
+    pub crosshair_hover: Option<crate::gui::crosshair::CrosshairColour>,
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
@@ -1272,6 +1282,20 @@ impl GuiOptions {
         GuiOptions::from_stored(None)
     }
 
+    pub fn crosshair(&self) -> crate::gui::crosshair::CrosshairSettings {
+        crate::gui::crosshair::CrosshairSettings {
+            custom: self.crosshair_custom,
+            shape: self.crosshair_shape,
+            size: self.crosshair_size,
+            gap: self.crosshair_gap,
+            thickness: self.crosshair_thickness,
+            colour: self.crosshair_colour,
+            outline: self.crosshair_outline,
+            dot: self.crosshair_dot,
+            hover: self.crosshair_hover,
+        }
+    }
+
     fn from_stored(stored: Option<&serde_json::Value>) -> Self {
         let value = |key: &str| stored.and_then(|json| json.get(key).cloned());
         let effect_scale = |key: &str, default: u32| {
@@ -1346,6 +1370,58 @@ impl GuiOptions {
             view_weather: value("viewWeather")
                 .and_then(|v| v.as_str().and_then(ViewWeather::from_name))
                 .unwrap_or_default(),
+            crosshair_custom: value("crosshair")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            crosshair_shape: value("crosshairShape")
+                .and_then(|v| {
+                    v.as_str()
+                        .and_then(crate::gui::crosshair::CrosshairShape::from_name)
+                })
+                .unwrap_or_default(),
+            crosshair_size: value("crosshairSize")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32)
+                .unwrap_or(crate::gui::crosshair::CROSSHAIR_SIZE_DEFAULT)
+                .clamp(
+                    crate::gui::crosshair::CROSSHAIR_SIZE_MIN,
+                    crate::gui::crosshair::CROSSHAIR_SIZE_MAX,
+                ),
+            crosshair_gap: value("crosshairGap")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32)
+                .unwrap_or(crate::gui::crosshair::CROSSHAIR_GAP_DEFAULT)
+                .clamp(
+                    crate::gui::crosshair::CROSSHAIR_GAP_MIN,
+                    crate::gui::crosshair::CROSSHAIR_GAP_MAX,
+                ),
+            crosshair_thickness: value("crosshairThickness")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32)
+                .unwrap_or(crate::gui::crosshair::CROSSHAIR_THICKNESS_DEFAULT)
+                .clamp(
+                    crate::gui::crosshair::CROSSHAIR_THICKNESS_MIN,
+                    crate::gui::crosshair::CROSSHAIR_THICKNESS_MAX,
+                ),
+            crosshair_colour: value("crosshairColour")
+                .and_then(|v| {
+                    v.as_str()
+                        .and_then(crate::gui::crosshair::CrosshairColour::from_name)
+                })
+                .unwrap_or_default(),
+            crosshair_outline: value("crosshairOutline")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            crosshair_dot: value("crosshairDot")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            crosshair_hover: value("crosshairHover").and_then(|v| {
+                v.as_str().and_then(|name| {
+                    (name != "off")
+                        .then(|| crate::gui::crosshair::CrosshairColour::from_name(name))
+                        .flatten()
+                })
+            }),
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1753,6 +1829,17 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "totemSize": options.totem_size,
         "viewTime": options.view_time.serialized_name(),
         "viewWeather": options.view_weather.serialized_name(),
+        "crosshair": options.crosshair_custom,
+        "crosshairShape": options.crosshair_shape.name(),
+        "crosshairSize": options.crosshair_size,
+        "crosshairGap": options.crosshair_gap,
+        "crosshairThickness": options.crosshair_thickness,
+        "crosshairColour": options.crosshair_colour.name(),
+        "crosshairOutline": options.crosshair_outline,
+        "crosshairDot": options.crosshair_dot,
+        "crosshairHover": options
+            .crosshair_hover
+            .map_or("off", crate::gui::crosshair::CrosshairColour::name),
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,

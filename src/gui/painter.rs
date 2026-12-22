@@ -121,6 +121,9 @@ pub struct PainterBuffers {
 pub const ATLAS_TEXTURE: u64 = 0;
 
 pub const VIGNETTE_TEXTURE: u64 = u64::MAX;
+/// Sentinel texture rendered with an inverting blend (`OneMinusDst`), used by the
+/// custom crosshair's Inverted colour.
+pub const INVERT_TEXTURE: u64 = u64::MAX - 1;
 
 impl<'a> Painter<'a> {
     pub fn new(atlas: &'a GuiAtlas, frame: u32) -> Self {
@@ -389,6 +392,23 @@ impl<'a> Painter<'a> {
             [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             color,
         );
+        self.use_texture(ATLAS_TEXTURE);
+    }
+
+    /// Fills a pixel-aligned rectangle with `1 - destination`, leaving the destination's
+    /// alpha untouched. Uses the dedicated invert pipeline in `draw.rs`.
+    pub fn invert_rect(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        if w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        self.use_texture(INVERT_TEXTURE);
+        let corners = [
+            self.place(x, y),
+            self.place(x + w, y),
+            self.place(x + w, y + h),
+            self.place(x, y + h),
+        ];
+        self.push_quad(corners, [[0.0, 0.0]; 4], [[1.0; 4]; 4]);
         self.use_texture(ATLAS_TEXTURE);
     }
 

@@ -255,6 +255,7 @@ pub fn draw(
     state.hud_state.layout.sync_mod_panels();
     state.hud_state.frames.begin(ctx.vw, ctx.vh);
     tooltip::set_tick_rate(snap.tick_rate.0);
+    let crosshair = state.options.crosshair();
     let mut elements = Hud::new(
         &state.hud_state.layout,
         &mut state.hud_state.frames,
@@ -273,6 +274,7 @@ pub fn draw(
             &ctx,
             &snap,
             state.options.main_hand_left,
+            crosshair,
             &state.screen_effects,
             &mut state.hearts,
             &mut elements,
@@ -1201,6 +1203,7 @@ fn draw_hud(
     ctx: &ScreenCtx,
     snap: &Snapshot,
     main_hand_left: bool,
+    crosshair: crate::gui::crosshair::CrosshairSettings,
     screen_effects: &crate::gui::screen_effects::ScreenEffects,
     hearts: &mut health::HeartAnim,
     elements: &mut Hud,
@@ -1215,13 +1218,7 @@ fn draw_hud(
     crate::gui::screen_effects::draw_portal(p, screen_effects, vw, vh);
     crate::gui::screen_effects::draw_confusion(p, screen_effects, vw, vh);
 
-    p.sprite(
-        "hud/crosshair",
-        ((vw - 15.0) / 2.0).floor(),
-        ((vh - 15.0) / 2.0).floor(),
-        15.0,
-        15.0,
-    );
+    crate::gui::crosshair::draw_crosshair(p, vw, vh, crosshair, snap.targeted_entity);
 
     draw_attack_indicator(p, vw, vh, snap);
 
