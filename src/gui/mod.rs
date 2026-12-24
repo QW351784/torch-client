@@ -12,6 +12,7 @@ pub mod atlas;
 pub mod atlas_writes;
 pub mod banner_icons;
 pub mod block_outline;
+pub mod hit_colour;
 #[cfg(feature = "online_mode")]
 pub mod bannotice;
 #[cfg(feature = "benchmark_feature")]
@@ -821,6 +822,9 @@ pub struct GuiOptions {
     pub outline_opacity: u32,
     pub outline_thickness: u32,
     pub outline_fill: Option<crate::gui::crosshair::CrosshairColour>,
+    pub hit_custom: bool,
+    pub hit_colour: crate::gui::crosshair::CrosshairColour,
+    pub hit_opacity: u32,
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
@@ -1312,6 +1316,14 @@ impl GuiOptions {
         }
     }
 
+    pub fn hit_colour(&self) -> crate::gui::hit_colour::HitColourSettings {
+        crate::gui::hit_colour::HitColourSettings {
+            custom: self.hit_custom,
+            colour: self.hit_colour,
+            opacity: self.hit_opacity,
+        }
+    }
+
     fn from_stored(stored: Option<&serde_json::Value>) -> Self {
         let value = |key: &str| stored.and_then(|json| json.get(key).cloned());
         let effect_scale = |key: &str, default: u32| {
@@ -1442,8 +1454,10 @@ impl GuiOptions {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
             outline_colour: value("outlineColour")
-                .and_then(|v| v.as_str())
-                .and_then(crate::gui::crosshair::CrosshairColour::from_name)
+                .and_then(|v| {
+                    v.as_str()
+                        .and_then(crate::gui::crosshair::CrosshairColour::from_name)
+                })
                 .filter(|colour| colour.is_solid())
                 .unwrap_or(crate::gui::crosshair::CrosshairColour::Black),
             outline_opacity: value("outlineOpacity")
@@ -1470,6 +1484,22 @@ impl GuiOptions {
                 crate::gui::crosshair::CrosshairColour::from_name(name)
                     .filter(|colour| colour.is_solid())
             }),
+            hit_custom: value("hit").and_then(|v| v.as_bool()).unwrap_or(false),
+            hit_colour: value("hitColour")
+                .and_then(|v| {
+                    v.as_str()
+                        .and_then(crate::gui::crosshair::CrosshairColour::from_name)
+                })
+                .filter(|colour| colour.is_solid())
+                .unwrap_or(crate::gui::crosshair::CrosshairColour::Red),
+            hit_opacity: value("hitOpacity")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as u32)
+                .unwrap_or(crate::gui::hit_colour::HIT_OPACITY_DEFAULT)
+                .clamp(
+                    crate::gui::hit_colour::HIT_OPACITY_MIN,
+                    crate::gui::hit_colour::HIT_OPACITY_MAX,
+                ),
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1895,6 +1925,9 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "outlineFill": options
             .outline_fill
             .map_or("off", crate::gui::crosshair::CrosshairColour::name),
+        "hit": options.hit_custom,
+        "hitColour": options.hit_colour.name(),
+        "hitOpacity": options.hit_opacity,
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,

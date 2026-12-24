@@ -964,6 +964,7 @@ fn lit_for(
         dirs,
         overlay_alpha: 1.0,
         overlay_white: false,
+        overlay_colour: Vec3::X,
     }
 }
 

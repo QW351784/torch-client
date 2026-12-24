@@ -112,6 +112,7 @@ pub(crate) fn sync_elder_guardian(
                 dirs,
                 overlay_alpha: 1.0,
                 overlay_white: false,
+                overlay_colour: Vec3::X,
             };
             let pose = camera
                 .mul_transform(Transform::from_rotation(Quat::from_rotation_x(

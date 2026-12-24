@@ -213,7 +213,7 @@ pub(super) fn outline_ribbon_mesh(
     camera: Vec3,
     forward: Vec3,
     tan_half_fov: f32,
-    framebuffer_width: u32,
+    _framebuffer_width: u32,
     framebuffer_height: u32,
     line_pixels: f32,
 ) -> Mesh {

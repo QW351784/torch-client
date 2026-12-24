@@ -117,3 +117,10 @@ jobs:
         run: cargo test --lib custom_outline_ribbons
       - name: Test block outline fill geometry
         run: cargo test --lib outline_fill_inflates
+
+      - name: Test hit colour options
+        run: cargo test --lib custom_hit_colour_options_parse
+      - name: Test hit colour defaults
+        run: cargo test --lib hit_colour_defaults_to_vanilla
+      - name: Test custom hit colour overlay
+        run: cargo test --lib custom_hit_colour_sets_rgb

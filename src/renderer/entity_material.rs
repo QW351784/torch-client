@@ -43,6 +43,7 @@ pub struct EntityParams {
     pub light_block: Vec4,
     pub light_sky: Vec4,
     pub glint: Vec4,
+    pub overlay: Vec4,
     pub mode: u32,
 }
 
@@ -66,6 +67,7 @@ impl Default for EntityParams {
                 },
             ),
             glint: Vec4::ZERO,
+            overlay: Vec4::new(1.0, 0.0, 0.0, 0.0),
             mode: LightMode::Cardinal as u32,
         }
     }
@@ -78,6 +80,8 @@ pub struct Lit {
     pub dirs: [Vec3; 2],
     pub overlay_alpha: f32,
     pub overlay_white: bool,
+    /// Hurt overlay colour in sRGB (the red of `OverlayTexture` unless customised).
+    pub overlay_colour: Vec3,
 }
 
 impl Lit {
@@ -88,6 +92,7 @@ impl Lit {
             dirs: diffuse_lights(Dimension::Overworld),
             overlay_alpha: 1.0,
             overlay_white: false,
+            overlay_colour: Vec3::X,
         }
     }
 
@@ -124,6 +129,7 @@ impl EntityParams {
         self.light_floor = Vec3::from(lit.light.floor).extend(0.0);
         self.light_block = Vec3::from(lit.light.block).extend(0.0);
         self.light_sky = Vec3::from(lit.light.sky).extend(0.0);
+        self.overlay = lit.overlay_colour.extend(0.0);
         #[cfg(feature = "shader_support")]
         {
             self.light_block.w = f32::from(lit.light.levels[0]) * 16.0;

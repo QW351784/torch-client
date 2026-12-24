@@ -101,6 +101,9 @@ mod tr {
         outline_opacity = "options.outlineOpacity",
         outline_thickness = "options.outlineThickness",
         outline_fill = "options.outlineFill",
+        custom_hit_colour = "options.customHitColour",
+        hit_colour = "options.hitColour",
+        hit_opacity = "options.hitOpacity",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
@@ -295,6 +298,8 @@ const PVP_HEADER: Key = Key::of("options_screen.pvp_header");
 const CROSSHAIR_HEADER: Key = Key::of("options_screen.crosshair_header");
 
 const OUTLINE_HEADER: Key = Key::of("options_screen.outline_header");
+
+const HIT_HEADER: Key = Key::of("options_screen.hit_header");
 
 const TOAST_HEADER: Key = Key::of("options_screen.toast_header");
 
@@ -756,7 +761,10 @@ const Y_OUTLINE_HEADER: f32 = Y_CROSSHAIR_ROW_4 + ROW_H;
 const Y_OUTLINE_ROW_0: f32 = Y_OUTLINE_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_OUTLINE_ROW_1: f32 = Y_OUTLINE_ROW_0 + ROW_H;
 const Y_OUTLINE_ROW_2: f32 = Y_OUTLINE_ROW_1 + ROW_H;
-const Y_TOAST_HEADER: f32 = Y_OUTLINE_ROW_2 + ROW_H;
+const Y_HIT_HEADER: f32 = Y_OUTLINE_ROW_2 + ROW_H;
+const Y_HIT_ROW_0: f32 = Y_HIT_HEADER + HEADER_PAD_TOP + HEADER_H;
+const Y_HIT_ROW_1: f32 = Y_HIT_ROW_0 + ROW_H;
+const Y_TOAST_HEADER: f32 = Y_HIT_ROW_1 + ROW_H;
 const Y_TOAST_ROW_0: f32 = Y_TOAST_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_TOAST_ROW_1: f32 = Y_TOAST_ROW_0 + ROW_H;
 
@@ -894,6 +902,7 @@ const CROSSHAIR_THICKNESS_SLIDER_ID: u32 = 45;
 
 const OUTLINE_OPACITY_SLIDER_ID: u32 = 46;
 const OUTLINE_THICKNESS_SLIDER_ID: u32 = 47;
+const HIT_OPACITY_SLIDER_ID: u32 = 48;
 
 #[cfg(feature = "render_scale")]
 fn render_scale_label(step: i32) -> String {
@@ -3064,6 +3073,24 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         crate::gui::save_options(&state.options);
     }
 
+    header(p, Y_HIT_HEADER, HIT_HEADER.get());
+    let (x, y) = cell(0.0, Y_HIT_ROW_0);
+    opt_toggle!(p, ctx, state; x, y, tr::custom_hit_colour(), hit_custom);
+    let (x, y) = cell(1.0, Y_HIT_ROW_0);
+    let hit_colour = generic_value(
+        tr::hit_colour(),
+        crosshair_colour_label(state.options.hit_colour),
+    );
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &hit_colour).draw(p, ctx) {
+        state.options.hit_colour = state.options.hit_colour.next_solid();
+        crate::gui::save_options(&state.options);
+    }
+    let (x, y) = cell(0.0, Y_HIT_ROW_1);
+    opt_slider!(p, ctx, state; x, y, HIT_OPACITY_SLIDER_ID, hit_opacity,
+        crate::gui::hit_colour::HIT_OPACITY_MIN as i32,
+        crate::gui::hit_colour::HIT_OPACITY_MAX as i32,
+        |v| percent_value(tr::hit_opacity(), v));
+
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 
     let (x, y) = cell(0.0, Y_TOAST_ROW_0);
@@ -3621,6 +3648,38 @@ mod tests {
         assert_eq!(fallback.outline_fill, None);
         let json = crate::gui::options_json(&fallback);
         assert_eq!(json["outlineFill"].as_str(), Some("off"));
+    }
+
+    #[test]
+    fn custom_hit_colour_options_parse_and_save() {
+        let defaults = GuiOptions::from_stored(None);
+        assert!(!defaults.hit_custom);
+        assert_eq!(defaults.hit_colour, CrosshairColour::Red);
+        assert_eq!(defaults.hit_opacity, 30);
+
+        let parsed = GuiOptions::from_stored(Some(&serde_json::json!({
+            "hit": true,
+            "hitColour": "green",
+            "hitOpacity": 999
+        })));
+        assert!(parsed.hit_custom);
+        assert_eq!(parsed.hit_colour, CrosshairColour::Green);
+        assert_eq!(parsed.hit_opacity, 100);
+        let json = crate::gui::options_json(&parsed);
+        assert_eq!(json["hit"].as_bool(), Some(true));
+        assert_eq!(json["hitColour"].as_str(), Some("green"));
+        assert_eq!(json["hitOpacity"].as_u64(), Some(100));
+
+        let fallback = GuiOptions::from_stored(Some(&serde_json::json!({
+            "hitOpacity": 0,
+            "hitColour": "inverted"
+        })));
+        assert_eq!(fallback.hit_colour, CrosshairColour::Red);
+        assert_eq!(fallback.hit_opacity, 0);
+        let json = crate::gui::options_json(&fallback);
+        assert_eq!(json["hit"].as_bool(), Some(false));
+        assert_eq!(json["hitColour"].as_str(), Some("red"));
+        assert_eq!(json["hitOpacity"].as_u64(), Some(0));
     }
 
     #[test]

@@ -1213,8 +1213,11 @@ fn sync_player_models(
     mut entity_images: ResMut<crate::entities::EntityImages>,
     #[cfg(feature = "skins")] mut skin_textures: ResMut<super::skin::SkinTextures>,
     lightmap: Res<crate::renderer::systems::LightmapState>,
-    origin: Res<crate::renderer::RenderOrigin>,
-    armor_glint: Option<Res<super::glint::ArmorGlintTexture>>,
+    (origin, armor_glint, gui): (
+        Res<crate::renderer::RenderOrigin>,
+        Option<Res<super::glint::ArmorGlintTexture>>,
+        Res<crate::gui::GuiState>,
+    ),
 ) {
     crate::prof_span!("render:sync_player_models");
     let Some(assets) = assets else { return };
@@ -1234,6 +1237,7 @@ fn sync_player_models(
         model: &assets,
     };
     let dirs = diffuse_lights(crate::renderer::dimension::current());
+    let hit = gui.options.hit_colour();
 
     let partial = view.partial;
     let players: Vec<(i32, [f64; 3], AnimSample, WornSkin, Body, Vec3)> = {
@@ -1321,7 +1325,7 @@ fn sync_player_models(
     for ((id, feet, sample, worn, body, ride_offset), slot) in players.iter().zip(assign.iter()) {
         let Some(slot) = *slot else { continue };
         rigs.entries[slot].id = Some(*id);
-        let lit = player_lit(&lightmap.current, &light, *feet, sample, body.scale, dirs);
+        let lit = player_lit(&lightmap.current, &light, *feet, sample, body.scale, dirs, hit);
         let owner = Owner {
             pos: *feet,
             yaw: sample.body_yaw,
@@ -1371,6 +1375,7 @@ fn sync_player_models(
             &local_pose,
             view.local_body.scale,
             dirs,
+            hit,
         );
         #[cfg(feature = "replay")]
         let replay_viewer = crate::replay::active();
@@ -1711,14 +1716,21 @@ fn player_lit(
     sample: &AnimSample,
     scale: f32,
     dirs: [Vec3; 2],
+    hit: crate::gui::hit_colour::HitColourSettings,
 ) -> Lit {
     let eye = player_eye(feet, sample, scale);
+    let hurt = sample.has_red_overlay;
     Lit {
         tint: [1.0; 4],
         light: crate::renderer::lightmap::entity_light_in(lm, light, eye, false),
         dirs,
-        overlay_alpha: crate::entities::hurt_overlay_alpha(sample.has_red_overlay),
+        overlay_alpha: if hurt { hit.overlay_alpha() } else { 1.0 },
         overlay_white: false,
+        overlay_colour: if hurt {
+            Vec3::from_array(hit.rgb())
+        } else {
+            Vec3::X
+        },
     }
 }
 

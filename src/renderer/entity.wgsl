@@ -38,6 +38,7 @@ struct Params {
     light_block: vec4<f32>,
     light_sky: vec4<f32>,
     glint: vec4<f32>,
+    overlay: vec4<f32>,
     mode: u32,
 };
 
@@ -203,7 +204,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> @locatio
     color = vec4(color.rgb * shade, color.a);
 #endif
     if params.light1.w < 1.0 {
-        let overlay_color = mix(vec3(1.0, 0.0, 0.0), vec3(1.0), params.light0.w);
+        let overlay_color = mix(params.overlay.rgb, vec3(1.0), params.light0.w);
         let mixed_srgb = mix(overlay_color, srgb_encode(color.rgb), params.light1.w);
         color = vec4(srgb_decode(mixed_srgb), color.a);
     }

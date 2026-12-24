@@ -205,16 +205,24 @@ pub fn own_levels(_st: &EntityState, levels: (u8, u8)) -> (u8, u8) {
     levels
 }
 
-pub(crate) fn hurt_overlay_alpha(has_red_overlay: bool) -> f32 {
-    if has_red_overlay { 0.698 } else { 1.0 }
+fn hurt_overlay_alpha(st: &EntityState, hit: crate::gui::hit_colour::HitColourSettings) -> f32 {
+    if st.has_red_overlay {
+        hit.overlay_alpha()
+    } else {
+        1.0
+    }
 }
 
 fn fuse_flash_alpha(st: &EntityState, spec: &RenderSpec) -> Option<f32> {
     (spec.fuse_flash)(st).then_some(0.25)
 }
 
-fn overlay_alpha(st: &EntityState, spec: &RenderSpec) -> f32 {
-    fuse_flash_alpha(st, spec).unwrap_or_else(|| hurt_overlay_alpha(st.has_red_overlay))
+fn overlay_alpha(
+    st: &EntityState,
+    spec: &RenderSpec,
+    hit: crate::gui::hit_colour::HitColourSettings,
+) -> f32 {
+    fuse_flash_alpha(st, spec).unwrap_or_else(|| hurt_overlay_alpha(st, hit))
 }
 
 pub fn no_fuse_flash(_st: &EntityState) -> bool {
@@ -1030,6 +1038,7 @@ struct MaterialKey {
     dirs: [[u32; 3]; 2],
     overlay_alpha: u32,
     overlay_white: bool,
+    overlay_colour: [u32; 3],
     glint: [u32; 4],
 }
 
@@ -1053,6 +1062,7 @@ impl MaterialKey {
             dirs: lit.dirs.map(|d| d.to_array().map(f32::to_bits)),
             overlay_alpha: lit.overlay_alpha.to_bits(),
             overlay_white: lit.overlay_white,
+            overlay_colour: lit.overlay_colour.to_array().map(f32::to_bits),
             glint: glint.to_array().map(f32::to_bits),
         }
     }
@@ -1874,6 +1884,7 @@ fn sync_entities(
         glint_texture,
         armor_glint_texture,
         mut skins,
+        gui,
     ): (
         Res<crate::renderer::maps::MapTextures>,
         Res<crate::renderer::systems::ChunkMaterial>,
@@ -1883,6 +1894,7 @@ fn sync_entities(
         Option<Res<crate::renderer::glint::GlintTexture>>,
         Option<Res<crate::renderer::glint::ArmorGlintTexture>>,
         WornSkins<'_>,
+        Res<crate::gui::GuiState>,
     ),
     mut nodes: Query<(&mut Transform, &mut Visibility), With<EntityRigNode>>,
     (mut globals, culling): (
@@ -1978,6 +1990,7 @@ fn sync_entities(
     });
 
     let dirs = diffuse_lights(crate::renderer::dimension::current());
+    let hit = gui.options.hit_colour();
     let light = crate::client::worldsync::light_map().read();
     assets.lights.begin(&lightmap.current);
     assets.materials.begin_frame();
@@ -1993,12 +2006,18 @@ fn sync_entities(
         }
         let in_range = within_view_range(st, &camera);
         let levels = entity_levels(&light, st);
+        let hurt = st.has_red_overlay;
         let lit = Lit {
             tint: [1.0; 4],
             light: assets.lights.get(&lightmap.current, levels.0, levels.1),
             dirs,
-            overlay_alpha: 1.0,
+            overlay_alpha: hurt_overlay_alpha(st, hit),
             overlay_white: false,
+            overlay_colour: if hurt {
+                Vec3::from_array(hit.rgb())
+            } else {
+                Vec3::X
+            },
         };
 
         let rig = rigs.live.entry(st.id).or_insert_with(|| EntityRig {
@@ -2023,7 +2042,7 @@ fn sync_entities(
             };
             let flash = fuse_flash_alpha(st, spec);
             let lit = Lit {
-                overlay_alpha: flash.unwrap_or(1.0),
+                overlay_alpha: flash.unwrap_or(lit.overlay_alpha),
                 overlay_white: flash.is_some(),
                 ..lit
             };
@@ -2084,6 +2103,7 @@ fn sync_entities(
                     spec,
                     st,
                     lit,
+                    hit,
                     levels,
                     &mut meshes,
                     &mut entity_images,
@@ -2126,7 +2146,7 @@ fn sync_entities(
                 overlay_alpha: if anchor.is_some() || mount.is_some_and(|m| !m.hurt_overlay) {
                     1.0
                 } else {
-                    overlay_alpha(st, spec)
+                    overlay_alpha(st, spec, hit)
                 },
                 ..lit
             };
@@ -2613,6 +2633,7 @@ fn spawn_layer(
     spec: &RenderSpec,
     st: &EntityState,
     lit: Lit,
+    hit: crate::gui::hit_colour::HitColourSettings,
     levels: (u8, u8),
     meshes: &mut Assets<Mesh>,
     entity_images: &mut EntityImages,
@@ -2624,7 +2645,7 @@ fn spawn_layer(
             let texture = model_texture(spec, model, st);
             let lit = Lit {
                 tint: (spec.tint)(st),
-                overlay_alpha: overlay_alpha(st, spec),
+                overlay_alpha: overlay_alpha(st, spec, hit),
                 ..lit
             };
             let glint = assets.armor_glint(spec, st);

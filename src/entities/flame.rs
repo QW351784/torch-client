@@ -179,6 +179,7 @@ pub(crate) fn sync_flames(
                 dirs,
                 overlay_alpha: 1.0,
                 overlay_white: false,
+                overlay_colour: Vec3::X,
             };
             let place = Transform {
                 translation: flame.pos,
