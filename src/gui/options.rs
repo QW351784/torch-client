@@ -96,6 +96,11 @@ mod tr {
         crosshair_outline = "options.crosshairOutline",
         crosshair_dot = "options.crosshairDot",
         crosshair_hover = "options.crosshairHover",
+        custom_block_outline = "options.customBlockOutline",
+        outline_colour = "options.outlineColour",
+        outline_opacity = "options.outlineOpacity",
+        outline_thickness = "options.outlineThickness",
+        outline_fill = "options.outlineFill",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
@@ -288,6 +293,8 @@ const SIGNED_CHAT: Key = Key::of("options_screen.signed_chat");
 const PVP_HEADER: Key = Key::of("options_screen.pvp_header");
 
 const CROSSHAIR_HEADER: Key = Key::of("options_screen.crosshair_header");
+
+const OUTLINE_HEADER: Key = Key::of("options_screen.outline_header");
 
 const TOAST_HEADER: Key = Key::of("options_screen.toast_header");
 
@@ -745,7 +752,11 @@ const Y_CROSSHAIR_ROW_1: f32 = Y_CROSSHAIR_ROW_0 + ROW_H;
 const Y_CROSSHAIR_ROW_2: f32 = Y_CROSSHAIR_ROW_1 + ROW_H;
 const Y_CROSSHAIR_ROW_3: f32 = Y_CROSSHAIR_ROW_2 + ROW_H;
 const Y_CROSSHAIR_ROW_4: f32 = Y_CROSSHAIR_ROW_3 + ROW_H;
-const Y_TOAST_HEADER: f32 = Y_CROSSHAIR_ROW_4 + ROW_H;
+const Y_OUTLINE_HEADER: f32 = Y_CROSSHAIR_ROW_4 + ROW_H;
+const Y_OUTLINE_ROW_0: f32 = Y_OUTLINE_HEADER + HEADER_PAD_TOP + HEADER_H;
+const Y_OUTLINE_ROW_1: f32 = Y_OUTLINE_ROW_0 + ROW_H;
+const Y_OUTLINE_ROW_2: f32 = Y_OUTLINE_ROW_1 + ROW_H;
+const Y_TOAST_HEADER: f32 = Y_OUTLINE_ROW_2 + ROW_H;
 const Y_TOAST_ROW_0: f32 = Y_TOAST_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_TOAST_ROW_1: f32 = Y_TOAST_ROW_0 + ROW_H;
 
@@ -880,6 +891,9 @@ const TOTEM_SIZE_SLIDER_ID: u32 = 42;
 const CROSSHAIR_SIZE_SLIDER_ID: u32 = 43;
 const CROSSHAIR_GAP_SLIDER_ID: u32 = 44;
 const CROSSHAIR_THICKNESS_SLIDER_ID: u32 = 45;
+
+const OUTLINE_OPACITY_SLIDER_ID: u32 = 46;
+const OUTLINE_THICKNESS_SLIDER_ID: u32 = 47;
 
 #[cfg(feature = "render_scale")]
 fn render_scale_label(step: i32) -> String {
@@ -3012,6 +3026,44 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let (x, y) = cell(0.0, Y_CROSSHAIR_ROW_4);
     opt_toggle!(p, ctx, state; x, y, tr::crosshair_dot(), crosshair_dot);
 
+    header(p, Y_OUTLINE_HEADER, OUTLINE_HEADER.get());
+    let (x, y) = cell(0.0, Y_OUTLINE_ROW_0);
+    opt_toggle!(p, ctx, state; x, y, tr::custom_block_outline(), outline_custom);
+    let (x, y) = cell(1.0, Y_OUTLINE_ROW_0);
+    let outline_colour = generic_value(
+        tr::outline_colour(),
+        crosshair_colour_label(state.options.outline_colour),
+    );
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &outline_colour).draw(p, ctx) {
+        state.options.outline_colour = state.options.outline_colour.next_solid();
+        crate::gui::save_options(&state.options);
+    }
+
+    let (x, y) = cell(0.0, Y_OUTLINE_ROW_1);
+    opt_slider!(p, ctx, state; x, y, OUTLINE_OPACITY_SLIDER_ID, outline_opacity,
+        crate::gui::block_outline::OUTLINE_OPACITY_MIN as i32,
+        crate::gui::block_outline::OUTLINE_OPACITY_MAX as i32,
+        |v| percent_value(tr::outline_opacity(), v));
+    let (x, y) = cell(1.0, Y_OUTLINE_ROW_1);
+    opt_slider!(p, ctx, state; x, y, OUTLINE_THICKNESS_SLIDER_ID, outline_thickness,
+        crate::gui::block_outline::OUTLINE_THICKNESS_MIN as i32,
+        crate::gui::block_outline::OUTLINE_THICKNESS_MAX as i32,
+        |v| generic_value(tr::outline_thickness(), &format!("{v}x")));
+
+    let (x, y) = cell(0.0, Y_OUTLINE_ROW_2);
+    let outline_fill = generic_value(
+        tr::outline_fill(),
+        crosshair_hover_label(state.options.outline_fill),
+    );
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &outline_fill).draw(p, ctx) {
+        state.options.outline_fill = match state.options.outline_fill {
+            None => Some(CrosshairColour::White),
+            Some(CrosshairColour::Black) => None,
+            Some(colour) => Some(colour.next_solid()),
+        };
+        crate::gui::save_options(&state.options);
+    }
+
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 
     let (x, y) = cell(0.0, Y_TOAST_ROW_0);
@@ -3530,6 +3582,45 @@ mod tests {
         assert_eq!(off.crosshair_colour, CrosshairColour::Inverted);
         let json = crate::gui::options_json(&off);
         assert_eq!(json["crosshairHover"].as_str(), Some("off"));
+    }
+
+    #[test]
+    fn block_outline_options_parse_clamp_and_save() {
+        let defaults = GuiOptions::from_stored(None);
+        assert!(!defaults.outline_custom);
+        assert_eq!(defaults.outline_colour, CrosshairColour::Black);
+        assert_eq!((defaults.outline_opacity, defaults.outline_thickness), (40, 1));
+        assert_eq!(defaults.outline_fill, None);
+
+        let stored = serde_json::json!({
+            "outline": true,
+            "outlineColour": "green",
+            "outlineOpacity": 999,
+            "outlineThickness": 0,
+            "outlineFill": "yellow"
+        });
+        let parsed = GuiOptions::from_stored(Some(&stored));
+        assert!(parsed.outline_custom);
+        assert_eq!(parsed.outline_colour, CrosshairColour::Green);
+        assert_eq!((parsed.outline_opacity, parsed.outline_thickness), (100, 1));
+        assert_eq!(parsed.outline_fill, Some(CrosshairColour::Yellow));
+        let json = crate::gui::options_json(&parsed);
+        assert_eq!(json["outline"].as_bool(), Some(true));
+        assert_eq!(json["outlineColour"].as_str(), Some("green"));
+        assert_eq!(json["outlineOpacity"].as_u64(), Some(100));
+        assert_eq!(json["outlineThickness"].as_u64(), Some(1));
+        assert_eq!(json["outlineFill"].as_str(), Some("yellow"));
+
+        let fallback = GuiOptions::from_stored(Some(&serde_json::json!({
+            "outlineOpacity": 1,
+            "outlineColour": "inverted",
+            "outlineFill": "inverted"
+        })));
+        assert_eq!(fallback.outline_colour, CrosshairColour::Black);
+        assert_eq!(fallback.outline_opacity, 10);
+        assert_eq!(fallback.outline_fill, None);
+        let json = crate::gui::options_json(&fallback);
+        assert_eq!(json["outlineFill"].as_str(), Some("off"));
     }
 
     #[test]

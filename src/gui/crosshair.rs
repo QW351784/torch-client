@@ -127,6 +127,20 @@ impl CrosshairColour {
         }
     }
 
+    pub fn is_solid(self) -> bool {
+        self != CrosshairColour::Inverted
+    }
+
+    /// Next colour excluding Inverted (Horizon's `step_solid`).
+    pub fn next_solid(self) -> Self {
+        let next = self.next();
+        if next == CrosshairColour::Inverted {
+            CrosshairColour::White
+        } else {
+            next
+        }
+    }
+
     pub fn argb(self) -> u32 {
         match self {
             CrosshairColour::Inverted | CrosshairColour::White => 0xFFFF_FFFF,

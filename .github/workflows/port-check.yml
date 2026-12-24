@@ -106,3 +106,14 @@ jobs:
         run: cargo test --lib gap_thickness_shapes
       - name: Test custom crosshair outline and hover
         run: cargo test --lib entity_colour_overrides
+
+      - name: Test block outline options
+        run: cargo test --lib block_outline_options_parse
+      - name: Test block outline defaults and fill
+        run: cargo test --lib default_outline_is_vanillas
+      - name: Test block outline fill and thickness
+        run: cargo test --lib fill_only_while_custom
+      - name: Test block outline ribbon geometry
+        run: cargo test --lib custom_outline_ribbons
+      - name: Test block outline fill geometry
+        run: cargo test --lib outline_fill_inflates

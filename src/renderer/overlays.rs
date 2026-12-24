@@ -1,6 +1,8 @@
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::Projection;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 
 use super::frame_view::FrameView;
 use crate::renderer::RenderOrigin;
@@ -10,11 +12,19 @@ use crate::session::{BreakingBlock, TargetedBlock};
 pub(super) struct BlockOutline {
     pub(super) entity: Entity,
     pub(super) mesh: Handle<Mesh>,
+    pub(super) material: Handle<StandardMaterial>,
+    pub(super) fill_entity: Entity,
+    pub(super) fill_mesh: Handle<Mesh>,
+    pub(super) fill_material: Handle<StandardMaterial>,
     pub(super) shown: Option<TargetedBlock>,
+    pub(super) custom_mesh: bool,
 }
 
 #[derive(Component)]
 pub(crate) struct BlockOutlineMarker;
+
+#[derive(Component)]
+pub(crate) struct BlockOutlineFillMarker;
 
 #[derive(Resource)]
 pub struct BreakOverlay {
@@ -193,6 +203,124 @@ pub(super) fn outline_mesh(boxes: &[[f32; 6]]) -> Mesh {
     let mut positions = Vec::with_capacity(boxes.len() * 24);
     outline_edges(boxes.iter().copied(), &mut positions);
     line_mesh(positions, None)
+}
+
+/// Camera-facing screen-space-width ribbons for the custom outline (`thickness` 1-4 times
+/// vanilla's framebuffer line width). `camera` is in the outline entity's local block space;
+/// `forward` is the camera's look direction.
+pub(super) fn outline_ribbon_mesh(
+    boxes: &[[f32; 6]],
+    camera: Vec3,
+    forward: Vec3,
+    tan_half_fov: f32,
+    framebuffer_width: u32,
+    framebuffer_height: u32,
+    line_pixels: f32,
+) -> Mesh {
+    let mut edges = Vec::with_capacity(boxes.len() * 24);
+    outline_edges(boxes.iter().copied(), &mut edges);
+    let mut positions: Vec<[f32; 3]> = Vec::with_capacity(edges.len() * 2);
+    let mut normals: Vec<[f32; 3]> = Vec::with_capacity(edges.len() * 2);
+    let mut indices: Vec<u32> = Vec::with_capacity(edges.len() * 3);
+    let height = framebuffer_height.max(1) as f32;
+    let line_pixels = line_pixels.max(0.1);
+    for pair in edges.chunks_exact(2) {
+        let (start, end) = (Vec3::from_array(pair[0]), Vec3::from_array(pair[1]));
+        let mid = (start + end) * 0.5;
+        let to_camera = camera - mid;
+        let depth = to_camera.dot(forward);
+        if depth <= 0.01 {
+            continue;
+        }
+        let dir = end - start;
+        let len = dir.length();
+        if len <= 1e-5 {
+            continue;
+        }
+        let dir = dir / len;
+        let side = dir.cross(to_camera);
+        if side.length_squared() <= 1e-10 {
+            continue;
+        }
+        let half_width = line_pixels * depth * tan_half_fov / height;
+        let side = side.normalize() * half_width;
+        let cap = dir * half_width;
+        let bias = to_camera.normalize() * 0.0008;
+        let a = start + bias - cap;
+        let b = end + bias + cap;
+        let base = positions.len() as u32;
+        for p in [a - side, a + side, b + side, b - side] {
+            positions.push(p.to_array());
+        }
+        let normal = (-to_camera.normalize()).to_array();
+        normals.extend([normal; 4]);
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    );
+    let n = positions.len();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32, 0.0]; n]);
+    mesh.insert_indices(Indices::U32(indices));
+    mesh
+}
+
+/// Translucent faces of every box in the block shape, pushed out by `OUTLINE_INFLATE` so the
+/// fill does not fight the block's own faces (Horizon `outline_fill`).
+pub(super) fn outline_fill_mesh(boxes: &[[f32; 6]]) -> Mesh {
+    let out = OUTLINE_INFLATE;
+    let mut positions: Vec<[f32; 3]> = Vec::with_capacity(boxes.len() * 24);
+    let mut normals: Vec<[f32; 3]> = Vec::with_capacity(boxes.len() * 24);
+    let mut indices: Vec<u32> = Vec::with_capacity(boxes.len() * 36);
+    for b in boxes {
+        for axis in 0..3 {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            for high in [false, true] {
+                let corner = |axis: usize, high: bool| {
+                    if high {
+                        b[axis + 3] + out
+                    } else {
+                        b[axis] - out
+                    }
+                };
+                let mut normal = [0.0f32; 3];
+                normal[axis] = if high { 1.0 } else { -1.0 };
+                let base = positions.len() as u32;
+                for (hu, hv) in [(false, false), (true, false), (true, true), (false, true)] {
+                    let mut p = [0.0f32; 3];
+                    p[axis] = corner(axis, high);
+                    p[u] = corner(u, hu);
+                    p[v] = corner(v, hv);
+                    positions.push(p);
+                    normals.push(normal);
+                }
+                indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+            }
+        }
+    }
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    );
+    let n = positions.len();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32, 0.0]; n]);
+    mesh.insert_indices(Indices::U32(indices));
+    mesh
+}
+
+fn argb_color(argb: u32) -> Color {
+    let [a, r, g, b] = argb.to_be_bytes();
+    Color::srgba(
+        r as f32 / 255.0,
+        g as f32 / 255.0,
+        b as f32 / 255.0,
+        a as f32 / 255.0,
+    )
 }
 
 pub(crate) fn outline_edges(boxes: impl IntoIterator<Item = [f32; 6]>, out: &mut Vec<[f32; 3]>) {
@@ -493,42 +621,109 @@ pub(super) fn update_break_overlay(
     overlay.shown = Some(view.breaking.clone());
 }
 
+#[allow(clippy::too_many_arguments, reason = "outline stroke and fill need their own queries")]
 pub(super) fn update_block_outline(
     view: Res<FrameView>,
     state: Res<crate::gui::GuiState>,
     mut outline: ResMut<BlockOutline>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut targets: Query<(&mut Transform, &mut Visibility), With<BlockOutlineMarker>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut stroke_targets: Query<
+        (&mut Transform, &mut Visibility),
+        (With<BlockOutlineMarker>, Without<BlockOutlineFillMarker>),
+    >,
+    mut fill_targets: Query<
+        (&mut Transform, &mut Visibility),
+        (With<BlockOutlineFillMarker>, Without<BlockOutlineMarker>),
+    >,
     origin: Res<RenderOrigin>,
     mut shown_origin: Local<RenderOrigin>,
+    projection: Query<&Projection, With<super::systems::WorldCamera>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
 ) {
-    let moved = *shown_origin != *origin;
     let target = if state.hide_gui {
         None
     } else {
-        if view.targeted_block == outline.shown && !moved {
-            return;
-        }
         view.targeted_block.clone()
     };
-    if target == outline.shown && !moved {
+    if target.is_none() && outline.shown.is_none() {
         return;
     }
-    *shown_origin = *origin;
-    let Ok((mut transform, mut visibility)) = targets.get_mut(outline.entity) else {
+    let (Ok((mut stroke_transform, mut stroke_visibility)), Ok((mut fill_transform, mut fill_visibility))) = (
+        stroke_targets.get_mut(outline.entity),
+        fill_targets.get_mut(outline.fill_entity),
+    ) else {
         return;
     };
+    *shown_origin = *origin;
+    let settings = state.options.block_outline();
 
     match &target {
         Some(t) => {
             let shape_changed = outline.shown.as_ref().map(|s| &s.boxes) != Some(&t.boxes);
-            if shape_changed && let Some(mut mesh) = meshes.get_mut(&outline.mesh) {
-                *mesh = outline_mesh(&t.boxes);
+            let block_render = origin.block_to_render(t.pos);
+            stroke_transform.translation = block_render;
+            fill_transform.translation = block_render;
+            *stroke_visibility = Visibility::Visible;
+
+            let (fb_w, fb_h) = windows
+                .single()
+                .map(|w| (w.physical_width(), w.physical_height()))
+                .unwrap_or((1920, 1080));
+            if settings.custom {
+                if let Some(mut mat) = materials.get_mut(&outline.material) {
+                    mat.base_color = argb_color(settings.stroke().map_or(0x6600_0000, |s| s.0));
+                }
+                let tan_half_fov = projection
+                    .single()
+                    .ok()
+                    .and_then(|p| match p {
+                        Projection::Perspective(p) => Some((p.fov * 0.5).tan()),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| (70.0_f32.to_radians() * 0.5).tan());
+                let camera = view.camera_render - block_render;
+                let forward = view.camera_rotation * Vec3::NEG_Z;
+                if let Some(mut mesh) = meshes.get_mut(&outline.mesh) {
+                    *mesh = outline_ribbon_mesh(
+                        &t.boxes,
+                        camera,
+                        forward,
+                        tan_half_fov,
+                        fb_w,
+                        fb_h,
+                        settings.stroke_pixels(fb_w),
+                    );
+                }
+                outline.custom_mesh = true;
+            } else {
+                if let Some(mut mat) = materials.get_mut(&outline.material) {
+                    mat.base_color = Color::srgba(0.0, 0.0, 0.0, 0.4);
+                }
+                if (shape_changed || outline.custom_mesh)
+                    && let Some(mut mesh) = meshes.get_mut(&outline.mesh)
+                {
+                    *mesh = outline_mesh(&t.boxes);
+                }
+                outline.custom_mesh = false;
             }
-            transform.translation = origin.block_to_render(t.pos);
-            *visibility = Visibility::Visible;
+
+            if shape_changed && let Some(mut mesh) = meshes.get_mut(&outline.fill_mesh) {
+                *mesh = outline_fill_mesh(&t.boxes);
+            }
+            if let Some(argb) = settings.fill_argb() {
+                if let Some(mut mat) = materials.get_mut(&outline.fill_material) {
+                    mat.base_color = argb_color(argb);
+                }
+                *fill_visibility = Visibility::Visible;
+            } else {
+                *fill_visibility = Visibility::Hidden;
+            }
         }
-        None => *visibility = Visibility::Hidden,
+        None => {
+            *stroke_visibility = Visibility::Hidden;
+            *fill_visibility = Visibility::Hidden;
+        }
     }
     outline.shown = target;
 }
@@ -1104,5 +1299,55 @@ mod tests {
             area += d[0] * d[1] * 256.0;
         });
         assert!((area - 1204.0).abs() < 1e-3, "{area}");
+    }
+
+    #[test]
+    fn custom_outline_ribbons_scale_with_line_width() {
+        let boxes = [[0.0f32, 0.0, 0.0, 1.0, 1.0, 1.0]];
+        let make = |pixels| {
+            outline_ribbon_mesh(
+                &boxes,
+                Vec3::new(0.5, 2.0, 3.0),
+                Vec3::NEG_Z,
+                0.7,
+                1920,
+                1080,
+                pixels,
+            )
+        };
+        let thin = make(2.0);
+        let thick = make(4.0);
+        let a = thin
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .and_then(|a| a.as_float3())
+            .unwrap();
+        let b = thick
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .and_then(|a| a.as_float3())
+            .unwrap();
+        assert!(!a.is_empty());
+        assert_eq!(a.len(), b.len());
+        assert_eq!(a.len() % 4, 0);
+        let wa = (Vec3::from_array(a[1]) - Vec3::from_array(a[0])).length();
+        let wb = (Vec3::from_array(b[1]) - Vec3::from_array(b[0])).length();
+        assert!(wa > 0.0);
+        assert!((wb - 2.0 * wa).abs() < 1e-4, "{wa} {wb}");
+    }
+
+    #[test]
+    fn outline_fill_inflates_every_face() {
+        let mesh = outline_fill_mesh(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]);
+        let p = mesh
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .and_then(|a| a.as_float3())
+            .unwrap();
+        assert_eq!(p.len(), 24);
+        assert_eq!(mesh.indices().unwrap().iter().count(), 36);
+        let e = OUTLINE_INFLATE;
+        for v in p {
+            for c in v {
+                assert!((*c + e).abs() < 1e-6 || (*c - 1.0 - e).abs() < 1e-6);
+            }
+        }
     }
 }

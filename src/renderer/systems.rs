@@ -23,9 +23,10 @@ use super::input::{
     toggle_freecam, toggle_screen, toggle_third_person, web_pointer_lock, window_focus_cursor,
 };
 use super::overlays::{
-    BlockOutline, BlockOutlineMarker, BreakOverlay, BreakOverlayMarker, ChunkBorderMarker,
-    ChunkBorderOverlay, LineMaterial, chunk_border_mesh, crumbling_mesh, outline_mesh,
-    update_block_outline, update_break_overlay, update_chunk_borders,
+    BlockOutline, BlockOutlineFillMarker, BlockOutlineMarker, BreakOverlay, BreakOverlayMarker,
+    ChunkBorderMarker, ChunkBorderOverlay, LineMaterial, chunk_border_mesh, crumbling_mesh,
+    outline_fill_mesh, outline_mesh, update_block_outline, update_break_overlay,
+    update_chunk_borders,
 };
 
 const SKY_COLOR: Color = Color::srgb(0.753, 0.847, 1.0);
@@ -528,19 +529,40 @@ fn setup(
         base_color: Color::srgba(0.0, 0.0, 0.0, 0.4),
         unlit: true,
         alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
         ..default()
     });
     let (entity, mesh) = spawn_overlay(
         &mut commands,
         &mut meshes,
         outline_mesh(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]),
-        outline_mat,
+        outline_mat.clone(),
         BlockOutlineMarker,
+    );
+    let outline_fill_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.0, 0.0, 0.0, 0.0),
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        double_sided: true,
+        ..default()
+    });
+    let (fill_entity, fill_mesh) = spawn_overlay(
+        &mut commands,
+        &mut meshes,
+        outline_fill_mesh(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]),
+        outline_fill_mat.clone(),
+        BlockOutlineFillMarker,
     );
     commands.insert_resource(BlockOutline {
         entity,
         mesh,
+        material: outline_mat,
+        fill_entity,
+        fill_mesh,
+        fill_material: outline_fill_mat,
         shown: None,
+        custom_mesh: false,
     });
 
     let chunk_border_mat = materials.add(StandardMaterial {
