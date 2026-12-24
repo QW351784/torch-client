@@ -1158,6 +1158,7 @@ pub(crate) fn draw_gui(
         &assets.atlas,
         time.elapsed_secs_f64(),
         input.device_scale,
+        state.options.glint_tint(),
     ));
     *scratch = bufs;
 }
@@ -1166,6 +1167,7 @@ fn glint_uniform(
     atlas: &crate::gui::atlas::GuiAtlas,
     secs: f64,
     device_scale: f32,
+    tint: [f32; 4],
 ) -> crate::gui::pool::GlintUniform {
     use crate::items::glint;
 
@@ -1177,6 +1179,7 @@ fn glint_uniform(
     crate::gui::pool::GlintUniform {
         region,
         params: [u, v, per_pixel, glint::STRENGTH],
+        tint,
     }
 }
 

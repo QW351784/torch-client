@@ -104,6 +104,7 @@ mod tr {
         custom_hit_colour = "options.customHitColour",
         hit_colour = "options.hitColour",
         hit_opacity = "options.hitOpacity",
+        glint_colour = "options.glintColour",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
@@ -300,6 +301,8 @@ const CROSSHAIR_HEADER: Key = Key::of("options_screen.crosshair_header");
 const OUTLINE_HEADER: Key = Key::of("options_screen.outline_header");
 
 const HIT_HEADER: Key = Key::of("options_screen.hit_header");
+
+const GLINT_HEADER: Key = Key::of("options_screen.glint_header");
 
 const TOAST_HEADER: Key = Key::of("options_screen.toast_header");
 
@@ -764,7 +767,9 @@ const Y_OUTLINE_ROW_2: f32 = Y_OUTLINE_ROW_1 + ROW_H;
 const Y_HIT_HEADER: f32 = Y_OUTLINE_ROW_2 + ROW_H;
 const Y_HIT_ROW_0: f32 = Y_HIT_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_HIT_ROW_1: f32 = Y_HIT_ROW_0 + ROW_H;
-const Y_TOAST_HEADER: f32 = Y_HIT_ROW_1 + ROW_H;
+const Y_GLINT_HEADER: f32 = Y_HIT_ROW_1 + ROW_H;
+const Y_GLINT_ROW_0: f32 = Y_GLINT_HEADER + HEADER_PAD_TOP + HEADER_H;
+const Y_TOAST_HEADER: f32 = Y_GLINT_ROW_0 + ROW_H;
 const Y_TOAST_ROW_0: f32 = Y_TOAST_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_TOAST_ROW_1: f32 = Y_TOAST_ROW_0 + ROW_H;
 
@@ -995,6 +1000,13 @@ fn crosshair_colour_label(colour: CrosshairColour) -> &'static str {
         CrosshairColour::Blue => label!("options.crosshairColour.blue"),
         CrosshairColour::Magenta => label!("options.crosshairColour.magenta"),
         CrosshairColour::Black => label!("options.crosshairColour.black"),
+    }
+}
+
+fn glint_colour_label(colour: Option<CrosshairColour>) -> &'static str {
+    match colour {
+        None => label!("options.glintColour.off"),
+        Some(colour) => crosshair_colour_label(colour),
     }
 }
 
@@ -3091,6 +3103,21 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         crate::gui::hit_colour::HIT_OPACITY_MAX as i32,
         |v| percent_value(tr::hit_opacity(), v));
 
+    header(p, Y_GLINT_HEADER, GLINT_HEADER.get());
+    let (x, y) = cell(0.0, Y_GLINT_ROW_0);
+    let glint_colour = generic_value(
+        tr::glint_colour(),
+        glint_colour_label(state.options.glint_colour),
+    );
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &glint_colour).draw(p, ctx) {
+        state.options.glint_colour = match state.options.glint_colour {
+            None => Some(CrosshairColour::White),
+            Some(CrosshairColour::Black) => None,
+            Some(colour) => Some(colour.next_solid()),
+        };
+        crate::gui::save_options(&state.options);
+    }
+
     header(p, Y_TOAST_HEADER, TOAST_HEADER.get());
 
     let (x, y) = cell(0.0, Y_TOAST_ROW_0);
@@ -3680,6 +3707,26 @@ mod tests {
         assert_eq!(json["hit"].as_bool(), Some(false));
         assert_eq!(json["hitColour"].as_str(), Some("red"));
         assert_eq!(json["hitOpacity"].as_u64(), Some(0));
+    }
+
+    #[test]
+    fn glint_colour_options_parse_and_save() {
+        let defaults = GuiOptions::from_stored(None);
+        assert_eq!(defaults.glint_colour, None);
+        assert_eq!(defaults.glint_tint(), [0.0; 4]);
+        let parsed = GuiOptions::from_stored(Some(&serde_json::json!({
+            "glintColour": "green"
+        })));
+        assert_eq!(parsed.glint_colour, Some(CrosshairColour::Green));
+        assert_eq!(parsed.glint_tint(), [0.25098, 1.0, 0.25098, 1.0]);
+        let json = crate::gui::options_json(&parsed);
+        assert_eq!(json["glintColour"].as_str(), Some("green"));
+        for value in ["off", "inverted", "bogus"] {
+            let off = GuiOptions::from_stored(Some(&serde_json::json!({"glintColour": value})));
+            assert_eq!(off.glint_colour, None, "{value}");
+            let json = crate::gui::options_json(&off);
+            assert_eq!(json["glintColour"].as_str(), Some("off"));
+        }
     }
 
     #[test]

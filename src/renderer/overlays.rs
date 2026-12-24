@@ -228,7 +228,8 @@ pub(super) fn outline_ribbon_mesh(
         let (start, end) = (Vec3::from_array(pair[0]), Vec3::from_array(pair[1]));
         let mid = (start + end) * 0.5;
         let to_camera = camera - mid;
-        let depth = to_camera.dot(forward);
+        // Depth along the camera's look direction (from the camera into the scene).
+        let depth = (mid - camera).dot(forward);
         if depth <= 0.01 {
             continue;
         }

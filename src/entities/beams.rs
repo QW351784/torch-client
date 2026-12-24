@@ -374,6 +374,7 @@ pub(crate) fn sync_beams(
             overlay_alpha: 1.0,
             overlay_white: false,
             overlay_colour: Vec3::X,
+            glint_tint: Vec4::ZERO,
         };
         let mesh = beam.strip.into_mesh();
         if let Some(node) = beams.nodes.get_mut(shown) {

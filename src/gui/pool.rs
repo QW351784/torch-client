@@ -39,9 +39,10 @@ pub struct GuiFrame {
 pub struct GlintUniform {
     pub region: [f32; 4],
     pub params: [f32; 4],
+    pub tint: [f32; 4],
 }
 
-pub const GLINT_UNIFORM_SIZE: u64 = 32;
+pub const GLINT_UNIFORM_SIZE: u64 = 48;
 const _: () = assert!(size_of::<GlintUniform>() as u64 == GLINT_UNIFORM_SIZE);
 
 #[derive(Resource, Default)]

@@ -15,6 +15,7 @@ const GLINT_UV_TEST: f32 = 1.5;
 struct Glint {
     region: vec4<f32>,
     params: vec4<f32>,
+    tint: vec4<f32>,
 };
 @group(0) @binding(4) var<uniform> glint: Glint;
 
@@ -25,14 +26,18 @@ const ICON_UV_BIAS: f32 = 2.0;
 
 const GLINT_GAMMA: f32 = 2.2;
 
-fn add_glint(rgb: vec3<f32>, frag: vec2<f32>) -> vec3<f32> {
+fn add_glint(rgb: vec3<f32>, frag: vec2<f32>, tint: vec4<f32>) -> vec3<f32> {
     let rot = bitcast<f32>(#{GLINT_ROTATION_BITS}u);
     let c = cos(rot);
     let s = sin(rot);
     let p = frag * glint.params.z;
     let g = glint.params.xy + vec2(c * p.x - s * p.y, s * p.x + c * p.y);
     let uv = glint.region.xy + fract(g) * glint.region.zw;
-    let texel = textureSampleLevel(atlas_texture, atlas_sampler, uv, 0.0).rgb;
+    let sample = textureSampleLevel(atlas_texture, atlas_sampler, uv, 0.0).rgb;
+    var texel = sample;
+    if tint.a > 0.5 {
+        texel = vec3(max(sample.r, max(sample.g, sample.b))) * tint.rgb;
+    }
     let add = pow(texel, vec3(1.0 / GLINT_GAMMA)) * glint.params.w;
     let base = pow(rgb, vec3(1.0 / GLINT_GAMMA));
     return pow(min(base + add * add, vec3(1.0)), vec3(GLINT_GAMMA));
@@ -106,7 +111,7 @@ fn shade(tint: vec4<f32>, frag: vec2<f32>, texel: vec4<f32>, glinting: bool) -> 
     let color = tint * texel;
     var rgb = color.rgb;
     if glinting && glint.params.w > 0.0 {
-        rgb = add_glint(rgb, frag);
+        rgb = add_glint(rgb, frag, glint.tint);
     }
     return vec4(rgb * color.a, color.a);
 }

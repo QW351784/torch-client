@@ -205,6 +205,8 @@
   "options.customHitColour": "Custom hit colour",
   "options.hitColour": "Hit colour",
   "options.hitOpacity": "Hit colour opacity",
+  "options.glintColour": "Enchantment glint colour",
+  "options.glintColour.off": "Off",
     "options.mergeNamespacedSplashes": "Merge namespaced splashes",
     "options.dynamicLights": "Dynamic lights",
     "options.wheelCyclesSettings": "Wheel cycles settings",

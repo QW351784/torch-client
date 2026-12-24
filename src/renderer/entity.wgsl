@@ -39,6 +39,7 @@ struct Params {
     light_sky: vec4<f32>,
     glint: vec4<f32>,
     overlay: vec4<f32>,
+    glint_tint: vec4<f32>,
     mode: u32,
 };
 
@@ -221,7 +222,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> @locatio
     }
 #ifdef ENTITY_GLINT
     color = vec4(
-        add_glint(color.rgb, in.uv, params.glint.xy, params.glint.z, glint_texture, glint_sampler),
+        add_glint(
+            color.rgb,
+            in.uv,
+            params.glint.xy,
+            params.glint.z,
+            glint_texture,
+            glint_sampler,
+            params.glint_tint,
+        ),
         max(color.a, params.glint.z),
     );
 #endif

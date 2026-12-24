@@ -14,6 +14,7 @@
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> hand_glint: vec4<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(101) var glint_texture: texture_2d<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(102) var glint_sampler: sampler;
+@group(#{MATERIAL_BIND_GROUP}) @binding(103) var<uniform> hand_glint_tint: vec4<f32>;
 
 fn with_glint(in: VertexOutput, color: vec4<f32>) -> vec4<f32> {
 #ifdef VERTEX_UVS_A
@@ -25,6 +26,7 @@ fn with_glint(in: VertexOutput, color: vec4<f32>) -> vec4<f32> {
             hand_glint.z,
             glint_texture,
             glint_sampler,
+            hand_glint_tint,
         );
         return vec4(rgb, max(color.a, hand_glint.z));
     }

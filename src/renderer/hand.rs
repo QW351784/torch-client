@@ -67,6 +67,8 @@ pub struct HandProjection {
     #[texture(101)]
     #[sampler(102)]
     pub glint_texture: Option<Handle<Image>>,
+    #[uniform(103)]
+    pub glint_tint: Vec4,
 }
 
 impl MaterialExtension for HandProjection {
@@ -1500,6 +1502,7 @@ fn sync_hands(
 ) {
     let (camera_view, gui, gui_assets) = view;
     crate::prof_span!("render:sync_hands");
+    let glint_tint = Vec4::from_array(gui.options.glint_tint());
     #[cfg(feature = "budget")]
     let _t = crate::diag::budget::timed(crate::diag::budget::Slot::Hand);
     let Some(mut rig) = rig else { return };
@@ -1700,12 +1703,14 @@ fn sync_hands(
             let stale = hand_materials.get(handle).and_then(|m| {
                 let glint = frame.item.glint && m.extension.glint_texture.is_some();
                 let want = super::glint::scale(glint, m.base.base_color_texture.as_ref(), &images);
-                (m.extension.glint != want).then_some(want)
+                (m.extension.glint != want || m.extension.glint_tint != glint_tint)
+                    .then_some((want, glint_tint))
             });
-            if let Some(want) = stale
+            if let Some((want, tint)) = stale
                 && let Some(mut material) = hand_materials.get_mut(handle)
             {
                 material.extension.glint = want;
+                material.extension.glint_tint = tint;
             }
         }
         let Some(display) = display else {

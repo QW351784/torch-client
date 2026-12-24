@@ -1238,6 +1238,7 @@ fn sync_player_models(
     };
     let dirs = diffuse_lights(crate::renderer::dimension::current());
     let hit = gui.options.hit_colour();
+    let glint_tint = Vec4::from_array(gui.options.glint_tint());
 
     let partial = view.partial;
     let players: Vec<(i32, [f64; 3], AnimSample, WornSkin, Body, Vec3)> = {
@@ -1325,7 +1326,16 @@ fn sync_player_models(
     for ((id, feet, sample, worn, body, ride_offset), slot) in players.iter().zip(assign.iter()) {
         let Some(slot) = *slot else { continue };
         rigs.entries[slot].id = Some(*id);
-        let lit = player_lit(&lightmap.current, &light, *feet, sample, body.scale, dirs, hit);
+        let lit = player_lit(
+            &lightmap.current,
+            &light,
+            *feet,
+            sample,
+            body.scale,
+            dirs,
+            hit,
+            glint_tint,
+        );
         let owner = Owner {
             pos: *feet,
             yaw: sample.body_yaw,
@@ -1376,6 +1386,7 @@ fn sync_player_models(
             view.local_body.scale,
             dirs,
             hit,
+            glint_tint,
         );
         #[cfg(feature = "replay")]
         let replay_viewer = crate::replay::active();
@@ -1717,6 +1728,7 @@ fn player_lit(
     scale: f32,
     dirs: [Vec3; 2],
     hit: crate::gui::hit_colour::HitColourSettings,
+    glint_tint: Vec4,
 ) -> Lit {
     let eye = player_eye(feet, sample, scale);
     let hurt = sample.has_red_overlay;
@@ -1731,6 +1743,7 @@ fn player_lit(
         } else {
             Vec3::X
         },
+        glint_tint,
     }
 }
 

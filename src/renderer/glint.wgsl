@@ -11,6 +11,7 @@ fn add_glint(
     strength: f32,
     glint_texture: texture_2d<f32>,
     glint_sampler: sampler,
+    tint: vec4<f32>,
 ) -> vec3<f32> {
     let rot = bitcast<f32>(#{GLINT_ROTATION_BITS}u);
     let period_u = bitcast<f32>(#{GLINT_PERIOD_U_BITS}u);
@@ -20,7 +21,13 @@ fn add_glint(
     let s = sin(rot);
     let p = uv * scale;
     let g = offset + vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-    let texel = textureSampleLevel(glint_texture, glint_sampler, g, 0.0).rgb;
+    let sample = textureSampleLevel(glint_texture, glint_sampler, g, 0.0).rgb;
+    // PvP & HUD's glint colour: the sample's brightest channel over the chosen colour,
+    // so the shimmer keeps its pattern and strength.
+    var texel = sample;
+    if tint.a > 0.5 {
+        texel = vec3(max(sample.r, max(sample.g, sample.b))) * tint.rgb;
+    }
     let add = pow(texel, vec3(1.0 / GLINT_GAMMA)) * strength;
     let base = pow(rgb, vec3(1.0 / GLINT_GAMMA));
     let sum = base + add * add;

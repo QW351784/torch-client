@@ -1040,6 +1040,7 @@ struct MaterialKey {
     overlay_white: bool,
     overlay_colour: [u32; 3],
     glint: [u32; 4],
+    glint_tint: [u32; 4],
 }
 
 impl MaterialKey {
@@ -1064,6 +1065,7 @@ impl MaterialKey {
             overlay_white: lit.overlay_white,
             overlay_colour: lit.overlay_colour.to_array().map(f32::to_bits),
             glint: glint.to_array().map(f32::to_bits),
+            glint_tint: lit.glint_tint.to_array().map(f32::to_bits),
         }
     }
 }
@@ -1991,6 +1993,7 @@ fn sync_entities(
 
     let dirs = diffuse_lights(crate::renderer::dimension::current());
     let hit = gui.options.hit_colour();
+    let glint_tint = Vec4::from_array(gui.options.glint_tint());
     let light = crate::client::worldsync::light_map().read();
     assets.lights.begin(&lightmap.current);
     assets.materials.begin_frame();
@@ -2018,6 +2021,7 @@ fn sync_entities(
             } else {
                 Vec3::X
             },
+            glint_tint,
         };
 
         let rig = rigs.live.entry(st.id).or_insert_with(|| EntityRig {

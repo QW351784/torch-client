@@ -13,6 +13,7 @@ pub mod atlas_writes;
 pub mod banner_icons;
 pub mod block_outline;
 pub mod hit_colour;
+pub mod glint_colour;
 #[cfg(feature = "online_mode")]
 pub mod bannotice;
 #[cfg(feature = "benchmark_feature")]
@@ -825,6 +826,7 @@ pub struct GuiOptions {
     pub hit_custom: bool,
     pub hit_colour: crate::gui::crosshair::CrosshairColour,
     pub hit_opacity: u32,
+    pub glint_colour: Option<crate::gui::crosshair::CrosshairColour>,
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
@@ -1324,6 +1326,10 @@ impl GuiOptions {
         }
     }
 
+    pub fn glint_tint(&self) -> [f32; 4] {
+        crate::gui::glint_colour::glint_tint(self.glint_colour)
+    }
+
     fn from_stored(stored: Option<&serde_json::Value>) -> Self {
         let value = |key: &str| stored.and_then(|json| json.get(key).cloned());
         let effect_scale = |key: &str, default: u32| {
@@ -1500,6 +1506,14 @@ impl GuiOptions {
                     crate::gui::hit_colour::HIT_OPACITY_MIN,
                     crate::gui::hit_colour::HIT_OPACITY_MAX,
                 ),
+            glint_colour: value("glintColour").and_then(|v| {
+                let name = v.as_str()?;
+                if name == "off" {
+                    return None;
+                }
+                crate::gui::crosshair::CrosshairColour::from_name(name)
+                    .filter(|colour| colour.is_solid())
+            }),
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1928,6 +1942,9 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "hit": options.hit_custom,
         "hitColour": options.hit_colour.name(),
         "hitOpacity": options.hit_opacity,
+        "glintColour": options
+            .glint_colour
+            .map_or("off", crate::gui::crosshair::CrosshairColour::name),
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,
