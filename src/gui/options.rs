@@ -46,6 +46,7 @@ mod tr {
         auto_jump = "options.autoJump",
         sprint_toggle = "options.key.toggle",
         sprint_hold = "options.key.hold",
+        toggle_sneak = "options.toggleSneak",
         main_hand = "options.mainHand",
         main_hand_left = "options.mainHand.left",
         main_hand_right = "options.mainHand.right",
@@ -88,6 +89,7 @@ mod tr {
         view_time = "options.viewTime",
         view_weather = "options.viewWeather",
         custom_crosshair = "options.customCrosshair",
+        pvp_preset = "options.pvpPreset",
         crosshair_shape = "options.crosshairShape",
         crosshair_size = "options.crosshairSize",
         crosshair_gap = "options.crosshairGap",
@@ -754,7 +756,8 @@ const Y_PVP_ROW_0: f32 = Y_PVP_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_PVP_ROW_1: f32 = Y_PVP_ROW_0 + ROW_H;
 const Y_PVP_ROW_2: f32 = Y_PVP_ROW_1 + ROW_H;
 const Y_PVP_ROW_3: f32 = Y_PVP_ROW_2 + ROW_H;
-const Y_CROSSHAIR_HEADER: f32 = Y_PVP_ROW_3 + ROW_H;
+const Y_PVP_ROW_4: f32 = Y_PVP_ROW_3 + ROW_H;
+const Y_CROSSHAIR_HEADER: f32 = Y_PVP_ROW_4 + ROW_H;
 const Y_CROSSHAIR_ROW_0: f32 = Y_CROSSHAIR_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_CROSSHAIR_ROW_1: f32 = Y_CROSSHAIR_ROW_0 + ROW_H;
 const Y_CROSSHAIR_ROW_2: f32 = Y_CROSSHAIR_ROW_1 + ROW_H;
@@ -2908,6 +2911,8 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         tr::wheel_cycles_settings(),
         wheel_cycles_settings
     );
+    let (x, y) = cell(1.0, Y_GAME_ROW_4);
+    opt_toggle!(p, ctx, state; x, y, tr::toggle_sneak(), toggle_sneak);
 
     header(p, Y_CHAT_HEADER, tr::chat_header());
 
@@ -2986,6 +2991,11 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         generic_value(tr::view_weather(), view_weather_label(state.options.view_weather));
     if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &weather_label).draw(p, ctx) {
         state.options.view_weather = state.options.view_weather.next();
+        crate::gui::save_options(&state.options);
+    }
+    let (x, y) = cell(0.0, Y_PVP_ROW_4);
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, tr::pvp_preset()).draw(p, ctx) {
+        crate::gui::pvp_preset::apply(&mut state.options);
         crate::gui::save_options(&state.options);
     }
 

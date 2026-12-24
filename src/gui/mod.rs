@@ -14,6 +14,7 @@ pub mod banner_icons;
 pub mod block_outline;
 pub mod hit_colour;
 pub mod glint_colour;
+pub mod pvp_preset;
 #[cfg(feature = "online_mode")]
 pub mod bannotice;
 #[cfg(feature = "benchmark_feature")]
@@ -851,6 +852,7 @@ pub struct GuiOptions {
     pub terrain_culling: TerrainCulling,
     pub auto_jump: bool,
     pub toggle_sprint: bool,
+    pub toggle_sneak: bool,
     pub double_tap_sprint: bool,
     pub mouse_sensitivity: f64,
     pub invert_mouse_x: bool,
@@ -906,6 +908,8 @@ pub const TOAST_TIME_MAX: i32 = 100;
 pub const AUTO_JUMP_DEFAULT: bool = cfg!(feature = "mobile_ui");
 
 pub const TOGGLE_SPRINT_DEFAULT: bool = cfg!(target_arch = "wasm32");
+
+pub const TOGGLE_SNEAK_DEFAULT: bool = false;
 
 pub const MOUSE_SENSITIVITY_DEFAULT: f64 = 0.5;
 
@@ -1613,6 +1617,9 @@ impl GuiOptions {
             toggle_sprint: value("toggleSprint")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(TOGGLE_SPRINT_DEFAULT),
+            toggle_sneak: value("toggleSneak")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(TOGGLE_SNEAK_DEFAULT),
             double_tap_sprint: value("doubleTapSprint")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1968,6 +1975,7 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         (TERRAIN_CULLING_KEY): options.terrain_culling.name(),
         "autoJump": options.auto_jump,
         "toggleSprint": options.toggle_sprint,
+        "toggleSneak": options.toggle_sneak,
         "doubleTapSprint": options.double_tap_sprint,
         "mainHand": if options.main_hand_left { "left" } else { "right" },
         "shaders": options.shaders_enabled,

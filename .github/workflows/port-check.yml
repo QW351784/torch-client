@@ -131,3 +131,8 @@ jobs:
         run: cargo test --lib glint_colour_is_off_by_default
       - name: Test custom glint colour tint
         run: cargo test --lib custom_glint_colour_packs_rgb
+
+      - name: Test PvP preset
+        run: cargo test --lib pvp_preset
+      - name: Test toggle sneak options
+        run: cargo test --lib toggle_sneak_options_parse

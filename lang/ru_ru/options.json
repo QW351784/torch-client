@@ -146,6 +146,8 @@
   "options.hitOpacity": "Непрозрачность цвета попадания",
   "options.glintColour": "Цвет блеска зачарования",
   "options.glintColour.off": "Выкл.",
+  "options.toggleSneak": "Переключение приседания",
+  "options.pvpPreset": "Применить профиль PvP",
   "options.mergeNamespacedSplashes": "Объединять сплэши всех пространств имён",
   "options.dynamicLights": "Динамическое освещение",
   "options.wheelCyclesSettings": "Колесо меняет настройки",

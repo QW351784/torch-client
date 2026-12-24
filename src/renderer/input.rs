@@ -842,14 +842,19 @@ pub(crate) fn bot_movement_input(
     mut intent: ResMut<crate::renderer::intent::Intent>,
     mut last_forward_tap: Local<Option<f32>>,
     mut sprint_latch: Local<bool>,
+    mut sneak_latch: Local<bool>,
 ) {
     #[cfg(feature = "budget")]
     let _t = crate::diag::budget::timed(crate::diag::budget::Slot::Input);
     let toggle_mode = state.options.toggle_sprint;
+    let toggle_sneak_mode = state.options.toggle_sneak;
     if camera.free() || state.screen.is_open() || crate::gui::keyboard_elsewhere() {
         *last_forward_tap = None;
         if !toggle_mode {
             *sprint_latch = false;
+        }
+        if !toggle_sneak_mode {
+            *sneak_latch = false;
         }
         return;
     }
@@ -860,8 +865,17 @@ pub(crate) fn bot_movement_input(
     let left = down(Action::Left);
     let right = down(Action::Right);
     let jump = down(Action::Jump);
-    let shift = down(Action::Sneak);
+    let sneak_key = down(Action::Sneak);
     let sprint_key = down(Action::Sprint);
+    let sneak = if toggle_sneak_mode {
+        if binds.just(Action::Sneak, &keys, &buttons) {
+            *sneak_latch = !*sneak_latch;
+        }
+        *sneak_latch || sneak_key
+    } else {
+        *sneak_latch = false;
+        sneak_key
+    };
 
     let (flying, blind) = {
         let mut s = shared.0.lock().unwrap();
@@ -882,14 +896,14 @@ pub(crate) fn bot_movement_input(
         if binds.just(Action::Sprint, &keys, &buttons) {
             *sprint_latch = !*sprint_latch;
         }
-        *sprint_latch && !shift
+        *sprint_latch && !sneak
     } else {
-        if !fwd || shift || blind {
+        if !fwd || sneak || blind {
             *sprint_latch = false;
         }
         sprint_key || *sprint_latch
     };
-    let descend = flying && shift;
+    let descend = flying && sneak;
 
     intent.walk(
         (fwd as u8) * MOVE_FORWARD
@@ -899,7 +913,7 @@ pub(crate) fn bot_movement_input(
             | (jump as u8) * MOVE_JUMP
             | (sprint as u8) * MOVE_SPRINT
             | (descend as u8) * MOVE_DESCEND
-            | (shift as u8) * MOVE_SNEAK,
+            | (sneak as u8) * MOVE_SNEAK,
     );
 }
 

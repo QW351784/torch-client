@@ -207,6 +207,8 @@
   "options.hitOpacity": "Hit colour opacity",
   "options.glintColour": "Enchantment glint colour",
   "options.glintColour.off": "Off",
+  "options.toggleSneak": "Toggle sneak",
+  "options.pvpPreset": "Apply PvP preset",
     "options.mergeNamespacedSplashes": "Merge namespaced splashes",
     "options.dynamicLights": "Dynamic lights",
     "options.wheelCyclesSettings": "Wheel cycles settings",
