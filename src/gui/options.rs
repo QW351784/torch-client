@@ -3728,7 +3728,7 @@ mod tests {
             "glintColour": "green"
         })));
         assert_eq!(parsed.glint_colour, Some(CrosshairColour::Green));
-        assert_eq!(parsed.glint_tint(), [0.25098, 1.0, 0.25098, 1.0]);
+        assert_eq!(parsed.glint_tint(), [64.0 / 255.0, 1.0, 64.0 / 255.0, 1.0]);
         let json = crate::gui::options_json(&parsed);
         assert_eq!(json["glintColour"].as_str(), Some("green"));
         for value in ["off", "inverted", "bogus"] {
