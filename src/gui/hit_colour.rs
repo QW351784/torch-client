@@ -79,7 +79,7 @@ mod tests {
         };
         // 40% of 255 rounded is 102, leaving 153/255 for the entity's own colour.
         assert!((hit.overlay_alpha() - 0.6).abs() < 1e-3, "{}", hit.overlay_alpha());
-        assert_eq!(hit.rgb(), [0.25098, 1.0, 0.25098]);
+        assert_eq!(hit.rgb(), [64.0 / 255.0, 1.0, 64.0 / 255.0]);
         let full = HitColourSettings { opacity: 100, ..hit };
         assert_eq!(full.overlay_alpha(), 0.0);
         let none = HitColourSettings { opacity: 0, ..hit };

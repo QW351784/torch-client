@@ -39,7 +39,7 @@ mod tests {
         );
         assert_eq!(
             glint_tint(Some(CrosshairColour::Green)),
-            [0.25098, 1.0, 0.25098, 1.0]
+            [64.0 / 255.0, 1.0, 64.0 / 255.0, 1.0]
         );
     }
 }
