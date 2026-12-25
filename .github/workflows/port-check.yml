@@ -37,144 +37,24 @@ jobs:
 
       - name: Test ported features (default)
         run: |
-          set -e
-          echo "::group::cargo test --lib reconnect"
-          cargo test --lib reconnect
-          echo "::endgroup::"
-          echo "::group::cargo test --lib spyglass_polar_look"
-          cargo test --lib spyglass_polar_look
-          echo "::endgroup::"
-          echo "::group::cargo test --lib no_render"
-          cargo test --lib no_render
-          echo "::endgroup::"
-          echo "::group::cargo test --lib smooth_chat"
-          cargo test --lib smooth_chat
-          echo "::endgroup::"
-          echo "::group::cargo test --lib keystrokes"
-          cargo test --lib keystrokes
-          echo "::endgroup::"
-          echo "::group::cargo test --lib dynamic_lights"
-          cargo test --lib dynamic_lights
-          echo "::endgroup::"
-          echo "::group::cargo test --lib minimap"
-          cargo test --lib minimap
-          echo "::endgroup::"
-          echo "::group::cargo test --lib wheel_steps_a_slider"
-          cargo test --lib wheel_steps_a_slider
-          echo "::endgroup::"
-          echo "::group::cargo test --lib dynamic_resolution"
-          cargo test --lib dynamic_resolution
-          echo "::endgroup::"
-          echo "::group::cargo test --lib hud_info"
-          cargo test --lib hud_info
-          echo "::endgroup::"
-          echo "::group::cargo test --lib clear_water_and_lava"
-          cargo test --lib clear_water_and_lava
-          echo "::endgroup::"
-          echo "::group::cargo test --lib enchantment_levels_can_be_numbers"
-          cargo test --lib enchantment_levels_can_be_numbers
-          echo "::endgroup::"
-          echo "::group::cargo test --lib chat_qol"
-          cargo test --lib chat_qol
-          echo "::endgroup::"
-          echo "::group::cargo test --lib pvp_visual_tweaks"
-          cargo test --lib pvp_visual_tweaks
-          echo "::endgroup::"
-          echo "::group::cargo test --lib pvp_fire_lowering"
-          cargo test --lib pvp_fire_lowering
-          echo "::endgroup::"
-          echo "::group::cargo test --lib hand_shield_"
-          cargo test --lib hand_shield_
-          echo "::endgroup::"
-          echo "::group::cargo test --lib totem_size_scales"
-          cargo test --lib totem_size_scales
-          echo "::endgroup::"
-          echo "::group::cargo test --lib view_sky_options"
-          cargo test --lib view_sky_options
-          echo "::endgroup::"
-          echo "::group::cargo test --lib view_time_keeps_the_day"
-          cargo test --lib view_time_keeps_the_day
-          echo "::endgroup::"
-          echo "::group::cargo test --lib view_weather_overrides"
-          cargo test --lib view_weather_overrides
-          echo "::endgroup::"
-          echo "::group::cargo test --lib crosshair_options_parse"
-          cargo test --lib crosshair_options_parse
-          echo "::endgroup::"
-          echo "::group::cargo test --lib default_crosshair_covers"
-          cargo test --lib default_crosshair_covers
-          echo "::endgroup::"
-          echo "::group::cargo test --lib gap_thickness_shapes"
-          cargo test --lib gap_thickness_shapes
-          echo "::endgroup::"
-          echo "::group::cargo test --lib entity_colour_overrides"
-          cargo test --lib entity_colour_overrides
-          echo "::endgroup::"
-          echo "::group::cargo test --lib block_outline_options_parse"
-          cargo test --lib block_outline_options_parse
-          echo "::endgroup::"
-          echo "::group::cargo test --lib default_outline_is_vanillas"
-          cargo test --lib default_outline_is_vanillas
-          echo "::endgroup::"
-          echo "::group::cargo test --lib fill_only_while_custom"
-          cargo test --lib fill_only_while_custom
-          echo "::endgroup::"
-          echo "::group::cargo test --lib custom_outline_ribbons"
-          cargo test --lib custom_outline_ribbons
-          echo "::endgroup::"
-          echo "::group::cargo test --lib outline_fill_inflates"
-          cargo test --lib outline_fill_inflates
-          echo "::endgroup::"
-          echo "::group::cargo test --lib custom_hit_colour_options_parse"
-          cargo test --lib custom_hit_colour_options_parse
-          echo "::endgroup::"
-          echo "::group::cargo test --lib hit_colour_defaults_to_vanilla"
-          cargo test --lib hit_colour_defaults_to_vanilla
-          echo "::endgroup::"
-          echo "::group::cargo test --lib custom_hit_colour_sets_rgb"
-          cargo test --lib custom_hit_colour_sets_rgb
-          echo "::endgroup::"
-          echo "::group::cargo test --lib glint_colour_options_parse"
-          cargo test --lib glint_colour_options_parse
-          echo "::endgroup::"
-          echo "::group::cargo test --lib glint_colour_is_off_by_default"
-          cargo test --lib glint_colour_is_off_by_default
-          echo "::endgroup::"
-          echo "::group::cargo test --lib custom_glint_colour_packs_rgb"
-          cargo test --lib custom_glint_colour_packs_rgb
-          echo "::endgroup::"
-          echo "::group::cargo test --lib pvp_preset"
-          cargo test --lib pvp_preset
-          echo "::endgroup::"
-          echo "::group::cargo test --lib toggle_sneak_options_parse"
-          cargo test --lib toggle_sneak_options_parse
-          echo "::endgroup::"
-          echo "::group::cargo test --lib combat_feel_options_parse"
-          cargo test --lib combat_feel_options_parse
-          echo "::endgroup::"
-          echo "::group::cargo test --lib combat_feel"
-          cargo test --lib combat_feel
-          echo "::endgroup::"
-          echo "::group::cargo test --lib legacy_flat_display"
-          cargo test --lib legacy_flat_display
-          echo "::endgroup::"
-          echo "::group::cargo test --lib legacy_flat_pose"
-          cargo test --lib legacy_flat_pose
-          echo "::endgroup::"
-          echo "::group::cargo test --lib legacy_block_hand"
-          cargo test --lib legacy_block_hand
-          echo "::endgroup::"
+          set -euo pipefail
+          cargo test --lib --no-run --message-format=json > /tmp/test-build.json
+          bin=$(jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "torch_client") | .executable' /tmp/test-build.json | tail -n 1)
+          test -x "$bin"
+          for f in reconnect spyglass_polar_look no_render smooth_chat keystrokes dynamic_lights minimap wheel_steps_a_slider dynamic_resolution hud_info clear_water_and_lava enchantment_levels_can_be_numbers chat_qol pvp_visual_tweaks pvp_fire_lowering hand_shield_ totem_size_scales view_sky_options view_time_keeps_the_day view_weather_overrides crosshair_options_parse default_crosshair_covers gap_thickness_shapes entity_colour_overrides block_outline_options_parse default_outline_is_vanillas fill_only_while_custom custom_outline_ribbons outline_fill_inflates custom_hit_colour_options_parse hit_colour_defaults_to_vanilla custom_hit_colour_sets_rgb glint_colour_options_parse glint_colour_is_off_by_default custom_glint_colour_packs_rgb pvp_preset toggle_sneak_options_parse combat_feel_options_parse combat_feel legacy_flat_display legacy_flat_pose legacy_block_hand; do
+            echo "::group::test $f"
+            "$bin" "$f"
+            echo "::endgroup::"
+          done
 
-      - name: Test ported features (audio)
+      - name: Test ported features (audio + render_lod)
         run: |
-          set -e
-          echo "::group::cargo test --lib --features audio ui_sound_reserve"
-          cargo test --lib --features audio ui_sound_reserve
-          echo "::endgroup::"
-
-      - name: Test ported features (render_lod)
-        run: |
-          set -e
-          echo "::group::cargo test --lib --features render_lod zoom_aim"
-          cargo test --lib --features render_lod zoom_aim
-          echo "::endgroup::"
+          set -euo pipefail
+          cargo test --lib --features audio,render_lod --no-run --message-format=json > /tmp/test-build.json
+          bin=$(jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "torch_client") | .executable' /tmp/test-build.json | tail -n 1)
+          test -x "$bin"
+          for f in ui_sound_reserve zoom_aim; do
+            echo "::group::test $f"
+            "$bin" "$f"
+            echo "::endgroup::"
+          done
