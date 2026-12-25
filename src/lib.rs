@@ -1,5 +1,5 @@
 #![cfg_attr(target_arch = "wasm32", feature(alloc_error_hook))]
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 #[cfg(feature = "audio")]
 mod audio;
