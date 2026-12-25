@@ -91,6 +91,7 @@
   "options_screen.signed_chat": "Allow Signed Chat",
   "options_screen.signed_chat.unavailable": "Needs a Microsoft account",
   "options_screen.pvp_header": "PvP & HUD",
+  "options_screen.combat_header": "Combat feel",
   "options_screen.crosshair_header": "Crosshair",
   "options_screen.outline_header": "Block outline",
   "options_screen.hit_header": "Hit colour",

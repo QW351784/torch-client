@@ -743,6 +743,7 @@ fn spawn_particles(
         atlas.items = Some(gui_assets.atlas.clone());
     }
     let status = gui.options.particles;
+    let legacy_combat = gui.options.combat_feel.is_legacy();
     let eye = view.camera_world;
     let world_arc = particle_world();
     let world = world_arc
@@ -784,6 +785,9 @@ fn spawn_particles(
                 spawn_block_break(&spawn, world, &mut live.0, rng);
             }
             ParticleEmit::Level(level) => {
+                if crate::gui::combat_feel::hides_combat_particle(legacy_combat, &level.particle) {
+                    continue;
+                }
                 levels += 1;
                 if matches!(level.particle, P::ElderGuardian) {
                     let count = if level.count == 0 {

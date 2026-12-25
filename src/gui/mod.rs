@@ -14,6 +14,7 @@ pub mod banner_icons;
 pub mod block_outline;
 pub mod hit_colour;
 pub mod glint_colour;
+pub mod combat_feel;
 pub mod pvp_preset;
 #[cfg(feature = "online_mode")]
 pub mod bannotice;
@@ -828,6 +829,9 @@ pub struct GuiOptions {
     pub hit_colour: crate::gui::crosshair::CrosshairColour,
     pub hit_opacity: u32,
     pub glint_colour: Option<crate::gui::crosshair::CrosshairColour>,
+    pub combat_feel: crate::gui::combat_feel::CombatFeel,
+    pub combat_indicator: bool,
+    pub combat_sounds: bool,
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
@@ -1518,6 +1522,15 @@ impl GuiOptions {
                 crate::gui::crosshair::CrosshairColour::from_name(name)
                     .filter(|colour| colour.is_solid())
             }),
+            combat_feel: value("combatFeel")
+                .and_then(|v| v.as_str().and_then(crate::gui::combat_feel::CombatFeel::from_name))
+                .unwrap_or_default(),
+            combat_indicator: value("combatIndicator")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            combat_sounds: value("combatSounds")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1952,6 +1965,9 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "glintColour": options
             .glint_colour
             .map_or("off", crate::gui::crosshair::CrosshairColour::name),
+        "combatFeel": options.combat_feel.name(),
+        "combatIndicator": options.combat_indicator,
+        "combatSounds": options.combat_sounds,
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,

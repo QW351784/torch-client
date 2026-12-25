@@ -543,6 +543,193 @@ fn held_item_scale(options: &crate::gui::GuiOptions, item_id: &str) -> f32 {
     }
 }
 
+
+#[derive(Clone, Copy, Debug)]
+enum LegacyFlatPose {
+    Swing,
+    Block,
+    Eat {
+        remaining: f32,
+        duration: f32,
+        partial: f32,
+    },
+    Bow {
+        ticks_used: f32,
+    },
+}
+
+/// Items 1.8.9 did not have keep 26.3's poses even when their model happens to share
+/// the flat first-person display.
+fn legacy_pose_item_supported(id: &str) -> bool {
+    !(matches!(
+        id,
+        "crossbow" | "trident" | "brush" | "spyglass" | "goat_horn" | "shield" | "mace" | "elytra"
+    ) || id.contains("spear")
+        || id == "bundle"
+        || id.ends_with("_bundle"))
+}
+
+/// Whether `display` is 26.3's flat-item first-person display (`item/generated` and
+/// `item/handheld`), mirrored for the left hand as `apply_display_transform` does.
+/// A resource pack that moves the item in hand no longer matches and keeps its pose.
+fn is_modern_flat_display(display: &ItemTransform, left: bool) -> bool {
+    const EPS: f32 = 1e-4;
+    let (tx, ry, rz) = if left {
+        (-display.translation[0], -display.rotation[1], -display.rotation[2])
+    } else {
+        (display.translation[0], display.rotation[1], display.rotation[2])
+    };
+    let want_x = if left { -1.13 / 16.0 } else { 1.13 / 16.0 };
+    let want_ry = if left { 90.0 } else { -90.0 };
+    let want_rz = if left { -25.0 } else { 25.0 };
+    (tx - want_x).abs() < EPS
+        && (display.translation[1] - 3.2 / 16.0).abs() < EPS
+        && (display.translation[2] - 1.13 / 16.0).abs() < EPS
+        && display.rotation[0].abs() < EPS
+        && (ry - want_ry).abs() < EPS
+        && (rz - want_rz).abs() < EPS
+        && display.scale.iter().all(|s| (*s - 0.68).abs() < EPS)
+}
+
+fn legacy_flat_pose_kind(f: &HandFrame, block: bool) -> Option<LegacyFlatPose> {
+    if block {
+        return Some(LegacyFlatPose::Block);
+    }
+    if !legacy_pose_item_supported(f.item.id) {
+        return None;
+    }
+    let animation = use_animation(f.item.id);
+    if f.using_now(animation) {
+        return match animation {
+            UseAnimation::Eat | UseAnimation::Drink => {
+                let duration = use_duration_ticks(f.item.id);
+                Some(LegacyFlatPose::Eat {
+                    remaining: f.use_remaining_ticks(duration),
+                    duration,
+                    partial: f.frame_interp(),
+                })
+            }
+            UseAnimation::Bow => Some(LegacyFlatPose::Bow {
+                ticks_used: f.time_held(),
+            }),
+            UseAnimation::Block => Some(LegacyFlatPose::Block),
+            _ => None,
+        };
+    }
+    if f.spin_attack || matches!(f.swing, Some(SwingKind::Stab)) {
+        return None;
+    }
+    Some(LegacyFlatPose::Swing)
+}
+
+/// Horizon's `legacy_item_pose` + 1.8.9's `firstperson` display and RenderItem's 0.5
+/// scale, followed by the model centring 26.3 applies after the display transform.
+fn legacy_flat_pose(f: &HandFrame, block: bool) -> Option<Chain> {
+    let pose = legacy_flat_pose_kind(f, block)?;
+    let invert = f.invert();
+    let mut c = Chain::new();
+    apply_view_lag(&mut c, f);
+
+    let first_person = |c: &mut Chain, swing: f32| {
+        let y_swing = (swing * swing * PI).sin();
+        let xz_swing = (swing.sqrt() * PI).sin();
+        c.translate(
+            invert * ITEM_POS_X,
+            ITEM_POS_Y + f.inverse_arm_height * ITEM_HEIGHT_SCALE,
+            ITEM_POS_Z,
+        );
+        c.rot_y(invert * ITEM_PRESWING_ROT_Y);
+        c.rot_y(invert * y_swing * ITEM_SWING_Y_ROT_AMOUNT);
+        c.rot_z(invert * xz_swing * ITEM_SWING_Z_ROT_AMOUNT);
+        c.rot_x(xz_swing * ITEM_SWING_X_ROT_AMOUNT);
+        c.scale(0.4, 0.4, 0.4);
+    };
+
+    match pose {
+        LegacyFlatPose::Block => {
+            first_person(&mut c, f.attack);
+            c.translate(invert * -0.5, 0.2, 0.0);
+            c.rot_y(invert * 30.0);
+            c.rot_x(-80.0);
+            c.rot_y(invert * 60.0);
+        }
+        LegacyFlatPose::Swing => {
+            let root = f.attack.sqrt();
+            c.translate(
+                invert * -0.4 * (root * PI).sin(),
+                0.2 * (root * 2.0 * PI).sin(),
+                -0.2 * (f.attack * PI).sin(),
+            );
+            first_person(&mut c, f.attack);
+        }
+        LegacyFlatPose::Eat {
+            remaining,
+            duration,
+            partial,
+        } => {
+            let time = remaining - partial + 1.0;
+            let fraction = time / duration;
+            let bob = if fraction >= EAT_EXTRA_JIGGLE_CUTOFF {
+                0.0
+            } else {
+                ((time / 4.0 * PI).cos() * EAT_EXTRA_JIGGLE_SCALE).abs()
+            };
+            let jiggle = 1.0 - fraction.powf(EAT_JIGGLE_EXPONENT);
+            c.translate(0.0, bob, 0.0);
+            c.translate(
+                invert * jiggle * EAT_JIGGLE_X_POS_SCALE,
+                jiggle * EAT_JIGGLE_Y_POS_SCALE,
+                jiggle * EAT_JIGGLE_Z_POS_SCALE,
+            );
+            c.rot_y(invert * jiggle * EAT_JIGGLE_Y_ROT_AMOUNT);
+            c.rot_x(jiggle * EAT_JIGGLE_X_ROT_AMOUNT);
+            c.rot_z(invert * jiggle * EAT_JIGGLE_Z_ROT_AMOUNT);
+            first_person(&mut c, 0.0);
+        }
+        LegacyFlatPose::Bow { ticks_used } => {
+            let linear = ticks_used / 20.0;
+            let power = ((linear * linear + linear * 2.0) / 3.0).min(1.0);
+            first_person(&mut c, 0.0);
+            c.rot_z(invert * -18.0);
+            c.rot_y(invert * -12.0);
+            c.rot_x(-8.0);
+            c.translate(invert * -0.9, 0.2, 0.0);
+            if power > BOW_MIN_SHAKE_CHARGE {
+                let shake = ((ticks_used - 0.1) * 1.3).sin() * (power - BOW_MIN_SHAKE_CHARGE);
+                c.translate(0.0, shake * 0.01, 0.0);
+            }
+            c.translate(0.0, 0.0, power * 0.1);
+            c.scale(1.0, 1.0, 1.0 + power * 0.2);
+        }
+    }
+
+    // 1.8.9's `firstperson` display and RenderItem's 0.5 scale, then 26.3's centring.
+    c.translate(0.0, 4.0 / 16.0, 2.0 / 16.0);
+    c.rot_y(invert * -135.0);
+    c.rot_z(invert * 25.0);
+    c.scale(1.7, 1.7, 1.7);
+    c.scale(0.5, 0.5, 0.5);
+    c.translate(-0.5, -0.5, -0.5);
+    Some(c)
+}
+
+fn legacy_block_hand(
+    legacy: bool,
+    right_down: bool,
+    main_id: &str,
+    off_id: &str,
+    used: Option<Hand>,
+) -> bool {
+    legacy
+        && right_down
+        && main_id.ends_with("_sword")
+        && match used {
+            None => true,
+            Some(Hand::Off) => off_id == "shield",
+            Some(Hand::Main) => false,
+        }
+}
+
 fn arm_with_item(f: &HandFrame) -> Chain {
     let mut c = Chain::new();
     let invert = f.invert();
@@ -1485,6 +1672,7 @@ fn sync_hands(
         Option<Res<crate::gui::render::GuiAssets>>,
     ),
     rig: Option<ResMut<HandRig>>,
+    mouse: Res<ButtonInput<MouseButton>>,
     hand_assets: Option<Res<HandAssets>>,
     mut item_assets: ResMut<ItemAssets>,
     map_textures: Res<crate::renderer::maps::MapTextures>,
@@ -1551,6 +1739,19 @@ fn sync_hands(
     }
 
     let selection = which_hands_to_render(sample);
+    let legacy = gui.options.combat_feel.is_legacy();
+    let used_hand = sample.using_item.then_some(if sample.using_offhand {
+        Hand::Off
+    } else {
+        Hand::Main
+    });
+    let legacy_block = legacy_block_hand(
+        legacy,
+        mouse.pressed(MouseButton::Right),
+        rig.hands[Hand::Main.index()].shown.id,
+        rig.hands[Hand::Off.index()].shown.id,
+        used_hand,
+    );
     let arm_shown = !frame_view.local_body.invisible;
     let map_in_both_hands = rig.hands[Hand::Main.index()].shown.map_id.is_some()
         && rig.hands[Hand::Off.index()].shown.is_empty();
@@ -1560,7 +1761,8 @@ fn sync_hands(
         if !match hand {
             Hand::Main => selection.main,
             Hand::Off => selection.off,
-        } {
+        } || (hand == Hand::Off && legacy_block)
+        {
             hide(&mut nodes, &rig.hands[index].nodes);
             continue;
         }
@@ -1718,9 +1920,20 @@ fn sync_hands(
             continue;
         };
 
-        let mut chain = arm_with_item(&frame);
-        let item_scale = held_item_scale(&gui.options, &frame.item.id);
-        apply_display_transform(&mut chain, &display, frame.is_left(), item_scale);
+        let chain = if legacy && is_modern_flat_display(&display, frame.is_left()) {
+            legacy_flat_pose(&frame, hand == Hand::Main && legacy_block)
+        } else {
+            None
+        };
+        let chain = match chain {
+            Some(chain) => chain,
+            None => {
+                let mut chain = arm_with_item(&frame);
+                let item_scale = held_item_scale(&gui.options, &frame.item.id);
+                apply_display_transform(&mut chain, &display, frame.is_left(), item_scale);
+                chain
+            }
+        };
         let (pose_transform, item_transform) = chain.transforms();
         write(&mut nodes, state.nodes.pose, pose_transform, true);
         write(&mut nodes, state.nodes.item, item_transform, true);
@@ -2164,6 +2377,87 @@ mod tests {
             ..HeldItem::default()
         };
         assert_eq!(which_hands_to_render(&idle), HandRenderSelection::MAIN_ONLY);
+    }
+
+    #[test]
+    fn legacy_flat_display_detection_accepts_only_vanilla_display() {
+        let canonical = ItemTransform {
+            rotation: [0.0, -90.0, 25.0],
+            translation: [1.13 / 16.0, 3.2 / 16.0, 1.13 / 16.0],
+            scale: [0.68, 0.68, 0.68],
+        };
+        assert!(is_modern_flat_display(&canonical, false));
+        assert!(is_modern_flat_display(&canonical, true));
+        let mut moved = canonical;
+        moved.translation[0] += 0.1;
+        assert!(!is_modern_flat_display(&moved, false));
+        let mirrored = ItemTransform {
+            rotation: [0.0, 90.0, -25.0],
+            translation: [-1.13 / 16.0, 3.2 / 16.0, 1.13 / 16.0],
+            scale: [0.68, 0.68, 0.68],
+        };
+        assert!(is_modern_flat_display(&mirrored, true));
+        assert!(!is_modern_flat_display(&mirrored, false));
+    }
+
+    #[test]
+    fn legacy_flat_pose_swings_blocks_and_mirrors_left() {
+        let rest = frame(Hand::Main, "diamond_sword", 0.0);
+        let swing = legacy_flat_pose(&rest, false).expect("flat sword swing");
+        let block = legacy_flat_pose(&rest, true).expect("flat sword block");
+        let swing_origin = item_origin(&swing);
+        let block_origin = item_origin(&block);
+        assert!(
+            (swing_origin - block_origin).length() > 0.05,
+            "{swing_origin:?} vs {block_origin:?}"
+        );
+        let left = left_handed_frame(Hand::Main, "diamond_sword", 0.0);
+        let left_origin = item_origin(&legacy_flat_pose(&left, false).unwrap());
+        assert!((left_origin.x + swing_origin.x).abs() < 1e-4);
+        assert!((left_origin.y - swing_origin.y).abs() < 1e-4);
+        assert!((left_origin.z - swing_origin.z).abs() < 1e-4);
+        assert!(legacy_flat_pose(&frame(Hand::Main, "crossbow", 0.0), false).is_none());
+        assert!(legacy_flat_pose(&frame(Hand::Main, "iron_spear", 0.0), false).is_none());
+    }
+
+    #[test]
+    fn legacy_block_hand_needs_right_button_and_a_sword() {
+        assert!(legacy_block_hand(
+            true,
+            true,
+            "diamond_sword",
+            "shield",
+            None
+        ));
+        assert!(legacy_block_hand(
+            true,
+            true,
+            "diamond_sword",
+            "shield",
+            Some(Hand::Off)
+        ));
+        assert!(!legacy_block_hand(
+            true,
+            true,
+            "diamond_sword",
+            "shield",
+            Some(Hand::Main)
+        ));
+        assert!(!legacy_block_hand(
+            true,
+            false,
+            "diamond_sword",
+            "shield",
+            None
+        ));
+        assert!(!legacy_block_hand(true, true, "bow", "shield", None));
+        assert!(!legacy_block_hand(
+            false,
+            true,
+            "diamond_sword",
+            "shield",
+            None
+        ));
     }
 
     #[test]

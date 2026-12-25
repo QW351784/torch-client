@@ -39,6 +39,7 @@ pub(crate) fn play_server_sounds(
     mobs: Query<Mob<'static>>,
     inventories: Query<&Inventory>,
     rate: Option<Res<TickRateManager>>,
+    gui: Res<crate::gui::GuiState>,
     mut level: Local<Option<Identifier>>,
 ) {
     let runs = rate.is_none_or(|rate| rate.runs_next());
@@ -57,6 +58,13 @@ pub(crate) fn play_server_sounds(
             ClientboundGamePacket::RemoveEntities(p) => entity_sounds::removed(&p.entity_ids),
             ClientboundGamePacket::Sound(p) => {
                 let name = event_name(&p.sound);
+                if crate::gui::combat_feel::mutes_attack_sound(
+                    gui.options.combat_feel.is_legacy(),
+                    gui.options.combat_sounds,
+                    &name,
+                ) {
+                    continue;
+                }
                 let at = [p.x, p.y, p.z].map(|v| f64::from(v) / 8.0);
                 audio::play_seeded(
                     &name,
@@ -69,6 +77,13 @@ pub(crate) fn play_server_sounds(
             }
             ClientboundGamePacket::SoundEntity(p) => {
                 let name = event_name(&p.sound);
+                if crate::gui::combat_feel::mutes_attack_sound(
+                    gui.options.combat_feel.is_legacy(),
+                    gui.options.combat_sounds,
+                    &name,
+                ) {
+                    continue;
+                }
                 let Some(entity) = find_entity(event, p.id, &indexes) else {
                     continue;
                 };

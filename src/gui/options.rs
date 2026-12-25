@@ -107,6 +107,11 @@ mod tr {
         hit_colour = "options.hitColour",
         hit_opacity = "options.hitOpacity",
         glint_colour = "options.glintColour",
+        combat_feel = "options.combatFeel",
+        combat_feel_modern = "options.combatFeel.modern",
+        combat_feel_legacy = "options.combatFeel.legacy",
+        combat_indicator = "options.combatIndicator",
+        combat_sounds = "options.combatSounds",
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
@@ -298,6 +303,7 @@ const SIGNED_CHAT: Key = Key::of("options_screen.signed_chat");
 
 const PVP_HEADER: Key = Key::of("options_screen.pvp_header");
 
+const COMBAT_HEADER: Key = Key::of("options_screen.combat_header");
 const CROSSHAIR_HEADER: Key = Key::of("options_screen.crosshair_header");
 
 const OUTLINE_HEADER: Key = Key::of("options_screen.outline_header");
@@ -757,7 +763,10 @@ const Y_PVP_ROW_1: f32 = Y_PVP_ROW_0 + ROW_H;
 const Y_PVP_ROW_2: f32 = Y_PVP_ROW_1 + ROW_H;
 const Y_PVP_ROW_3: f32 = Y_PVP_ROW_2 + ROW_H;
 const Y_PVP_ROW_4: f32 = Y_PVP_ROW_3 + ROW_H;
-const Y_CROSSHAIR_HEADER: f32 = Y_PVP_ROW_4 + ROW_H;
+const Y_COMBAT_HEADER: f32 = Y_PVP_ROW_4 + ROW_H;
+const Y_COMBAT_ROW_0: f32 = Y_COMBAT_HEADER + HEADER_PAD_TOP + HEADER_H;
+const Y_COMBAT_ROW_1: f32 = Y_COMBAT_ROW_0 + ROW_H;
+const Y_CROSSHAIR_HEADER: f32 = Y_COMBAT_ROW_1 + ROW_H;
 const Y_CROSSHAIR_ROW_0: f32 = Y_CROSSHAIR_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_CROSSHAIR_ROW_1: f32 = Y_CROSSHAIR_ROW_0 + ROW_H;
 const Y_CROSSHAIR_ROW_2: f32 = Y_CROSSHAIR_ROW_1 + ROW_H;
@@ -2999,6 +3008,25 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         crate::gui::save_options(&state.options);
     }
 
+    header(p, Y_COMBAT_HEADER, COMBAT_HEADER.get());
+    let (x, y) = cell(0.0, Y_COMBAT_ROW_0);
+    let feel_label = generic_value(
+        tr::combat_feel(),
+        if state.options.combat_feel.is_legacy() {
+            tr::combat_feel_legacy()
+        } else {
+            tr::combat_feel_modern()
+        },
+    );
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &feel_label).draw(p, ctx) {
+        state.options.combat_feel = state.options.combat_feel.next();
+        crate::gui::save_options(&state.options);
+    }
+    let (x, y) = cell(1.0, Y_COMBAT_ROW_0);
+    opt_toggle!(p, ctx, state; x, y, tr::combat_indicator(), combat_indicator);
+    let (x, y) = cell(0.0, Y_COMBAT_ROW_1);
+    opt_toggle!(p, ctx, state; x, y, tr::combat_sounds(), combat_sounds);
+
     header(p, Y_CROSSHAIR_HEADER, CROSSHAIR_HEADER.get());
     let (x, y) = cell(0.0, Y_CROSSHAIR_ROW_0);
     opt_toggle!(p, ctx, state; x, y, tr::custom_crosshair(), crosshair_custom);
@@ -3717,6 +3745,30 @@ mod tests {
         assert_eq!(json["hit"].as_bool(), Some(false));
         assert_eq!(json["hitColour"].as_str(), Some("red"));
         assert_eq!(json["hitOpacity"].as_u64(), Some(0));
+    }
+
+    #[test]
+    fn combat_feel_options_parse_and_save() {
+        let defaults = GuiOptions::from_stored(None);
+        assert_eq!(defaults.combat_feel, crate::gui::combat_feel::CombatFeel::Modern);
+        assert!(!defaults.combat_indicator && !defaults.combat_sounds);
+        let stored = serde_json::json!({
+            "combatFeel": "legacy",
+            "combatIndicator": true,
+            "combatSounds": true
+        });
+        let parsed = GuiOptions::from_stored(Some(&stored));
+        assert_eq!(parsed.combat_feel, crate::gui::combat_feel::CombatFeel::Legacy);
+        assert!(parsed.combat_indicator && parsed.combat_sounds);
+        let json = crate::gui::options_json(&parsed);
+        assert_eq!(json["combatFeel"].as_str(), Some("legacy"));
+        assert_eq!(json["combatIndicator"].as_bool(), Some(true));
+        assert_eq!(json["combatSounds"].as_bool(), Some(true));
+        let unknown = serde_json::json!({"combatFeel": "other"});
+        assert_eq!(
+            GuiOptions::from_stored(Some(&unknown)).combat_feel,
+            crate::gui::combat_feel::CombatFeel::Modern
+        );
     }
 
     #[test]

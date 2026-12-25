@@ -136,3 +136,14 @@ jobs:
         run: cargo test --lib pvp_preset
       - name: Test toggle sneak options
         run: cargo test --lib toggle_sneak_options_parse
+
+      - name: Test combat feel options
+        run: cargo test --lib combat_feel_options_parse
+      - name: Test combat feel sound and particle rules
+        run: cargo test --lib combat_feel
+      - name: Test legacy flat item display detection
+        run: cargo test --lib legacy_flat_display
+      - name: Test legacy flat item poses
+        run: cargo test --lib legacy_flat_pose
+      - name: Test legacy sword block hand
+        run: cargo test --lib legacy_block_hand

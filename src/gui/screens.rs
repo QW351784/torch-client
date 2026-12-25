@@ -256,6 +256,10 @@ pub fn draw(
     state.hud_state.frames.begin(ctx.vw, ctx.vh);
     tooltip::set_tick_rate(snap.tick_rate.0);
     let crosshair = state.options.crosshair();
+    let attack_indicator = crate::gui::combat_feel::shows_attack_indicator(
+        state.options.combat_feel,
+        state.options.combat_indicator,
+    );
     let mut elements = Hud::new(
         &state.hud_state.layout,
         &mut state.hud_state.frames,
@@ -275,6 +279,7 @@ pub fn draw(
             &snap,
             state.options.main_hand_left,
             crosshair,
+            attack_indicator,
             &state.screen_effects,
             &mut state.hearts,
             &mut elements,
@@ -1204,6 +1209,7 @@ fn draw_hud(
     snap: &Snapshot,
     main_hand_left: bool,
     crosshair: crate::gui::crosshair::CrosshairSettings,
+    attack_indicator: bool,
     screen_effects: &crate::gui::screen_effects::ScreenEffects,
     hearts: &mut health::HeartAnim,
     elements: &mut Hud,
@@ -1220,7 +1226,9 @@ fn draw_hud(
 
     crate::gui::crosshair::draw_crosshair(p, vw, vh, crosshair, snap.targeted_entity);
 
-    draw_attack_indicator(p, vw, vh, snap);
+    if attack_indicator {
+        draw_attack_indicator(p, vw, vh, snap);
+    }
 
     elements.draw(p, vw, vh, ElementId::Hotbar, |p| {
         draw_hotbar_cluster(p, vw, vh, snap, main_hand_left, hearts);
