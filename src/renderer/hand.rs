@@ -2396,7 +2396,9 @@ mod tests {
             translation: [-1.13 / 16.0, 3.2 / 16.0, 1.13 / 16.0],
             scale: [0.68, 0.68, 0.68],
         };
-        assert!(is_modern_flat_display(&mirrored, true));
+        // apply_display_transform mirrors the stored right-hand values for the left
+        // hand, so an already-mirrored display is not the vanilla flat transform there.
+        assert!(!is_modern_flat_display(&mirrored, true));
         assert!(!is_modern_flat_display(&mirrored, false));
     }
 
