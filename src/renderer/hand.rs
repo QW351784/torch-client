@@ -626,9 +626,11 @@ fn legacy_flat_pose_kind(f: &HandFrame, block: bool) -> Option<LegacyFlatPose> {
 /// scale, followed by the model centring 26.3 applies after the display transform.
 fn legacy_flat_pose(f: &HandFrame, block: bool) -> Option<Chain> {
     let pose = legacy_flat_pose_kind(f, block)?;
-    let invert = f.invert();
+    // Build the right-hand chain, then mirror the whole thing across X for a left
+    // hand like Horizon's `mirror * right * mirror`, including the model centring
+    // translation that a per-term sign flip would miss.
+    let invert = 1.0;
     let mut c = Chain::new();
-    apply_view_lag(&mut c, f);
 
     let first_person = |c: &mut Chain, swing: f32| {
         let y_swing = (swing * swing * PI).sin();
@@ -710,6 +712,18 @@ fn legacy_flat_pose(f: &HandFrame, block: bool) -> Option<Chain> {
     c.scale(1.7, 1.7, 1.7);
     c.scale(0.5, 0.5, 0.5);
     c.translate(-0.5, -0.5, -0.5);
+    if f.is_left() {
+        let mirror = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        for mat in &mut c.mats {
+            *mat = mirror * *mat * mirror;
+        }
+    }
+    // View lag stays a camera-space rotation for either hand, as in `arm_with_item`.
+    let lag = Mat4::from_rotation_x(f.view_lag_x * DEG_TO_RAD)
+        * Mat4::from_rotation_y(f.view_lag_y * DEG_TO_RAD);
+    for mat in &mut c.mats {
+        *mat = lag * *mat;
+    }
     Some(c)
 }
 
