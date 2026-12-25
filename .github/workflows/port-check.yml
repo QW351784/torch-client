@@ -35,115 +35,146 @@ jobs:
       - name: Check render_lod library
         run: cargo check --lib --features render_lod
 
-      - name: Test auto-reconnect
-        run: cargo test --lib reconnect
+      - name: Test ported features (default)
+        run: |
+          set -e
+          echo "::group::cargo test --lib reconnect"
+          cargo test --lib reconnect
+          echo "::endgroup::"
+          echo "::group::cargo test --lib spyglass_polar_look"
+          cargo test --lib spyglass_polar_look
+          echo "::endgroup::"
+          echo "::group::cargo test --lib no_render"
+          cargo test --lib no_render
+          echo "::endgroup::"
+          echo "::group::cargo test --lib smooth_chat"
+          cargo test --lib smooth_chat
+          echo "::endgroup::"
+          echo "::group::cargo test --lib keystrokes"
+          cargo test --lib keystrokes
+          echo "::endgroup::"
+          echo "::group::cargo test --lib dynamic_lights"
+          cargo test --lib dynamic_lights
+          echo "::endgroup::"
+          echo "::group::cargo test --lib minimap"
+          cargo test --lib minimap
+          echo "::endgroup::"
+          echo "::group::cargo test --lib wheel_steps_a_slider"
+          cargo test --lib wheel_steps_a_slider
+          echo "::endgroup::"
+          echo "::group::cargo test --lib dynamic_resolution"
+          cargo test --lib dynamic_resolution
+          echo "::endgroup::"
+          echo "::group::cargo test --lib hud_info"
+          cargo test --lib hud_info
+          echo "::endgroup::"
+          echo "::group::cargo test --lib clear_water_and_lava"
+          cargo test --lib clear_water_and_lava
+          echo "::endgroup::"
+          echo "::group::cargo test --lib enchantment_levels_can_be_numbers"
+          cargo test --lib enchantment_levels_can_be_numbers
+          echo "::endgroup::"
+          echo "::group::cargo test --lib chat_qol"
+          cargo test --lib chat_qol
+          echo "::endgroup::"
+          echo "::group::cargo test --lib pvp_visual_tweaks"
+          cargo test --lib pvp_visual_tweaks
+          echo "::endgroup::"
+          echo "::group::cargo test --lib pvp_fire_lowering"
+          cargo test --lib pvp_fire_lowering
+          echo "::endgroup::"
+          echo "::group::cargo test --lib hand_shield_"
+          cargo test --lib hand_shield_
+          echo "::endgroup::"
+          echo "::group::cargo test --lib totem_size_scales"
+          cargo test --lib totem_size_scales
+          echo "::endgroup::"
+          echo "::group::cargo test --lib view_sky_options"
+          cargo test --lib view_sky_options
+          echo "::endgroup::"
+          echo "::group::cargo test --lib view_time_keeps_the_day"
+          cargo test --lib view_time_keeps_the_day
+          echo "::endgroup::"
+          echo "::group::cargo test --lib view_weather_overrides"
+          cargo test --lib view_weather_overrides
+          echo "::endgroup::"
+          echo "::group::cargo test --lib crosshair_options_parse"
+          cargo test --lib crosshair_options_parse
+          echo "::endgroup::"
+          echo "::group::cargo test --lib default_crosshair_covers"
+          cargo test --lib default_crosshair_covers
+          echo "::endgroup::"
+          echo "::group::cargo test --lib gap_thickness_shapes"
+          cargo test --lib gap_thickness_shapes
+          echo "::endgroup::"
+          echo "::group::cargo test --lib entity_colour_overrides"
+          cargo test --lib entity_colour_overrides
+          echo "::endgroup::"
+          echo "::group::cargo test --lib block_outline_options_parse"
+          cargo test --lib block_outline_options_parse
+          echo "::endgroup::"
+          echo "::group::cargo test --lib default_outline_is_vanillas"
+          cargo test --lib default_outline_is_vanillas
+          echo "::endgroup::"
+          echo "::group::cargo test --lib fill_only_while_custom"
+          cargo test --lib fill_only_while_custom
+          echo "::endgroup::"
+          echo "::group::cargo test --lib custom_outline_ribbons"
+          cargo test --lib custom_outline_ribbons
+          echo "::endgroup::"
+          echo "::group::cargo test --lib outline_fill_inflates"
+          cargo test --lib outline_fill_inflates
+          echo "::endgroup::"
+          echo "::group::cargo test --lib custom_hit_colour_options_parse"
+          cargo test --lib custom_hit_colour_options_parse
+          echo "::endgroup::"
+          echo "::group::cargo test --lib hit_colour_defaults_to_vanilla"
+          cargo test --lib hit_colour_defaults_to_vanilla
+          echo "::endgroup::"
+          echo "::group::cargo test --lib custom_hit_colour_sets_rgb"
+          cargo test --lib custom_hit_colour_sets_rgb
+          echo "::endgroup::"
+          echo "::group::cargo test --lib glint_colour_options_parse"
+          cargo test --lib glint_colour_options_parse
+          echo "::endgroup::"
+          echo "::group::cargo test --lib glint_colour_is_off_by_default"
+          cargo test --lib glint_colour_is_off_by_default
+          echo "::endgroup::"
+          echo "::group::cargo test --lib custom_glint_colour_packs_rgb"
+          cargo test --lib custom_glint_colour_packs_rgb
+          echo "::endgroup::"
+          echo "::group::cargo test --lib pvp_preset"
+          cargo test --lib pvp_preset
+          echo "::endgroup::"
+          echo "::group::cargo test --lib toggle_sneak_options_parse"
+          cargo test --lib toggle_sneak_options_parse
+          echo "::endgroup::"
+          echo "::group::cargo test --lib combat_feel_options_parse"
+          cargo test --lib combat_feel_options_parse
+          echo "::endgroup::"
+          echo "::group::cargo test --lib combat_feel"
+          cargo test --lib combat_feel
+          echo "::endgroup::"
+          echo "::group::cargo test --lib legacy_flat_display"
+          cargo test --lib legacy_flat_display
+          echo "::endgroup::"
+          echo "::group::cargo test --lib legacy_flat_pose"
+          cargo test --lib legacy_flat_pose
+          echo "::endgroup::"
+          echo "::group::cargo test --lib legacy_block_hand"
+          cargo test --lib legacy_block_hand
+          echo "::endgroup::"
 
-      - name: Test polar spyglass look
-        run: cargo test --lib spyglass_polar_look
+      - name: Test ported features (audio)
+        run: |
+          set -e
+          echo "::group::cargo test --lib --features audio ui_sound_reserve"
+          cargo test --lib --features audio ui_sound_reserve
+          echo "::endgroup::"
 
-      - name: Test NoRender parts
-        run: cargo test --lib no_render
-
-      - name: Test smooth chat
-        run: cargo test --lib smooth_chat
-
-      - name: Test UI sound reserve
-        run: cargo test --lib --features audio ui_sound_reserve
-
-      - name: Test Keystrokes HUD state
-        run: cargo test --lib keystrokes
-
-      - name: Test dynamic lights
-        run: cargo test --lib dynamic_lights
-
-      - name: Test LOD zoom detail
-        run: cargo test --lib --features render_lod zoom_aim
-
-      - name: Test Minimap
-        run: cargo test --lib minimap
-
-      - name: Test option wheel slider
-        run: cargo test --lib wheel_steps_a_slider
-
-      - name: Test dynamic resolution
-        run: cargo test --lib dynamic_resolution
-
-      - name: Test HUD info widgets
-        run: cargo test --lib hud_info
-
-      - name: Test PvP visual options
-        run: cargo test --lib clear_water_and_lava
-      - name: Test numeric enchantments
-        run: cargo test --lib enchantment_levels_can_be_numbers
-
-      - name: Test chat QoL
-        run: cargo test --lib chat_qol
-
-      - name: Test PvP visual tweak options
-        run: cargo test --lib pvp_visual_tweaks
-
-      - name: Test lowered fire overlay
-        run: cargo test --lib pvp_fire_lowering
-
-      - name: Test shield size scaling
-        run: cargo test --lib hand_shield_
-
-      - name: Test totem animation size
-        run: cargo test --lib totem_size_scales
-
-      - name: Test view time and weather options
-        run: cargo test --lib view_sky_options
-      - name: Test view time keeps world day
-        run: cargo test --lib view_time_keeps_the_day
-      - name: Test view weather override
-        run: cargo test --lib view_weather_overrides
-
-      - name: Test custom crosshair options
-        run: cargo test --lib crosshair_options_parse
-      - name: Test custom crosshair mask
-        run: cargo test --lib default_crosshair_covers
-      - name: Test custom crosshair shapes
-        run: cargo test --lib gap_thickness_shapes
-      - name: Test custom crosshair outline and hover
-        run: cargo test --lib entity_colour_overrides
-
-      - name: Test block outline options
-        run: cargo test --lib block_outline_options_parse
-      - name: Test block outline defaults and fill
-        run: cargo test --lib default_outline_is_vanillas
-      - name: Test block outline fill and thickness
-        run: cargo test --lib fill_only_while_custom
-      - name: Test block outline ribbon geometry
-        run: cargo test --lib custom_outline_ribbons
-      - name: Test block outline fill geometry
-        run: cargo test --lib outline_fill_inflates
-
-      - name: Test hit colour options
-        run: cargo test --lib custom_hit_colour_options_parse
-      - name: Test hit colour defaults
-        run: cargo test --lib hit_colour_defaults_to_vanilla
-      - name: Test custom hit colour overlay
-        run: cargo test --lib custom_hit_colour_sets_rgb
-
-      - name: Test glint colour options
-        run: cargo test --lib glint_colour_options_parse
-      - name: Test glint colour defaults
-        run: cargo test --lib glint_colour_is_off_by_default
-      - name: Test custom glint colour tint
-        run: cargo test --lib custom_glint_colour_packs_rgb
-
-      - name: Test PvP preset
-        run: cargo test --lib pvp_preset
-      - name: Test toggle sneak options
-        run: cargo test --lib toggle_sneak_options_parse
-
-      - name: Test combat feel options
-        run: cargo test --lib combat_feel_options_parse
-      - name: Test combat feel sound and particle rules
-        run: cargo test --lib combat_feel
-      - name: Test legacy flat item display detection
-        run: cargo test --lib legacy_flat_display
-      - name: Test legacy flat item poses
-        run: cargo test --lib legacy_flat_pose
-      - name: Test legacy sword block hand
-        run: cargo test --lib legacy_block_hand
+      - name: Test ported features (render_lod)
+        run: |
+          set -e
+          echo "::group::cargo test --lib --features render_lod zoom_aim"
+          cargo test --lib --features render_lod zoom_aim
+          echo "::endgroup::"
