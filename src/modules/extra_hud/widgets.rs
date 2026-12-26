@@ -13,7 +13,35 @@ pub const SPEED_W: f32 = 88.0;
 pub const SERVER_W: f32 = 128.0;
 pub const WIDGET_H: f32 = TextPanel::height(1, 0);
 
-const TEXT_RGB: u32 = 0xFFFF_FFFF;
+pub fn background_alpha(percent: u32) -> u32 {
+    (percent.min(100) * 255 + 50) / 100
+}
+
+/// ARGB box colour for the widget background; `None` when widget backgrounds are off.
+pub fn hud_background(enabled: bool, opacity: f32) -> Option<u32> {
+    let percent = opacity.round().clamp(0.0, 100.0) as u32;
+    enabled.then(|| background_alpha(percent) << 24)
+}
+
+#[derive(Clone, Copy)]
+pub struct HudStyle {
+    pub background: Option<u32>,
+    pub text: u32,
+    pub shadow: bool,
+}
+
+/// The Horizon PvP HUD widget style: background box, opacity, text colour and shadow.
+pub fn hud_style() -> HudStyle {
+    let s = store();
+    HudStyle {
+        background: hud_background(
+            s.flag(setting::HUD_BACKGROUND),
+            s.num(setting::HUD_OPACITY),
+        ),
+        text: s.choice(setting::HUD_TEXT_COLOUR).argb(),
+        shadow: s.flag(setting::HUD_SHADOW),
+    }
+}
 
 /// Local mean time of day as `HH:MM`.
 pub fn clock_text(local_secs: i64) -> String {
@@ -72,8 +100,9 @@ pub fn draw_clock(p: &mut Painter, _snap: &Snapshot) {
     }
     let secs = crate::platform::time::unix_time().as_secs() as i64;
     let local = crate::platform::time::local_secs(secs);
-    let mut panel = TextPanel::new(p, CLOCK_W);
-    panel.text(&clock_text(local), TEXT_RGB);
+    let style = hud_style();
+    let mut panel = TextPanel::styled(p, CLOCK_W, style.background, style.shadow);
+    panel.text(&clock_text(local), style.text);
 }
 
 pub fn draw_ping(p: &mut Painter, snap: &Snapshot) {
@@ -83,8 +112,9 @@ pub fn draw_ping(p: &mut Painter, snap: &Snapshot) {
     let Some(ms) = snap.latency.filter(|&ms| ms > 0) else {
         return;
     };
-    let mut panel = TextPanel::new(p, PING_W);
-    panel.text(&crate::lang::trf!("modmsg.hud_widget.ping", ms), TEXT_RGB);
+    let style = hud_style();
+    let mut panel = TextPanel::styled(p, PING_W, style.background, style.shadow);
+    panel.text(&crate::lang::trf!("modmsg.hud_widget.ping", ms), style.text);
 }
 
 pub fn draw_speed(p: &mut Painter, snap: &Snapshot) {
@@ -99,10 +129,11 @@ pub fn draw_speed(p: &mut Painter, snap: &Snapshot) {
         snap.feet_pos[2],
         now,
     );
-    let mut panel = TextPanel::new(p, SPEED_W);
+    let style = hud_style();
+    let mut panel = TextPanel::styled(p, SPEED_W, style.background, style.shadow);
     panel.text(
         &crate::lang::trf!("modmsg.hud_widget.speed", format_tenths(tenths)),
-        TEXT_RGB,
+        style.text,
     );
 }
 
@@ -113,10 +144,11 @@ pub fn draw_server(p: &mut Painter, snap: &Snapshot) {
     let Some(address) = snap.server_address.as_deref() else {
         return;
     };
-    let mut panel = TextPanel::new(p, SERVER_W);
+    let style = hud_style();
+    let mut panel = TextPanel::styled(p, SERVER_W, style.background, style.shadow);
     panel.text(
         &crate::lang::trf!("modmsg.hud_widget.server", address),
-        TEXT_RGB,
+        style.text,
     );
 }
 
@@ -381,10 +413,11 @@ pub fn draw_fps(p: &mut Painter, snap: &Snapshot) {
     if !store().flag(setting::FPS) {
         return;
     }
-    let mut panel = TextPanel::new(p, FPS_W);
+    let style = hud_style();
+    let mut panel = TextPanel::styled(p, FPS_W, style.background, style.shadow);
     panel.text(
         &crate::lang::trf!("modmsg.hud_widget.fps", fps_round(snap.fps)),
-        TEXT_RGB,
+        style.text,
     );
 }
 
@@ -400,14 +433,15 @@ pub fn draw_coords(p: &mut Painter, snap: &Snapshot) {
         "west" => crate::lang::tr!("modmsg.hud_widget.direction.west"),
         _ => crate::lang::tr!("modmsg.hud_widget.direction.east"),
     };
-    let mut panel = TextPanel::new(p, COORDS_W);
+    let style = hud_style();
+    let mut panel = TextPanel::styled(p, COORDS_W, style.background, style.shadow);
     panel.text(
         &crate::lang::trf!("modmsg.hud_widget.coords", x, y, z),
-        TEXT_RGB,
+        style.text,
     );
     panel.text(
         &crate::lang::trf!("modmsg.hud_widget.facing", face_name),
-        TEXT_RGB,
+        style.text,
     );
 }
 
@@ -416,10 +450,11 @@ pub fn draw_cps(p: &mut Painter, _snap: &Snapshot) {
         return;
     }
     let (left, right) = crate::modules::keystrokes::click_rates();
-    let mut panel = TextPanel::new(p, CPS_W);
+    let style = hud_style();
+    let mut panel = TextPanel::styled(p, CPS_W, style.background, style.shadow);
     panel.text(
         &crate::lang::trf!("modmsg.hud_widget.cps", left, right),
-        TEXT_RGB,
+        style.text,
     );
 }
 
@@ -434,9 +469,10 @@ pub fn draw_effects(p: &mut Painter, snap: &Snapshot) {
     if lines.is_empty() {
         return;
     }
-    let mut panel = TextPanel::new(p, EFFECTS_W);
+    let style = hud_style();
+    let mut panel = TextPanel::styled(p, EFFECTS_W, style.background, style.shadow);
     for (name, time) in lines {
-        panel.detail(&name, &time, TEXT_RGB, 0xFFA0_A0A0);
+        panel.detail(&name, &time, style.text, 0xFFA0_A0A0);
     }
 }
 
@@ -447,9 +483,21 @@ pub fn draw_held(p: &mut Painter, snap: &Snapshot) {
     let Some(held) = snap.held_count.as_ref() else {
         return;
     };
-    p.fill(0.0, 0.0, HELD_W, HELD_H, 0x9000_0000);
+    let style = hud_style();
+    if let Some(background) = style.background {
+        p.fill(0.0, 0.0, HELD_W, HELD_H, background);
+    } else {
+        // Still reserve the widget's bounds for the HUD layout/editor.
+        p.fill(0.0, 0.0, HELD_W, HELD_H, 0);
+    }
     p.stack_icon_as(&held.stack, 2.0, 1.0, held.stack.item_use());
-    p.text_plain(&held.total.to_string(), 20.0, 5.0, TEXT_RGB, true);
+    p.text_plain(
+        &held.total.to_string(),
+        20.0,
+        5.0,
+        style.text,
+        style.shadow,
+    );
 }
 
 pub fn draw_combo(p: &mut Painter, _snap: &Snapshot) {
@@ -460,10 +508,11 @@ pub fn draw_combo(p: &mut Painter, _snap: &Snapshot) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .count(now_secs());
-    let mut panel = TextPanel::new(p, COMBO_W);
+    let style = hud_style();
+    let mut panel = TextPanel::styled(p, COMBO_W, style.background, style.shadow);
     panel.text(
         &crate::lang::trf!("modmsg.hud_widget.combo", count),
-        TEXT_RGB,
+        style.text,
     );
 }
 
@@ -478,11 +527,17 @@ pub fn draw_reach(p: &mut Painter, _snap: &Snapshot) {
     else {
         return;
     };
-    let mut panel = TextPanel::new(p, REACH_W);
+    let style = hud_style();
+    let mut panel = TextPanel::styled(p, REACH_W, style.background, style.shadow);
     panel.text(
         &crate::lang::trf!("modmsg.hud_widget.reach", format_hundredths(n)),
-        TEXT_RGB,
+        style.text,
     );
+}
+
+#[cfg(test)]
+mod hud_widget_tests {
+    use super::*;
 
     #[test]
     fn hud_info_combo_confirms_hits_and_expires() {
@@ -537,6 +592,25 @@ pub fn draw_reach(p: &mut Painter, _snap: &Snapshot) {
         let held = held_count(&hotbar, &menu, 0).unwrap();
         assert_eq!(held.total, 3);
         assert_eq!(held.stack.item, "arrow");
+    }
+
+    #[test]
+    fn hud_info_widget_style_matches_horizon_defaults() {
+        assert_eq!(background_alpha(47), 120);
+        assert_eq!(background_alpha(0), 0);
+        assert_eq!(background_alpha(100), 255);
+        assert_eq!(background_alpha(150), 255);
+        assert_eq!(hud_background(true, 47.0), Some(0x7800_0000));
+        assert_eq!(hud_background(false, 47.0), None);
+        assert_eq!(hud_background(true, -5.0), Some(0x0000_0000));
+        assert_eq!(
+            crate::modules::extra_hud::HudTextColour::White.argb(),
+            0xFFFF_FFFF
+        );
+        assert_eq!(
+            crate::modules::extra_hud::HudTextColour::Black.argb(),
+            0xFF00_0000
+        );
     }
 
     #[test]

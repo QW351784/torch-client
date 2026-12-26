@@ -8,11 +8,11 @@ use crate::session::SlotStack;
 
 mod widgets;
 pub use widgets::{
-    CLOCK_W, COMBO_W, COORDS_W, CPS_W, EFFECTS_W, FPS_W, HELD_H, HELD_W, HeldCount, PING_W,
-    REACH_W, SERVER_W, SPEED_W, WIDGET_H, block_coords, draw_clock, draw_combo, draw_coords,
-    draw_cps, draw_effects, draw_fps, draw_held, draw_ping, draw_reach, draw_server, draw_speed,
-    effect_lines, effects_enabled, facing_from_camera_yaw, fps_round, held_count, note_attack,
-    note_damage, note_reach, reset_combat,
+    CLOCK_W, COMBO_W, COORDS_W, CPS_W, EFFECTS_W, FPS_W, HELD_H, HELD_W, HeldCount, HudStyle,
+    PING_W, REACH_W, SERVER_W, SPEED_W, WIDGET_H, background_alpha, block_coords, draw_clock,
+    draw_combo, draw_coords, draw_cps, draw_effects, draw_fps, draw_held, draw_ping, draw_reach,
+    draw_server, draw_speed, effect_lines, effects_enabled, facing_from_camera_yaw, fps_round,
+    held_count, hud_background, hud_style, note_attack, note_damage, note_reach, reset_combat,
 };
 
 options! {
@@ -32,6 +32,36 @@ options! {
     }
 }
 
+options! {
+    pub enum HudTextColour {
+        White = "White",
+        Red = "Red",
+        Orange = "Orange",
+        Yellow = "Yellow",
+        Green = "Green",
+        Cyan = "Cyan",
+        Blue = "Blue",
+        Magenta = "Magenta",
+        Black = "Black",
+    }
+}
+
+impl HudTextColour {
+    pub fn argb(self) -> u32 {
+        match self {
+            HudTextColour::White => 0xFFFF_FFFF,
+            HudTextColour::Red => 0xFFFF_0000,
+            HudTextColour::Orange => 0xFFFF_A020,
+            HudTextColour::Yellow => 0xFFFF_FF00,
+            HudTextColour::Green => 0xFF00_FF00,
+            HudTextColour::Cyan => 0xFF00_FFFF,
+            HudTextColour::Blue => 0xFF00_00FF,
+            HudTextColour::Magenta => 0xFFFF_00FF,
+            HudTextColour::Black => 0xFF00_0000,
+        }
+    }
+}
+
 const SLOT_BOX: f32 = 22.0;
 const SLOT_PITCH: f32 = 20.0;
 const WARN: f32 = 8.0;
@@ -43,8 +73,8 @@ pub fn enabled() -> bool {
     store().enabled(Id::ExtraHud)
 }
 
-fn draw_warning(p: &mut Painter, x: f32, y: f32) {
-    p.text_centered("!", x + WARN / 2.0, y, WARN_RGB, true);
+fn draw_warning(p: &mut Painter, x: f32, y: f32, shadow: bool) {
+    p.text_centered("!", x + WARN / 2.0, y, WARN_RGB, shadow);
 }
 
 pub fn draw_armor(p: &mut Painter, snap: &Snapshot) {
@@ -55,6 +85,7 @@ pub fn draw_armor(p: &mut Painter, snap: &Snapshot) {
         return;
     };
     let s = store();
+    let style = hud_style();
     let shown: Shown = s.choice(setting::SHOWN);
     let durability: Durability = s.choice(setting::DURABILITY);
     let vertical = s.flag(setting::VERTICAL);
@@ -99,11 +130,23 @@ pub fn draw_armor(p: &mut Painter, snap: &Snapshot) {
         } else {
             0.0
         };
-        p.fill(0.0, 0.0, SLOT_BOX + warn_room + text_w, full, 0);
+        p.fill(
+            0.0,
+            0.0,
+            SLOT_BOX + warn_room + text_w,
+            full,
+            style.background.unwrap_or(0),
+        );
         (0.0, 0.0)
     } else {
         let top = if text { LINE } else { 0.0 } + if warn { warn_room + up } else { 0.0 };
-        p.fill(0.0, 0.0, full, top + SLOT_BOX, 0);
+        p.fill(
+            0.0,
+            0.0,
+            full,
+            top + SLOT_BOX,
+            style.background.unwrap_or(0),
+        );
         (free, top)
     };
 
@@ -182,16 +225,16 @@ pub fn draw_armor(p: &mut Painter, snap: &Snapshot) {
         };
         if vertical {
             if warn && low(st) {
-                draw_warning(p, x + SLOT_BOX + 1.0, y + (SLOT_BOX - WARN) / 2.0 + bobbed);
+                draw_warning(p, x + SLOT_BOX + 1.0, y + (SLOT_BOX - WARN) / 2.0 + bobbed, style.shadow);
             }
             let text_y = y + ((SLOT_BOX - LINE) / 2.0).floor();
-            p.text_plain(&label, x + SLOT_BOX + warn_room + 1.0, text_y, color, true);
+            p.text_plain(&label, x + SLOT_BOX + warn_room + 1.0, text_y, color, style.shadow);
         } else {
             let text_y = y - if text { LINE } else { 0.0 };
-            p.text_centered(&label, x + SLOT_BOX / 2.0, text_y, color, true);
+            p.text_centered(&label, x + SLOT_BOX / 2.0, text_y, color, style.shadow);
             if warn && low(st) {
                 let wy = text_y - (WARN + 2.0) + 1.0 + bobbed;
-                draw_warning(p, x + (SLOT_BOX - WARN) / 2.0, wy);
+                draw_warning(p, x + (SLOT_BOX - WARN) / 2.0, wy, style.shadow);
             }
         }
     }

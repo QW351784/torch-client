@@ -247,6 +247,8 @@ pub struct TextPanel<'p, 'a> {
     p: &'p mut Painter<'a>,
     w: f32,
     y: f32,
+    background: Option<u32>,
+    shadow: bool,
 }
 
 impl<'p, 'a> TextPanel<'p, 'a> {
@@ -263,13 +265,26 @@ impl<'p, 'a> TextPanel<'p, 'a> {
     }
 
     pub fn new(p: &'p mut Painter<'a>, w: f32) -> Self {
-        TextPanel { p, w, y: Self::PAD }
+        Self::styled(p, w, Some(Self::BACKGROUND), true)
+    }
+
+    /// A panel with the widget's optional background box and text shadow.
+    pub fn styled(p: &'p mut Painter<'a>, w: f32, background: Option<u32>, shadow: bool) -> Self {
+        TextPanel {
+            p,
+            w,
+            y: Self::PAD,
+            background,
+            shadow,
+        }
     }
 
     fn row(&mut self, h: f32) {
-        let top = if self.y == Self::PAD { 0.0 } else { self.y };
-        self.p
-            .fill(0.0, top, self.w, self.y + h - top, Self::BACKGROUND);
+        if let Some(background) = self.background {
+            let top = if self.y == Self::PAD { 0.0 } else { self.y };
+            self.p
+                .fill(0.0, top, self.w, self.y + h - top, background);
+        }
     }
 
     pub fn text(&mut self, text: &str, rgb: u32) {
@@ -289,7 +304,8 @@ impl<'p, 'a> TextPanel<'p, 'a> {
             }
             std::borrow::Cow::Owned(cut + "...")
         };
-        self.p.text_plain(&shown, Self::PAD, self.y, rgb, true);
+        self.p
+            .text_plain(&shown, Self::PAD, self.y, rgb, self.shadow);
         self.y += crate::text::LINE_HEIGHT;
     }
 
@@ -315,10 +331,11 @@ impl<'p, 'a> TextPanel<'p, 'a> {
             }
             std::borrow::Cow::Owned(cut + "...")
         };
-        self.p.text_plain(&shown, Self::PAD, self.y, rgb, true);
+        self.p
+            .text_plain(&shown, Self::PAD, self.y, rgb, self.shadow);
         let x = (self.w - Self::PAD - right_w).max(Self::PAD);
         self.p
-            .text_plain(right, x, self.y, detail_rgb, true);
+            .text_plain(right, x, self.y, detail_rgb, self.shadow);
         self.y += crate::text::LINE_HEIGHT;
     }
 
@@ -344,9 +361,11 @@ impl<'p, 'a> TextPanel<'p, 'a> {
 
 impl Drop for TextPanel<'_, '_> {
     fn drop(&mut self) {
-        if self.y > Self::PAD {
+        if self.y > Self::PAD
+            && let Some(background) = self.background
+        {
             self.p
-                .fill(0.0, self.y, self.w, Self::PAD, Self::BACKGROUND);
+                .fill(0.0, self.y, self.w, Self::PAD, background);
         }
     }
 }

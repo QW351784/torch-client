@@ -625,6 +625,7 @@ const SCAFFOLD_FILTERED: Show = Show::is(
 );
 
 const EXTRA_HUD_WARN: Show = Show::On(offset_of(extra_hud::WARNING.0));
+const EXTRA_HUD_BACKGROUND: Show = Show::On(offset_of(extra_hud::HUD_BACKGROUND.0));
 const EXTRA_HUD_EMPTY: Show = Show::is(
     extra_hud::SHOWN.0,
     &[Shown::Always as u8, Shown::IfAny as u8],
@@ -1987,6 +1988,14 @@ modules! {
             Toggle { on: false };
         CPS: "Clicks per second", "Show left and right mouse clicks per second while playing, without any screen open",
             Toggle { on: false };
+        HUD_BACKGROUND: "Widget backgrounds", "Draw a dark box behind each extra HUD widget",
+            Toggle { on: true };
+        HUD_OPACITY: "Background opacity", "How dark the boxes behind the widgets are",
+            Slider { min: 0.0, max: 100.0, value: 47.0, decimals: 0 } if EXTRA_HUD_BACKGROUND;
+        HUD_TEXT_COLOUR: "Text colour", "The widgets' text colour; durability keeps its green to red",
+            Enum<HudTextColour> { default: HudTextColour::White };
+        HUD_SHADOW: "Text shadow", "A shadow under the widgets' text, as vanilla's HUD text has",
+            Toggle { on: true };
     }
 
     Fullbright / fullbright: Render, Legit,
