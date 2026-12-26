@@ -652,10 +652,10 @@ mod tests {
     #[test]
     fn a_rebound_action_follows_its_button() {
         let mut profile = Profile::DEFAULT;
-        profile.bind(PadAction::Jump, East);
+        profile.bind(PadAction::Jump, DPadDown);
         profile.bind(PadAction::Sneak, LeftTrigger);
         let mut pad = pad_in_world();
-        pad.advance([East], STILL, true);
+        pad.advance([DPadDown], STILL, true);
         assert_eq!(pad.wants(ON_FOOT, &profile).0, [Action::Jump]);
         pad.advance([South, RightThumb], STILL, true);
         assert_eq!(pad.wants(ON_FOOT, &profile).0, [Action::Drop]);
