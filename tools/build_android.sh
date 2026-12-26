@@ -23,7 +23,7 @@ PROFILE=android
 MIN_SDK=28
 TARGET_SDK=36
 LIB=libtorch_client.so
-APK="dist/$(python3 tools/artifact_name.py name android "$@")"
+APK="dist/$(tools/rs_tool.sh artifact_name name android "$@")"
 
 SINGLEPLAYER=0
 PRESET=0
@@ -155,7 +155,7 @@ if [ -n "${MC_ADDRESS:-}" ]; then
   printf '%s\n%s\n' "$MC_ADDRESS" "${MC_USERNAME:-}" > "$STAGE/assets/launch.txt"
 fi
 
-if python3 tools/artifact_name.py has opengl "$@"; then
+if tools/rs_tool.sh artifact_name has opengl "$@"; then
   : > "$STAGE/assets/opengl"
 fi
 

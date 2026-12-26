@@ -59,7 +59,7 @@ for tool in zip "$STRIP" ${OBJDUMP:+"$OBJDUMP"}; do
   command -v "$tool" >/dev/null || { echo "no $tool on PATH" >&2; exit 1; }
 done
 
-NAME="$(python3 tools/artifact_name.py name "$PLATFORM" "$@")"
+NAME="$(tools/rs_tool.sh artifact_name name "$PLATFORM" "$@")"
 
 echo "==> cargo build --release --bin torch-client ${target_args[*]+"${target_args[*]}"} $*"
 cargo build --release --bin torch-client ${target_args[@]+"${target_args[@]}"} "$@"

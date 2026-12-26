@@ -3,3 +3,5 @@ __pycache__/
 /web-output/
 /dist/
 /reference/
+
+/tools/.cache/

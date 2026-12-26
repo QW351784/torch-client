@@ -45,7 +45,7 @@ fi
 SITE="$OUT/$NAME/site"
 SYMBOLS="$OUT/$NAME/symbols.txt"
 RELEASE_NAME="$OUT/$NAME/release-name.txt"
-RELEASE="$(python3 tools/artifact_name.py name web "$@")"
+RELEASE="$(tools/rs_tool.sh artifact_name name web "$@")"
 
 DIST="$OUT/$NAME/.build"
 STAGED_SYMBOLS="$OUT/$NAME/.symbols.txt"
@@ -66,12 +66,12 @@ fi
 export RUSTFLAGS="${RUSTFLAGS:-} $REMAP"
 
 RING_CC=0
-if python3 tools/artifact_name.py has microsoft_web "$@" \
+if tools/rs_tool.sh artifact_name has microsoft_web "$@" \
     && [[ -z "${CC_wasm32_unknown_unknown:-}${TARGET_CC:-}" ]]; then
   RING_CC=1
 fi
 WORLD=0
-if python3 tools/artifact_name.py has singleplayer "$@"; then
+if tools/rs_tool.sh artifact_name has singleplayer "$@"; then
   WORLD=1
 fi
 WORLD_CC=
@@ -130,7 +130,7 @@ cargo rustc --lib --crate-type cdylib --profile "$PROFILE" --target "$TARGET" "$
 mark "cargo"
 
 SEED=0
-if python3 tools/artifact_name.py has seed_cracker "$@"; then
+if tools/rs_tool.sh artifact_name has seed_cracker "$@"; then
   SEED=1
   SEED_LIB=$(cargo metadata --format-version 1 --all-features | python3 -c '
 import json, os, sys
@@ -200,7 +200,7 @@ echo "==> wasm-bindgen"
 wasm-bindgen --target web --out-dir "$DIST" --out-name torch-client --no-typescript "$WASM"
 mark "wasm-bindgen"
 
-if python3 tools/artifact_name.py has asset_download "$@"; then
+if tools/rs_tool.sh artifact_name has asset_download "$@"; then
   echo "==> assets: skipped, this build downloads its own"
 else
   echo "==> assets"
@@ -496,7 +496,7 @@ echo "time:"
 printf '  %s\n' "${TIMINGS[@]}"
 echo
 echo "symbols:   $SYMBOLS   (keep it, do not upload it)"
-echo "serve it:  python3 tools/serve_web.py $DIST 8080"
+echo "serve it:  tools/rs_tool.sh serve_web $DIST 8080"
 echo "deploy it: upload $DIST as the site root; index.html needs nothing else"
 echo "pack it:   python3 tools/pack_single_html.py $DIST   (writes dist/$RELEASE)"
 if (( ! HARDEN )); then
