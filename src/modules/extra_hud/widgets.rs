@@ -325,6 +325,51 @@ pub const HELD_W: f32 = 44.0;
 pub const HELD_H: f32 = 18.0;
 pub const COMBO_W: f32 = 76.0;
 pub const REACH_W: f32 = 76.0;
+pub const EFFECTS_W: f32 = 148.0;
+
+/// Whether the text effect HUD replaces the vanilla effect icons.
+/// Mirrors Horizon's `hud.effects`: only active when the module and panel toggle are on,
+/// and only where the click-GUI panel list is built.
+pub fn effects_enabled() -> bool {
+    cfg!(feature = "click_gui") && {
+        let s = store();
+        s.enabled(crate::modules::registry::Id::ExtraHud) && s.flag(setting::EFFECTS)
+    }
+}
+
+/// Active effect lines as `(name with level, time left)` in vanilla display order.
+pub fn effect_lines(
+    effects: &[crate::play::mob_effects::MobEffectInstance],
+    tick_rate: f32,
+) -> Vec<(String, String)> {
+    use crate::play::mob_effects;
+    mob_effects::sorted(effects)
+        .into_iter()
+        .map(|e| {
+            (
+                mob_effects::display_name(&e.id, e.amplifier),
+                mob_effects::format_duration(e.duration, 1.0, tick_rate),
+            )
+        })
+        .collect()
+}
+
+pub fn draw_effects(p: &mut Painter, snap: &Snapshot) {
+    if !effects_enabled() {
+        return;
+    }
+    if crate::modules::no_render::config().has(crate::modules::no_render::Part::PotionIcons) {
+        return;
+    }
+    let lines = effect_lines(&snap.active_effects, snap.tick_rate.0);
+    if lines.is_empty() {
+        return;
+    }
+    let mut panel = TextPanel::new(p, EFFECTS_W);
+    for (name, time) in lines {
+        panel.detail(&name, &time, TEXT_RGB, 0xFFA0_A0A0);
+    }
+}
 
 pub fn draw_held(p: &mut Painter, snap: &Snapshot) {
     if !store().flag(setting::HELD) {
@@ -423,5 +468,28 @@ pub fn draw_reach(p: &mut Painter, _snap: &Snapshot) {
         let held = held_count(&hotbar, &menu, 0).unwrap();
         assert_eq!(held.total, 3);
         assert_eq!(held.stack.item, "arrow");
+    }
+
+    #[test]
+    fn hud_info_effect_lines_show_level_and_time_in_vanilla_order() {
+        use crate::play::mob_effects::{MobEffectInstance, format_duration};
+        let effect = |id: &str, amplifier: i32, duration: i32| MobEffectInstance {
+            id: id.to_string(),
+            amplifier,
+            duration,
+            ambient: false,
+            show_icon: true,
+            blend: [0.0, 0.0],
+        };
+        let lines = effect_lines(
+            &[
+                effect("speed", 1, 2400),
+                effect("night_vision", 0, -1),
+            ],
+            20.0,
+        );
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].1, "02:00");
+        assert_eq!(lines[1].1, format_duration(-1, 1.0, 20.0));
     }
 }

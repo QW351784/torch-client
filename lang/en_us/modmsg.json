@@ -148,6 +148,7 @@
   "modmsg.hud_panel.held_count": "Held item count",
   "modmsg.hud_panel.combo": "Combo counter",
   "modmsg.hud_panel.reach": "Reach",
+  "modmsg.hud_panel.effects": "Active effects",
   "modmsg.hud_widget.combo": "Combo: %s",
   "modmsg.hud_widget.reach": "Reach: %s",
   "modmsg.chat.timestamp": "[%s] ",

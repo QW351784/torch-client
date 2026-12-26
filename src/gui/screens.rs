@@ -112,11 +112,7 @@ pub fn draw(
                 .then(|| s.session.advancements.clone()),
             advancement_tab: s.session.advancement_tab,
             tick_rate: s.session.tick_rate,
-            active_effects: if matches!(state.screen, Screen::Inventory | Screen::Creative) {
-                s.session.active_effects.clone()
-            } else {
-                Vec::new()
-            },
+            active_effects: s.session.active_effects.clone(),
             xp_progress: s.session.xp_progress,
             xp_level: s.session.xp_level,
             xp_recent_gain: s.session.xp_seen

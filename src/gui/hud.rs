@@ -366,7 +366,9 @@ pub fn draw(
             sizes[id.index()] = Some(Rect::new(0.0, 0.0, w, LINE_HEIGHT));
         }
     }
-    let effects = !info.active_effects.is_empty() || editing;
+    let custom_effects = crate::modules::extra_hud::effects_enabled();
+    let effects =
+        (!custom_effects && !info.active_effects.is_empty()) || (editing && !custom_effects);
     if effects && hud.shown(ElementId::Effects) {
         sizes[ElementId::Effects.index()] = Some(hud.natural_of(ElementId::Effects, vw, vh));
     }

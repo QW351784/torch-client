@@ -1979,6 +1979,8 @@ modules! {
             Toggle { on: false };
         REACH: "Reach", "How far from your eyes your last hit landed, for 3 seconds; only measures, your reach stays the same",
             Toggle { on: false };
+        EFFECTS: "Active effects", "Show active potion effects with their level and time left as a text HUD panel instead of vanilla icons",
+            Toggle { on: false };
     }
 
     Fullbright / fullbright: Render, Legit,

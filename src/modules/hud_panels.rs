@@ -187,6 +187,19 @@ const PANELS: &[Panel] = &[
         label: Key::of("modmsg.hud_panel.reach"),
         draw: super::extra_hud::draw_reach,
     },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/effects",
+            label: "",
+            w: super::extra_hud::EFFECTS_W,
+            h: super::extra_hud::WIDGET_H,
+            anchor: Anchor::TopRight,
+            offset: Vec2::new(6.0, 206.0),
+        },
+        label: Key::of("modmsg.hud_panel.effects"),
+        draw: super::extra_hud::draw_effects,
+    },
 ];
 #[cfg(not(feature = "click_gui"))]
 const PANELS: &[Panel] = &[];
@@ -238,6 +251,35 @@ impl<'p, 'a> TextPanel<'p, 'a> {
             std::borrow::Cow::Owned(cut + "...")
         };
         self.p.text_plain(&shown, Self::PAD, self.y, rgb, true);
+        self.y += crate::text::LINE_HEIGHT;
+    }
+
+    /// A line with a left label and a right-aligned detail, as Horizon draws
+    /// effect names with their time left on the right edge of the panel.
+    pub fn detail(&mut self, left: &str, right: &str, rgb: u32, detail_rgb: u32) {
+        self.row(crate::text::LINE_HEIGHT);
+        let inner = self.w - Self::PAD * 2.0;
+        let font = &self.p.atlas.font;
+        let right_w = font.width_str(right);
+        let gap = 4.0;
+        let left_max = (inner - right_w - gap).max(0.0);
+        let shown = if font.width_str(left) <= left_max {
+            std::borrow::Cow::Borrowed(left)
+        } else {
+            let mut cut = String::new();
+            for c in left.chars() {
+                cut.push(c);
+                if font.width_str(&cut) + font.width_str("...") > left_max {
+                    cut.pop();
+                    break;
+                }
+            }
+            std::borrow::Cow::Owned(cut + "...")
+        };
+        self.p.text_plain(&shown, Self::PAD, self.y, rgb, true);
+        let x = (self.w - Self::PAD - right_w).max(Self::PAD);
+        self.p
+            .text_plain(right, x, self.y, detail_rgb, true);
         self.y += crate::text::LINE_HEIGHT;
     }
 
