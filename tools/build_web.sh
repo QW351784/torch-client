@@ -204,7 +204,7 @@ if tools/rs_tool.sh artifact_name has asset_download "$@"; then
   echo "==> assets: skipped, this build downloads its own"
 else
   echo "==> assets"
-  python3 tools/pack_assets.py --out "$DIST/assets.bin"
+  tools/rs_tool.sh pack_assets --out "$DIST/assets.bin"
 fi
 
 WASM_OUT="$DIST/torch-client_bg.wasm"
@@ -259,7 +259,7 @@ tools/rs_tool.sh wasm_verify "$WASM_OUT"
 mark "verify"
 
 echo "==> js"
-python3 tools/js_strip.py "$DIST/torch-client.js" $(find "$DIST/snippets" -name '*.js' 2>/dev/null)
+tools/rs_tool.sh js_strip "$DIST/torch-client.js" $(find "$DIST/snippets" -name '*.js' 2>/dev/null)
 
 if [[ -d "$DIST/snippets" ]]; then
   SNIPPET_HASH="$(cd "$DIST/snippets" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)"
@@ -308,7 +308,7 @@ fi
 if [[ -n "$HEARTBEAT" ]]; then
   page_args+=("--heartbeat=$HEARTBEAT")
 fi
-python3 tools/minify_page.py ${page_args[@]+"${page_args[@]}"} web/index.html "$DIST/index.html"
+tools/rs_tool.sh minify_page ${page_args[@]+"${page_args[@]}"} web/index.html "$DIST/index.html"
 
 sed -i "s/torch-client_bg\.wasm\.gz/$MODULE/" "$DIST/index.html"
 

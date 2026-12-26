@@ -145,7 +145,7 @@ if [ "${MC_BUNDLE_ASSETS:-0}" = 1 ]; then
   echo "==> assets (bundled)"
   PARTS=()
   [ "$SINGLEPLAYER" = 1 ] && PARTS=(--part singleplayer)
-  python3 tools/pack_assets.py --out "$STAGE/assets/assets.bin" "${PARTS[@]}"
+  tools/rs_tool.sh pack_assets --out "$STAGE/assets/assets.bin" "${PARTS[@]}"
 else
   echo "==> assets: not bundled; the client downloads them on first launch"
 fi
