@@ -883,11 +883,14 @@ mod tests {
         let (actions, _) = pad.wants_at(ON_FOOT, &Profile::DEFAULT, 10.0);
         assert!(actions.contains(&Action::Drop));
         assert!(!pad.drop_stack);
+        pad.advance([DPadDown], STILL, true);
         let (actions, _) = pad.wants_at(ON_FOOT, &Profile::DEFAULT, 10.3);
         assert!(!actions.contains(&Action::Drop));
+        pad.advance([DPadDown], STILL, true);
         let (actions, _) = pad.wants_at(ON_FOOT, &Profile::DEFAULT, 10.36);
         assert!(actions.contains(&Action::Drop));
         assert!(!pad.drop_stack);
+        pad.advance([DPadDown], STILL, true);
         let (actions, _) = pad.wants_at(ON_FOOT, &Profile::DEFAULT, 11.01);
         assert!(actions.contains(&Action::Drop));
         assert!(pad.drop_stack);
