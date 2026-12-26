@@ -16,7 +16,7 @@ use super::crystal_aura::CrystalSwitch;
 use super::elytra_fly::{ElytraMode, YawLock};
 use super::escape_web::EscapeMode;
 use super::esp::Shape;
-use super::extra_hud::{Durability, Shown};
+use super::extra_hud::{Durability, HudTextColour, Shown};
 use super::farmer::Crop;
 use super::flight::{AntiKick, FlyMode};
 use super::freecam::InputMode;
