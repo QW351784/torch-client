@@ -579,9 +579,9 @@ mod hud_widget_tests {
         hotbar[0] = stack("diamond_pickaxe", 1);
         let mut menu = vec![SlotStack::default(); 46];
         menu[36] = stack("diamond_pickaxe", 1);
-        menu[10] = stack("diamond_pickaxe", 1);
         // A single non-ranged item is not worth a widget.
         assert!(held_count(&hotbar, &menu, 0).is_none());
+        menu[10] = stack("diamond_pickaxe", 1);
         menu[11] = stack("diamond_pickaxe", 2);
         let held = held_count(&hotbar, &menu, 0).unwrap();
         assert_eq!(held.total, 4);
