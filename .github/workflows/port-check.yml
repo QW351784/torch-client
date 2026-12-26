@@ -35,6 +35,17 @@ jobs:
       - name: Check render_lod library
         run: cargo check --lib --features render_lod
 
+      - name: Check gamepad library
+        run: cargo check --lib --features gamepad
+
+      - name: Test gamepad feature
+        run: |
+          set -euo pipefail
+          cargo test --lib --features gamepad --no-run --message-format=json > /tmp/test-build.json
+          bin=$(jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "torch_client") | .executable' /tmp/test-build.json | tail -n 1)
+          test -x "$bin"
+          "$bin" gamepad
+
       - name: Test ported features (default)
         run: |
           set -euo pipefail

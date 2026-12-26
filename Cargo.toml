@@ -31,6 +31,7 @@ desktop = [
     "shader_support",
     "native_shaders",
     "animated_textures",
+    "gamepad",
 ]
 desktop_clickgui = [
     "world_download",
@@ -104,7 +105,7 @@ budget = []
 
 mobile_ui = ["bevy/touch"]
 
-gamepad = ["bevy/gamepad"]
+gamepad = ["bevy/bevy_gilrs"]
 
 click_gui = ["dep:sha2"]
 
