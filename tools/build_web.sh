@@ -498,7 +498,7 @@ echo
 echo "symbols:   $SYMBOLS   (keep it, do not upload it)"
 echo "serve it:  tools/rs_tool.sh serve_web $DIST 8080"
 echo "deploy it: upload $DIST as the site root; index.html needs nothing else"
-echo "pack it:   python3 tools/pack_single_html.py $DIST   (writes dist/$RELEASE)"
+echo "pack it:   tools/rs_tool.sh pack_single_html $DIST   (writes dist/$RELEASE)"
 if (( ! HARDEN )); then
   echo "publish:   rebuild with --harden first"
 fi

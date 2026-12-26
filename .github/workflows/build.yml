@@ -201,7 +201,7 @@ jobs:
           NAME: ${{ matrix.preset }}
         run: |
           tools/build_web.sh --harden --features "$NAME"
-          python3 tools/pack_single_html.py "web-output/$NAME/site"
+          tools/rs_tool.sh pack_single_html "web-output/$NAME/site"
 
       - uses: actions/upload-artifact@v4
         with:
