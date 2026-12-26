@@ -780,7 +780,7 @@ mod tests {
         let mut pad = pad_in_world();
         pad.advance([Start, RightTrigger2], STILL, true);
         assert_eq!(pad.wants(ON_FOOT, DEFAULT), (vec![Action::Attack], true));
-        pad.advance([Start, LeftTrigger2, DPadDown, East], STILL, true);
+        pad.advance([Start, LeftTrigger2, DPadDown, DPadLeft], STILL, true);
         assert_eq!(
             pad.wants(ON_FOOT, DEFAULT),
             (vec![Action::Use, Action::PickItem, Action::Drop], false)

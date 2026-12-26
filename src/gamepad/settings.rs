@@ -228,10 +228,10 @@ pub(crate) const ACTIONS: [ActionDef; 15] = [
     def(PadAction::Sprint, "sprint", GamepadButton::LeftThumb),
     def(PadAction::Attack, "attack", GamepadButton::RightTrigger2),
     def(PadAction::Use, "use", GamepadButton::LeftTrigger2),
-    def(PadAction::PickBlock, "pickBlock", GamepadButton::DPadDown),
+    def(PadAction::PickBlock, "pickBlock", GamepadButton::DPadLeft),
     def(PadAction::Inventory, "inventory", GamepadButton::North),
     def(PadAction::SwapOffhand, "swapOffhand", GamepadButton::West),
-    def(PadAction::Drop, "drop", GamepadButton::East),
+    def(PadAction::Drop, "drop", GamepadButton::DPadDown),
     def(
         PadAction::HotbarPrevious,
         "hotbarPrevious",
@@ -242,9 +242,9 @@ pub(crate) const ACTIONS: [ActionDef; 15] = [
         "hotbarNext",
         GamepadButton::RightTrigger,
     ),
-    def(PadAction::Perspective, "perspective", GamepadButton::DPadUp),
-    def(PadAction::Chat, "chat", GamepadButton::DPadRight),
-    def(PadAction::PlayerList, "playerList", GamepadButton::Select),
+    def(PadAction::Perspective, "perspective", GamepadButton::Select),
+    def(PadAction::Chat, "chat", GamepadButton::DPadUp),
+    def(PadAction::PlayerList, "playerList", GamepadButton::DPadRight),
     def(PadAction::Pause, "pause", GamepadButton::Start),
 ];
 
@@ -478,10 +478,20 @@ mod tests {
     }
 
     #[test]
+    fn default_bindings_follow_horizon_controller_layout() {
+        let p = Profile::DEFAULT;
+        assert_eq!(p.button(PadAction::PickBlock), GamepadButton::DPadLeft);
+        assert_eq!(p.button(PadAction::Drop), GamepadButton::DPadDown);
+        assert_eq!(p.button(PadAction::Perspective), GamepadButton::Select);
+        assert_eq!(p.button(PadAction::Chat), GamepadButton::DPadUp);
+        assert_eq!(p.button(PadAction::PlayerList), GamepadButton::DPadRight);
+    }
+
+    #[test]
     fn binding_a_taken_button_swaps_the_two_actions() {
         let mut profile = Profile::DEFAULT;
-        profile.bind(PadAction::Jump, GamepadButton::East);
-        assert_eq!(profile.button(PadAction::Jump), GamepadButton::East);
+        profile.bind(PadAction::Jump, GamepadButton::DPadDown);
+        assert_eq!(profile.button(PadAction::Jump), GamepadButton::DPadDown);
         assert_eq!(profile.button(PadAction::Drop), GamepadButton::South);
 
         profile.bind(PadAction::Chat, GamepadButton::DPadLeft);
@@ -557,7 +567,7 @@ mod tests {
         assert_eq!(first.move_deadzone_pct, MOVE_DEADZONE.1 as u32);
         assert_eq!(first.look_curve_tenths, LOOK_CURVE.0 as u32);
         assert_eq!(first.button(PadAction::Drop), GamepadButton::South);
-        assert_eq!(first.button(PadAction::Jump), GamepadButton::East);
+        assert_eq!(first.button(PadAction::Jump), GamepadButton::DPadDown);
         assert_eq!(store.profiles[1], Profile::DEFAULT);
     }
 
