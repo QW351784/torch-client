@@ -2253,7 +2253,9 @@ pub(super) fn handle_keybinds(
     }
 
     if drop_clicks > 0 {
-        let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+        let ctrl = keys.pressed(KeyCode::ControlLeft)
+            || keys.pressed(KeyCode::ControlRight)
+            || state.keybinds.pad.drop_stack;
         let drop = if ctrl {
             DropRequest::HeldStack
         } else {

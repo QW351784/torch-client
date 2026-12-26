@@ -71,6 +71,11 @@ const CURSOR_HEIGHTS_PER_SEC: f32 = 0.9;
 const CURSOR_STEP: f32 = 18.0;
 const STEP_REPEAT_DELAY: f32 = 0.35;
 const STEP_REPEAT: f32 = 0.09;
+/// Horizon's controller drop: a tap throws one item; holding repeats after this delay.
+const DROP_REPEAT_DELAY: f32 = 0.35;
+const DROP_REPEAT: f32 = 0.09;
+/// After holding drop this long each repeat throws what is left of the stack.
+const DROP_STACK_HOLD: f32 = 1.0;
 const SCROLL_NOTCHES_PER_SEC: f32 = 14.0;
 
 fn read_pads<'a>(
@@ -154,6 +159,9 @@ pub(crate) struct Pad {
     cursor: Option<Vec2>,
     next_step: f32,
     scroll: f32,
+    drop_since: Option<f32>,
+    drop_next: f32,
+    drop_stack: bool,
 }
 
 impl Pad {
@@ -205,8 +213,13 @@ impl Pad {
     }
 
     fn wants(&mut self, modes: Modes, map: &Profile) -> (Vec<Action>, bool) {
+        self.wants_at(modes, map, 0.0)
+    }
+
+    fn wants_at(&mut self, modes: Modes, map: &Profile, now: f32) -> (Vec<Action>, bool) {
         if !self.in_world {
             self.sprint = false;
+            self.drop_since = None;
             return (Vec::new(), self.just(CLOSE));
         }
 
@@ -237,6 +250,27 @@ impl Pad {
         };
 
         let down = |action: PadAction| self.down([map.button(action)]);
+        let drop_button = [map.button(PadAction::Drop)];
+        let drop_down = self.down(drop_button);
+        let drop_just = self.just(drop_button);
+        let (drop_emit, drop_stack) = if !drop_down {
+            self.drop_since = None;
+            (false, false)
+        } else if drop_just {
+            self.drop_since = Some(now);
+            self.drop_next = now + DROP_REPEAT_DELAY;
+            (true, false)
+        } else if let Some(since) = self.drop_since {
+            if now >= self.drop_next {
+                self.drop_next = now + DROP_REPEAT;
+                (true, now - since >= DROP_STACK_HOLD)
+            } else {
+                (false, false)
+            }
+        } else {
+            (false, false)
+        };
+        self.drop_stack = drop_stack;
         let held = [
             (self.walk.forward, Action::Forward),
             (self.walk.back, Action::Back),
@@ -250,7 +284,7 @@ impl Pad {
             (down(PadAction::PickBlock), Action::PickItem),
             (down(PadAction::Inventory), Action::Inventory),
             (down(PadAction::SwapOffhand), Action::SwapOffhand),
-            (down(PadAction::Drop), Action::Drop),
+            (drop_emit, Action::Drop),
             (down(PadAction::Perspective), Action::TogglePerspective),
             (down(PadAction::Chat), Action::Chat),
             (down(PadAction::PlayerList), Action::PlayerList),
@@ -336,6 +370,7 @@ pub(crate) fn register(app: &mut App) {
 }
 
 fn pad_keys(
+    time: Res<Time>,
     gamepads: Query<&Gamepad>,
     touches: Option<Res<Touches>>,
     mut lifecycle: bevy::ecs::message::MessageReader<bevy::window::AppLifecycle>,
@@ -389,8 +424,9 @@ fn pad_keys(
         toggle_sprint: state.options.toggle_sprint,
         hold_sneak: state.options.touch_sneak == crate::gui::TouchSneak::Hold,
     };
-    let (actions, back) = pad.wants(modes, &profile);
+    let (actions, back) = pad.wants_at(modes, &profile, time.elapsed_secs());
     feed(&mut state.keybinds.pad, &actions, back);
+    state.keybinds.pad.drop_stack = pad.drop_stack;
 }
 
 fn pad_play(
@@ -838,6 +874,27 @@ mod tests {
         let total: f32 = (0..60).map(|_| pad.scroll(&up, 1.0 / 60.0, DEFAULT)).sum();
         assert!((total - SCROLL_NOTCHES_PER_SEC).abs() <= 1.0);
         assert!(total > 0.0);
+    }
+
+    #[test]
+    fn holding_drop_repeats_and_drops_the_stack_after_a_second() {
+        let mut pad = pad_in_world();
+        pad.advance([DPadDown], STILL, true);
+        let (actions, _) = pad.wants_at(ON_FOOT, &Profile::DEFAULT, 10.0);
+        assert!(actions.contains(&Action::Drop));
+        assert!(!pad.drop_stack);
+        let (actions, _) = pad.wants_at(ON_FOOT, &Profile::DEFAULT, 10.3);
+        assert!(!actions.contains(&Action::Drop));
+        let (actions, _) = pad.wants_at(ON_FOOT, &Profile::DEFAULT, 10.36);
+        assert!(actions.contains(&Action::Drop));
+        assert!(!pad.drop_stack);
+        let (actions, _) = pad.wants_at(ON_FOOT, &Profile::DEFAULT, 11.01);
+        assert!(actions.contains(&Action::Drop));
+        assert!(pad.drop_stack);
+        pad.advance([], STILL, true);
+        let (actions, _) = pad.wants_at(ON_FOOT, &Profile::DEFAULT, 11.02);
+        assert!(!actions.contains(&Action::Drop));
+        assert!(!pad.drop_stack);
     }
 
     #[test]

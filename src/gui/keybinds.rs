@@ -471,6 +471,8 @@ pub const HOTBAR: [Action; 9] = [
 pub struct PadInput {
     pub held: ButtonInput<Action>,
     pub back: bool,
+    /// The pad's drop button has been held long enough to drop the whole stack.
+    pub drop_stack: bool,
 }
 
 #[derive(Clone, Debug)]
