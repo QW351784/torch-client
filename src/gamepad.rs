@@ -249,7 +249,6 @@ impl Pad {
             self.sprint
         };
 
-        let down = |action: PadAction| self.down([map.button(action)]);
         let drop_button = [map.button(PadAction::Drop)];
         let drop_down = self.down(drop_button);
         let drop_just = self.just(drop_button);
@@ -271,6 +270,7 @@ impl Pad {
             (false, false)
         };
         self.drop_stack = drop_stack;
+        let down = |action: PadAction| self.down([map.button(action)]);
         let held = [
             (self.walk.forward, Action::Forward),
             (self.walk.back, Action::Back),
