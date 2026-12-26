@@ -218,7 +218,7 @@ else
   echo "==> $("$WASM_OPT" --version) -O3 -g, from $(command -v "$WASM_OPT")"
   if "$WASM_OPT" -O3 -g "$WASM_OUT" -o "$WASM_OUT.opt"; then
     mv "$WASM_OUT.opt" "$WASM_OUT"
-    python3 tools/wasm_repair.py "$WASM_OUT"
+    tools/rs_tool.sh wasm_repair "$WASM_OUT"
   else
     rm -f "$WASM_OUT.opt"
     echo "    wasm-opt failed; shipping the module as cargo left it"
@@ -235,27 +235,27 @@ fi
 mark "wasm-opt"
 
 echo "==> shaders"
-python3 tools/wgsl_strip.py "$WASM_OUT"
+tools/rs_tool.sh wgsl_strip "$WASM_OUT"
 mark "shaders"
 
 echo "==> symbols"
-python3 tools/wasm_symbols.py dump "$WASM_OUT" "$STAGED_SYMBOLS"
-python3 tools/wasm_symbols.py strip "$WASM_OUT"
+tools/rs_tool.sh wasm_symbols dump "$WASM_OUT" "$STAGED_SYMBOLS"
+tools/rs_tool.sh wasm_symbols strip "$WASM_OUT"
 if (( SEED )); then
-  python3 tools/wasm_symbols.py strip "$SEED_WASM_OUT"
+  tools/rs_tool.sh wasm_symbols strip "$SEED_WASM_OUT"
 fi
 mark "symbols + strip"
 
 if (( HARDEN )); then
   echo "==> scrub"
-  python3 tools/wasm_scrub.py "$WASM_OUT"
+  tools/rs_tool.sh wasm_scrub "$WASM_OUT"
 else
   echo "==> scrub: skipped, pass --harden for a build to publish"
 fi
 mark "scrub"
 
 echo "==> verify"
-python3 tools/wasm_verify.py "$WASM_OUT"
+tools/rs_tool.sh wasm_verify "$WASM_OUT"
 mark "verify"
 
 echo "==> js"
