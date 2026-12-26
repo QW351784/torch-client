@@ -200,6 +200,45 @@ const PANELS: &[Panel] = &[
         label: Key::of("modmsg.hud_panel.effects"),
         draw: super::extra_hud::draw_effects,
     },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/coords",
+            label: "",
+            w: super::extra_hud::COORDS_W,
+            h: super::extra_hud::WIDGET_H,
+            anchor: Anchor::TopLeft,
+            offset: Vec2::new(2.0, 201.0),
+        },
+        label: Key::of("modmsg.hud_panel.coords"),
+        draw: super::extra_hud::draw_coords,
+    },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/fps",
+            label: "",
+            w: super::extra_hud::FPS_W,
+            h: super::extra_hud::WIDGET_H,
+            anchor: Anchor::TopLeft,
+            offset: Vec2::new(2.0, 230.0),
+        },
+        label: Key::of("modmsg.hud_panel.fps"),
+        draw: super::extra_hud::draw_fps,
+    },
+    Panel {
+        module: Id::ExtraHud,
+        def: ModPanel {
+            key: "mod:builtin.extra_hud/cps",
+            label: "",
+            w: super::extra_hud::CPS_W,
+            h: super::extra_hud::WIDGET_H,
+            anchor: Anchor::TopLeft,
+            offset: Vec2::new(2.0, 250.0),
+        },
+        label: Key::of("modmsg.hud_panel.cps"),
+        draw: super::extra_hud::draw_cps,
+    },
 ];
 #[cfg(not(feature = "click_gui"))]
 const PANELS: &[Panel] = &[];

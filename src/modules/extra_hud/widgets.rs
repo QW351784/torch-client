@@ -326,6 +326,29 @@ pub const HELD_H: f32 = 18.0;
 pub const COMBO_W: f32 = 76.0;
 pub const REACH_W: f32 = 76.0;
 pub const EFFECTS_W: f32 = 148.0;
+pub const FPS_W: f32 = 58.0;
+pub const COORDS_W: f32 = 118.0;
+pub const CPS_W: f32 = 70.0;
+
+/// Block coordinates as F3/Horizon show them: the player's feet position, floored.
+pub fn block_coords(pos: [f64; 3]) -> [i32; 3] {
+    pos.map(|v| v.floor() as i32)
+}
+
+/// Horizontal facing for Torch's camera yaw, matching the built-in Direction HUD.
+pub fn facing_from_camera_yaw(yaw: f32) -> &'static str {
+    let idx = (yaw / 90.0 + 0.5).floor() as i32;
+    match idx.rem_euclid(4) {
+        0 => "north",
+        1 => "west",
+        2 => "south",
+        _ => "east",
+    }
+}
+
+pub fn fps_round(fps: f32) -> u32 {
+    fps.max(0.0).round() as u32
+}
 
 /// Whether the text effect HUD replaces the vanilla effect icons.
 /// Mirrors Horizon's `hud.effects`: only active when the module and panel toggle are on,
@@ -352,6 +375,52 @@ pub fn effect_lines(
             )
         })
         .collect()
+}
+
+pub fn draw_fps(p: &mut Painter, snap: &Snapshot) {
+    if !store().flag(setting::FPS) {
+        return;
+    }
+    let mut panel = TextPanel::new(p, FPS_W);
+    panel.text(
+        &crate::lang::trf!("modmsg.hud_widget.fps", fps_round(snap.fps)),
+        TEXT_RGB,
+    );
+}
+
+pub fn draw_coords(p: &mut Painter, snap: &Snapshot) {
+    if !store().flag(setting::COORDS) || snap.reduced_debug_info {
+        return;
+    }
+    let [x, y, z] = block_coords(snap.feet_pos);
+    let face = facing_from_camera_yaw(snap.camera_yaw);
+    let face_name = match face {
+        "north" => crate::lang::tr!("modmsg.hud_widget.direction.north"),
+        "south" => crate::lang::tr!("modmsg.hud_widget.direction.south"),
+        "west" => crate::lang::tr!("modmsg.hud_widget.direction.west"),
+        _ => crate::lang::tr!("modmsg.hud_widget.direction.east"),
+    };
+    let mut panel = TextPanel::new(p, COORDS_W);
+    panel.text(
+        &crate::lang::trf!("modmsg.hud_widget.coords", x, y, z),
+        TEXT_RGB,
+    );
+    panel.text(
+        &crate::lang::trf!("modmsg.hud_widget.facing", face_name),
+        TEXT_RGB,
+    );
+}
+
+pub fn draw_cps(p: &mut Painter, _snap: &Snapshot) {
+    if !store().flag(setting::CPS) {
+        return;
+    }
+    let (left, right) = crate::modules::keystrokes::click_rates();
+    let mut panel = TextPanel::new(p, CPS_W);
+    panel.text(
+        &crate::lang::trf!("modmsg.hud_widget.cps", left, right),
+        TEXT_RGB,
+    );
 }
 
 pub fn draw_effects(p: &mut Painter, snap: &Snapshot) {
@@ -468,6 +537,18 @@ pub fn draw_reach(p: &mut Painter, _snap: &Snapshot) {
         let held = held_count(&hotbar, &menu, 0).unwrap();
         assert_eq!(held.total, 3);
         assert_eq!(held.stack.item, "arrow");
+    }
+
+    #[test]
+    fn hud_info_fps_coords_and_facing_helpers() {
+        assert_eq!(fps_round(59.6), 60);
+        assert_eq!(fps_round(-1.0), 0);
+        assert_eq!(block_coords([1.9, 64.0, -0.1]), [1, 64, -1]);
+        assert_eq!(facing_from_camera_yaw(0.0), "north");
+        assert_eq!(facing_from_camera_yaw(90.0), "west");
+        assert_eq!(facing_from_camera_yaw(180.0), "south");
+        assert_eq!(facing_from_camera_yaw(270.0), "east");
+        assert_eq!(facing_from_camera_yaw(-450.0), "east");
     }
 
     #[test]

@@ -117,6 +117,8 @@ pub struct HudInfo {
     pub freecam: bool,
     pub status: Option<std::sync::Arc<str>>,
     pub fps: f32,
+    /// Server/gamerule `reducedDebugInfo`: hide coordinates and facing like F3 does.
+    pub reduced_debug_info: bool,
     pub in_world: bool,
     pub runtime: crate::diag::Runtime,
     pub frame_history: VecDeque<f32>,
@@ -272,11 +274,12 @@ pub fn draw(
     let mut put = |id: ElementId, l: Line| lines[id.index()] = Some(l);
 
     let gamemode = gamemode_name(info.gamemode);
+    let show_coords = hud.shown(ElementId::Coords) && !info.reduced_debug_info;
     let fixed_tag =
         hud.place(ElementId::Gamemode) == Place::Fixed && hud.shown(ElementId::Gamemode);
-    let inline_tag = fixed_tag && hud.shown(ElementId::Coords);
+    let inline_tag = fixed_tag && show_coords;
     let lone_tag = fixed_tag && !inline_tag;
-    if hud.shown(ElementId::Coords) {
+    if show_coords {
         let mut l = line(
             format!(
                 "XYZ: {:.2} / {:.2} / {:.2}",
@@ -297,7 +300,7 @@ pub fn draw(
         let w = width("[") + widest_gamemode + width("]");
         put(ElementId::Gamemode, line(format!("[{gamemode}]"), GOLD, w));
     }
-    if hud.shown(ElementId::Direction) {
+    if hud.shown(ElementId::Direction) && !info.reduced_debug_info {
         let text = |d: Direction| format!("Direction: {} ({})", d.name(), facing_towards(d));
         let w =
             width("Direction: ")

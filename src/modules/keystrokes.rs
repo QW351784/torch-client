@@ -48,7 +48,13 @@ impl State {
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 /// Record the current frame's keyboard and mouse state for the HUD panel.
-pub fn update(keys: &ButtonInput<KeyCode>, buttons: &ButtonInput<MouseButton>, now: f32) {
+/// Clicks only count while playing with no screen open, as Horizon's CPS widgets do.
+pub fn update(
+    keys: &ButtonInput<KeyCode>,
+    buttons: &ButtonInput<MouseButton>,
+    now: f32,
+    playing: bool,
+) {
     let mut guard = STATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -60,13 +66,24 @@ pub fn update(keys: &ButtonInput<KeyCode>, buttons: &ButtonInput<MouseButton>, n
     st.space = keys.pressed(KeyCode::Space);
     st.left = buttons.pressed(MouseButton::Left);
     st.right = buttons.pressed(MouseButton::Right);
-    if buttons.just_pressed(MouseButton::Left) {
-        st.left_clicks.push(now);
-    }
-    if buttons.just_pressed(MouseButton::Right) {
-        st.right_clicks.push(now);
+    if playing {
+        if buttons.just_pressed(MouseButton::Left) {
+            st.left_clicks.push(now);
+        }
+        if buttons.just_pressed(MouseButton::Right) {
+            st.right_clicks.push(now);
+        }
     }
     st.prune(now);
+}
+
+/// Left and right clicks in the last second, shared with ExtraHud's CPS widget.
+pub fn click_rates() -> (u32, u32) {
+    let mut guard = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let st = guard.get_or_insert_with(State::default);
+    (st.left_clicks.len() as u32, st.right_clicks.len() as u32)
 }
 
 fn draw_key(p: &mut Painter, x: f32, y: f32, w: f32, h: f32, label: &str, pressed: bool) {
@@ -137,7 +154,7 @@ mod tests {
         keys.press(KeyCode::Space);
         let mut buttons = ButtonInput::<MouseButton>::default();
         buttons.press(MouseButton::Left);
-        update(&keys, &buttons, 10.0);
+        update(&keys, &buttons, 10.0, true);
         {
             let guard = STATE.lock().unwrap();
             let st = guard.as_ref().unwrap();
@@ -147,17 +164,37 @@ mod tests {
         }
         // Half a second later: still recent. Bevy clears just-pressed each frame.
         buttons.clear();
-        update(&keys, &buttons, 10.5);
+        update(&keys, &buttons, 10.5, true);
         assert_eq!(STATE.lock().unwrap().as_ref().unwrap().left_clicks.len(), 1);
         // More than a second later without new clicks: pruned.
         update(
             &ButtonInput::<KeyCode>::default(),
             &ButtonInput::<MouseButton>::default(),
             11.5,
+            true,
         );
         let guard = STATE.lock().unwrap();
         let st = guard.as_ref().unwrap();
         assert!(!st.w && !st.left);
         assert!(st.left_clicks.is_empty());
+        drop(guard);
+
+        // A click with a screen open is not counted.
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+        update(&ButtonInput::<KeyCode>::default(), &buttons, 12.0, false);
+        assert_eq!(click_rates(), (0, 0));
+        // A click while playing is counted and pruned after one second.
+        buttons.clear();
+        buttons.press(MouseButton::Right);
+        update(&ButtonInput::<KeyCode>::default(), &buttons, 12.1, true);
+        assert_eq!(click_rates(), (0, 1));
+        update(
+            &ButtonInput::<KeyCode>::default(),
+            &ButtonInput::<MouseButton>::default(),
+            13.2,
+            true,
+        );
+        assert_eq!(click_rates(), (0, 0));
     }
 }

@@ -8,10 +8,11 @@ use crate::session::SlotStack;
 
 mod widgets;
 pub use widgets::{
-    CLOCK_W, COMBO_W, EFFECTS_W, HELD_H, HELD_W, HeldCount, PING_W, REACH_W, SERVER_W, SPEED_W,
-    WIDGET_H, draw_clock, draw_combo, draw_effects, draw_held, draw_ping, draw_reach, draw_server,
-    draw_speed, effect_lines, effects_enabled, held_count, note_attack, note_damage, note_reach,
-    reset_combat,
+    CLOCK_W, COMBO_W, COORDS_W, CPS_W, EFFECTS_W, FPS_W, HELD_H, HELD_W, HeldCount, PING_W,
+    REACH_W, SERVER_W, SPEED_W, WIDGET_H, block_coords, draw_clock, draw_combo, draw_coords,
+    draw_cps, draw_effects, draw_fps, draw_held, draw_ping, draw_reach, draw_server, draw_speed,
+    effect_lines, effects_enabled, facing_from_camera_yaw, fps_round, held_count, note_attack,
+    note_damage, note_reach, reset_combat,
 };
 
 options! {

@@ -1701,7 +1701,7 @@ fn collect_hud_info(
         )),
         _ => None,
     };
-    let (status, profiling, active_effects) = if hud_visible || prof.shown {
+    let (status, profiling, active_effects, reduced_debug_info) = if hud_visible || prof.shown {
         let s = {
             crate::prof_span!("hud:lock");
             shared.0.lock().unwrap()
@@ -1727,9 +1727,10 @@ fn collect_hud_info(
             } else {
                 Vec::new()
             },
+            s.session.server_info.reduced_debug_info.unwrap_or(false),
         )
     } else {
-        (None, None, Vec::new())
+        (None, None, Vec::new(), false)
     };
     if let Some(projector) = &projector {
         collect_own_tag(&view, &camera_view, projector, &mut nametags);
@@ -1846,6 +1847,7 @@ fn collect_hud_info(
         freecam: camera_view.free(),
         status,
         fps: fps_now,
+        reduced_debug_info,
         in_world,
         runtime,
         frame_history,

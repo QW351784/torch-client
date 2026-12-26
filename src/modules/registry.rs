@@ -1981,6 +1981,12 @@ modules! {
             Toggle { on: false };
         EFFECTS: "Active effects", "Show active potion effects with their level and time left as a text HUD panel instead of vanilla icons",
             Toggle { on: false };
+        FPS: "FPS", "Show the smoothed frame rate as a text HUD panel",
+            Toggle { on: false };
+        COORDS: "Coordinates", "Show your block position and facing direction as a text HUD panel; hidden while the server restricts debug info",
+            Toggle { on: false };
+        CPS: "Clicks per second", "Show left and right mouse clicks per second while playing, without any screen open",
+            Toggle { on: false };
     }
 
     Fullbright / fullbright: Render, Legit,

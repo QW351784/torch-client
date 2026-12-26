@@ -137,6 +137,8 @@ pub fn draw(
                 Default::default()
             },
             latency: s.session.tab_list.own_latency,
+            fps: state.hud.fps,
+            reduced_debug_info: s.session.server_info.reduced_debug_info.unwrap_or(false),
             server_address: s.session.current_address.clone(),
             held_count: (!state.screen.is_modal())
                 .then(|| {

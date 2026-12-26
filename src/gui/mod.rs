@@ -2306,6 +2306,10 @@ pub struct Snapshot {
     pub tab_list: std::sync::Arc<crate::client::tablist::TabList>,
     /// Latency the server reports for the local player (multiplayer player list).
     pub latency: Option<i32>,
+    /// Smoothed frames per second, for the ExtraHud FPS widget.
+    pub fps: f32,
+    /// Whether the server restricts F3-style debug information (`reducedDebugInfo`).
+    pub reduced_debug_info: bool,
     /// Address of the connected multiplayer server; `None` in singleplayer.
     pub server_address: Option<String>,
     /// Held-item count for the ExtraHud widget.

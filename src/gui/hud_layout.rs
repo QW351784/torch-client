@@ -113,13 +113,16 @@ elements! {
     ModPanel14 = "mod_panel_14", Key::of("hud_editor.element.mod_panel"), Extras;
     ModPanel15 = "mod_panel_15", Key::of("hud_editor.element.mod_panel"), Extras;
     ModPanel16 = "mod_panel_16", Key::of("hud_editor.element.mod_panel"), Extras;
+    ModPanel17 = "mod_panel_17", Key::of("hud_editor.element.mod_panel"), Extras;
+    ModPanel18 = "mod_panel_18", Key::of("hud_editor.element.mod_panel"), Extras;
+    ModPanel19 = "mod_panel_19", Key::of("hud_editor.element.mod_panel"), Extras;
 }
 
-// 14 built-in module panels plus three slots reserved for Lua mod panels and
-// touch buttons, matching the capacity available before the effects panel.
-pub const MOD_PANELS: usize = 17;
+// 17 built-in module panels plus three slots reserved for Lua mod panels and
+// touch buttons, preserving the Lua capacity of 3 panels/touch buttons.
+pub const MOD_PANELS: usize = 20;
 const _: () =
-    assert!(ElementId::ModPanel16 as usize + 1 == ElementId::ModPanel0 as usize + MOD_PANELS);
+    assert!(ElementId::ModPanel19 as usize + 1 == ElementId::ModPanel0 as usize + MOD_PANELS);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct ModPanel {
