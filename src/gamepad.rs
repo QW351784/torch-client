@@ -470,8 +470,8 @@ pub(crate) fn draw_cursor(p: &mut Painter, at: Vec2) {
 mod tests {
     use super::*;
     use GamepadButton::{
-        DPadDown, DPadRight, East, LeftThumb, LeftTrigger, LeftTrigger2, North, RightThumb,
-        RightTrigger2, South, Start,
+        DPadDown, DPadLeft, DPadRight, East, LeftThumb, LeftTrigger, LeftTrigger2, North,
+        RightThumb, RightTrigger2, South, Start,
     };
     use bevy::input::gamepad::GamepadAxis;
 
