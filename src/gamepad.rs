@@ -67,7 +67,14 @@ const DPAD: [GamepadButton; 4] = [
     GamepadButton::DPadRight,
 ];
 
-const DIAGONAL: f32 = 0.383;
+/// Horizon's stick keys: tilt past this fraction of the radial deadzone-rescaled travel.
+const KEY_TILT: f32 = 0.3;
+/// Keys already held stay held down to this tilt (5% hysteresis).
+const KEY_TILT_MARGIN: f32 = 0.05;
+/// Eight-way sector edge: tan(22.5°).
+const SECTOR_EDGE: f32 = 0.414_213_57;
+/// Keep the previous heading within cos(25.5°), a 3° margin around sector edges.
+const SECTOR_KEEP_COS: f32 = 0.902_585_3;
 const LOOK_DEGREES_PER_SEC: Vec2 = Vec2::new(220.0, 140.0);
 const CURSOR_HEIGHTS_PER_SEC: f32 = 0.9;
 const CURSOR_STEP: f32 = 18.0;
@@ -117,18 +124,71 @@ fn button_down(gamepad: &Gamepad, button: GamepadButton, profile: &Profile) -> b
     }
 }
 
-fn stick_walk(stick: Vec2, deadzone: f32) -> Walk {
+/// Radial deadzone with rescaling to the full 0..1 range. `stick` is in screen axes
+/// (x right, y down); the result is also in screen axes.
+fn stick_move_vector(stick: Vec2, deadzone: f32) -> Option<Vec2> {
     let len = stick.length();
-    if len < deadzone {
+    if !len.is_finite() || deadzone >= 1.0 || len <= deadzone {
+        return None;
+    }
+    let scaled = ((len - deadzone) / (1.0 - deadzone)).min(1.0);
+    let v = stick / len * scaled;
+    (v != Vec2::ZERO && v.x.is_finite() && v.y.is_finite()).then_some(v)
+}
+
+impl Walk {
+    /// Unit heading in screen axes from the held direction keys.
+    fn heading(self) -> Option<Vec2> {
+        let x = self.right as i32 as f32 - self.left as i32 as f32;
+        let y = self.back as i32 as f32 - self.forward as i32 as f32;
+        let v = Vec2::new(x, y);
+        (v != Vec2::ZERO).then(|| v.normalize())
+    }
+}
+
+fn sector_keys(v: Vec2) -> Walk {
+    let along = v.y.abs() > SECTOR_EDGE * v.x.abs();
+    let across = v.x.abs() > SECTOR_EDGE * v.y.abs();
+    Walk {
+        forward: along && v.y < 0.0,
+        back: along && v.y > 0.0,
+        left: across && v.x < 0.0,
+        right: across && v.x > 0.0,
+    }
+}
+
+fn eight_direction_keys(v: Vec2) -> Walk {
+    if v.length() < KEY_TILT {
         return Walk::default();
     }
-    let dir = stick / len;
-    Walk {
-        forward: dir.y < -DIAGONAL,
-        back: dir.y > DIAGONAL,
-        left: dir.x < -DIAGONAL,
-        right: dir.x > DIAGONAL,
+    sector_keys(v)
+}
+
+fn eight_direction_keys_held(v: Vec2, previous: Walk) -> Walk {
+    if previous == Walk::default() {
+        return eight_direction_keys(v);
     }
+    let len = v.length();
+    if len < KEY_TILT - KEY_TILT_MARGIN {
+        return Walk::default();
+    }
+    if let Some(heading) = previous.heading()
+        && v.dot(heading) / len >= SECTOR_KEEP_COS
+    {
+        return previous;
+    }
+    sector_keys(v)
+}
+
+fn stick_walk(stick: Vec2, deadzone: f32) -> Walk {
+    stick_walk_held(stick, deadzone, Walk::default())
+}
+
+fn stick_walk_held(stick: Vec2, deadzone: f32, previous: Walk) -> Walk {
+    let Some(v) = stick_move_vector(stick, deadzone) else {
+        return Walk::default();
+    };
+    eight_direction_keys_held(v, previous)
 }
 
 fn curve(stick: Vec2, profile: &Profile) -> Vec2 {
@@ -225,6 +285,36 @@ impl Pad {
         self.wants_at(modes, map, 0.0)
     }
 
+    /// Whether the left stick may move the player this frame. The radial menu frees
+    /// the left stick only when it is not the stick aiming the menu (right-stick radial,
+    /// or either-stick radial currently using the right stick).
+    fn move_allowed(&self) -> bool {
+        if !self.in_world {
+            return false;
+        }
+        let radial_open = self.radial.is_open() || self.radial_swallow;
+        if !radial_open {
+            return true;
+        }
+        if self.radial_swallow {
+            return false;
+        }
+        match self.radial_cfg.stick {
+            RadialStick::Right => true,
+            RadialStick::Left => false,
+            RadialStick::Either => self.radial_stick_active != 0,
+        }
+    }
+
+    /// Analog stick movement in `[left, forward]` axes after radial deadzone rescaling.
+    fn analog_move(&self, map: &Profile) -> Option<[f32; 2]> {
+        if !self.move_allowed() {
+            return None;
+        }
+        let stick = stick_move_vector(self.axes.left, map.move_deadzone())?;
+        Some([-stick.x, -stick.y])
+    }
+
     fn wants_at(&mut self, modes: Modes, map: &Profile, now: f32) -> (Vec<Action>, bool) {
         if !self.in_world {
             self.sprint = false;
@@ -234,9 +324,7 @@ impl Pad {
 
         let radial_open = self.radial.is_open() || self.radial_swallow;
         let normal = !radial_open;
-        let move_ok = !radial_open
-            || (!self.radial_swallow
-                && matches!(self.radial_cfg.stick, RadialStick::Right));
+        let move_ok = self.move_allowed();
         let sneak_button = [map.button(PadAction::Sneak)];
         let sprint_button = [map.button(PadAction::Sprint)];
         let hold_sneak = modes.flying || modes.hold_sneak;
@@ -528,8 +616,11 @@ fn pad_keys(
         )
     };
     let (pressed, axes) = read_pads(gamepads.iter(), &profile);
-    let walk = stick_walk(axes.left, profile.move_deadzone());
+    let deadzone = profile.move_deadzone();
+    let analog_stick = stick_move_vector(axes.left, deadzone);
+    let walk = stick_walk_held(axes.left, deadzone, pad.walk);
     if !pressed.is_empty()
+        || analog_stick.is_some()
         || walk != Walk::default()
         || axes.right.length() > profile.look_deadzone()
     {
@@ -564,6 +655,7 @@ fn pad_keys(
     let (actions, back) = pad.wants_at(modes, &profile, now);
     feed(&mut state.keybinds.pad, &actions, back);
     state.keybinds.pad.drop_stack = pad.drop_stack;
+    state.keybinds.pad.analog = pad.analog_move(&profile);
 }
 
 fn pad_play(
@@ -777,6 +869,43 @@ mod tests {
     }
 
     #[test]
+    fn the_stick_reports_analog_travel_after_the_deadzone() {
+        assert_eq!(stick_move_vector(Vec2::new(0.2, 0.0), MOVE), None);
+        let half = stick_move_vector(Vec2::new(0.65, 0.0), MOVE).unwrap();
+        assert!((half.x - 0.5).abs() < 1e-4);
+        assert!(half.y.abs() < 1e-6);
+        let full = stick_move_vector(Vec2::new(1.0, 1.0), MOVE).unwrap();
+        assert!((full.length() - 1.0).abs() < 1e-4);
+        assert_eq!(
+            stick_move_vector(Vec2::new(0.0, -1.0), MOVE),
+            Some(Vec2::new(0.0, -1.0))
+        );
+    }
+
+    #[test]
+    fn the_stick_keys_keep_their_heading_and_tilt_with_hysteresis() {
+        let raw = |angle: f32, scaled: f32| {
+            let radians = angle.to_radians();
+            Vec2::new(radians.sin(), -radians.cos()) * (MOVE + scaled * (1.0 - MOVE))
+        };
+        let start = stick_walk(raw(0.0, 0.9), MOVE);
+        assert_eq!(start, FORWARD);
+        // Past the 22.5° sector edge, but inside the 3° keep margin.
+        assert_eq!(stick_walk_held(raw(24.0, 0.9), MOVE, start), FORWARD);
+        // Past the margin, the keys take the new sector.
+        assert_eq!(
+            stick_walk_held(raw(30.0, 0.9), MOVE, start),
+            Walk {
+                right: true,
+                ..FORWARD
+            }
+        );
+        // Held keys survive a drop in tilt, but release below 25%.
+        assert_eq!(stick_walk_held(raw(0.0, 0.28), MOVE, start), FORWARD);
+        assert_eq!(stick_walk_held(raw(0.0, 0.24), MOVE, start), STILL);
+    }
+
+    #[test]
     fn the_look_curve_is_slow_near_the_centre_and_full_at_the_edge() {
         let half = curve(Vec2::new(0.56, 0.0), DEFAULT);
         assert!((half.x - 0.25).abs() < 1e-4);
@@ -824,15 +953,31 @@ mod tests {
         gamepad.analog_mut().set(LeftTrigger2, 0.3);
         let read = |profile: &Profile| {
             let (pressed, axes) = read_pads([&gamepad], profile);
-            (pressed, stick_walk(axes.left, profile.move_deadzone()))
+            let deadzone = profile.move_deadzone();
+            (
+                pressed,
+                stick_walk(axes.left, deadzone),
+                stick_move_vector(axes.left, deadzone),
+            )
         };
-        assert_eq!(read(DEFAULT), (vec![], FORWARD));
+        let (pressed, walk, analog) = read(DEFAULT);
+        assert!(pressed.is_empty());
+        // Just past the deadzone: slow analog travel without a movement key yet.
+        assert_eq!(walk, STILL);
+        assert!((analog.unwrap().y + 1.0 / 7.0).abs() < 1e-4);
         let profile = Profile {
             move_deadzone_pct: 60,
             trigger_point_pct: 20,
             ..Profile::DEFAULT
         };
-        assert_eq!(read(&profile), (vec![LeftTrigger2], STILL));
+        let (pressed, walk, analog) = read(&profile);
+        assert_eq!(pressed, vec![LeftTrigger2]);
+        assert_eq!(walk, STILL);
+        assert_eq!(analog, None);
+        gamepad.analog_mut().set(GamepadAxis::LeftStickY, 0.65);
+        let (pressed, walk, _) = read(DEFAULT);
+        assert!(pressed.is_empty());
+        assert_eq!(walk, FORWARD);
     }
 
     #[test]
@@ -1104,6 +1249,57 @@ mod tests {
         assert_eq!(actions, vec![Action::PlayerList]);
         assert!(!back);
         assert!(!pad.radial.is_open());
+    }
+
+    #[test]
+    fn the_radial_menu_keeps_the_left_stick_out_of_movement_while_it_aims() {
+        let mut cfg = RadialSettings::default();
+        cfg.stick = RadialStick::Left;
+        let mut pad = pad_in_world();
+        pad.radial_cfg = cfg.clone();
+        pad.axes = Axes {
+            left: Vec2::new(0.0, -1.0),
+            right: Vec2::ZERO,
+        };
+        pad.advance([DPadRight], STILL, true);
+        let now = 1.0;
+        pad.radial_step(DEFAULT, &cfg, now);
+        assert!(pad.radial.is_open());
+        assert_eq!(pad.analog_move(DEFAULT), None);
+        let (actions, _) = pad.wants_at(ON_FOOT, DEFAULT, now);
+        assert!(!actions.contains(&Action::Forward));
+
+        pad.advance([], STILL, true);
+        pad.radial_step(DEFAULT, &cfg, now + 0.1);
+        assert!(!pad.radial.is_open());
+        // The swallow frame after closing still leaves the stick out of movement.
+        assert_eq!(pad.analog_move(DEFAULT), None);
+        pad.radial_step(DEFAULT, &cfg, now + 0.2);
+        let analog = pad.analog_move(DEFAULT).unwrap();
+        assert!(analog[0].abs() < 1e-6);
+        assert!((analog[1] - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_right_stick_radial_leaves_the_left_stick_free_to_move() {
+        let cfg = RadialSettings::default();
+        let mut pad = pad_in_world();
+        pad.radial_cfg = cfg.clone();
+        pad.advance([DPadRight], FORWARD, true);
+        pad.axes = Axes {
+            left: Vec2::new(0.0, -1.0),
+            right: Vec2::new(0.0, 1.0),
+        };
+        pad.radial_step(DEFAULT, &cfg, 1.0);
+        pad.radial_step(DEFAULT, &cfg, 1.1);
+        assert!(pad.radial.is_open());
+        let analog = pad.analog_move(DEFAULT).unwrap();
+        assert!(analog[1] > 0.99);
+        assert!(
+            pad.wants_at(ON_FOOT, DEFAULT, 1.1)
+                .0
+                .contains(&Action::Forward)
+        );
     }
 
     #[test]

@@ -12,6 +12,10 @@ pub struct ClientMovementState {
 
     pub move_direction: WalkDirection,
     pub move_vector: Vec2,
+    /// Optional analog movement vector (x = left impulse, y = forward impulse).
+    /// When present, tick_controls uses it instead of deriving move_vector from
+    /// move_direction, while move_direction still drives player_input/sprinting.
+    pub analog_move_vector: Option<Vec2>,
 
     pub auto_jump: bool,
 }

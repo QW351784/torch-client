@@ -473,6 +473,8 @@ pub struct PadInput {
     pub back: bool,
     /// The pad's drop button has been held long enough to drop the whole stack.
     pub drop_stack: bool,
+    /// Analog left-stick movement in `[left, forward]` axes, when the pad owns it.
+    pub analog: Option<[f32; 2]>,
 }
 
 #[derive(Clone, Debug)]

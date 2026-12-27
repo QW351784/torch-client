@@ -286,7 +286,13 @@ pub fn tick_controls(mut query: Query<&mut ClientMovementState, With<HasClientLo
             left_impulse -= 1.;
         }
 
-        let move_vector = Vec2::new(left_impulse, forward_impulse).normalized();
+        let move_vector = match physics_state.analog_move_vector {
+            Some(v) if v.x.is_finite() && v.y.is_finite() => {
+                let len = v.length();
+                if len > 1.0 { v.scale(1.0 / len) } else { v }
+            }
+            _ => Vec2::new(left_impulse, forward_impulse).normalized(),
+        };
         physics_state.move_vector = move_vector;
     }
 }

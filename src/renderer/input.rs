@@ -915,6 +915,20 @@ pub(crate) fn bot_movement_input(
             | (descend as u8) * MOVE_DESCEND
             | (sneak as u8) * MOVE_SNEAK,
     );
+    intent.walk_analog(if local_world() { binds.pad.analog } else { None });
+}
+
+/// Horizon feeds the analog stick to player physics in single-player; on an
+/// external server it moves by the eight-way keys from the stick instead.
+fn local_world() -> bool {
+    #[cfg(singleplayer)]
+    {
+        crate::singleplayer::backend::is_local()
+    }
+    #[cfg(not(singleplayer))]
+    {
+        false
+    }
 }
 
 pub(super) const FLY_DOUBLE_TAP_SECS: f32 = 7.0 / 20.0;

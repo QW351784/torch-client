@@ -34,6 +34,8 @@ pub struct SharedState {
     pub move_flags: u8,
     pub move_keys: u8,
     pub hand_move_keys: u8,
+    /// Analog controller movement in `[left, forward]` axes; `None` uses digital keys.
+    pub move_analog: Option<[f32; 2]>,
     pub screen_open: bool,
     pub pause_screen: bool,
     pub chat_screen: bool,
@@ -91,6 +93,7 @@ impl SharedState {
 
     pub fn clear_session(&mut self, status: String) {
         self.in_world = false;
+        self.move_analog = None;
         self.session_epoch = self.session_epoch.wrapping_add(1);
         SESSION_EPOCH.store(self.session_epoch, std::sync::atomic::Ordering::Relaxed);
         let health_epoch = self.session.health_epoch;

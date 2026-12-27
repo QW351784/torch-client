@@ -997,7 +997,7 @@ pub(crate) fn handle_tick(bot: &Client, shared: &SharedMutex) {
     let mut _old_armor = None;
     let mut _old_effects = None;
     let (
-        (flags, hand_keys),
+        (flags, hand_keys, move_analog),
         auto_jump_enabled,
         yaw,
         pitch,
@@ -1242,7 +1242,7 @@ pub(crate) fn handle_tick(bot: &Client, shared: &SharedMutex) {
         s.session.xp_level = xp_level;
         s.session.border = border;
         (
-            (s.move_keys, s.hand_move_keys),
+            (s.move_keys, s.hand_move_keys, s.move_analog),
             crate::modules::hooks::auto_jump(s.session.auto_jump),
             s.camera_yaw,
             s.camera_pitch,
@@ -1266,6 +1266,7 @@ pub(crate) fn handle_tick(bot: &Client, shared: &SharedMutex) {
         )
     };
 
+    let analog_directions = flags & 0x0f;
     let riding = crate::play::riding::tick(flags & crate::session::MOVE_JUMP != 0);
     let jump_power = riding.jump_power;
     let server_inventory = crate::play::riding::server_controlled_inventory(bot);
@@ -1537,6 +1538,7 @@ pub(crate) fn handle_tick(bot: &Client, shared: &SharedMutex) {
     if let Err(e) = bot.set_direction(sent_yaw, sent_pitch) {
         note_movement_write("the look direction", e);
     }
+    let analog = move_analog.filter(|_| (flags & 0x0f) == analog_directions);
     let drives = || crate::modules::pathfinder::drives(bot, hand_keys);
     let keys = if drives() {
         let sent = crate::modules::sent::Look {
@@ -1544,11 +1546,11 @@ pub(crate) fn handle_tick(bot: &Client, shared: &SharedMutex) {
             pitch: sent_pitch,
         };
         let keys = crate::modules::pathfinder::steer(bot, shared, camera, sent);
-        apply_movement(bot, keys, false);
+        apply_movement(bot, keys, false, None);
         keys
     } else {
         crate::modules::pathfinder::publish_look(shared, None);
-        apply_movement(bot, flags, auto_jump_enabled);
+        apply_movement(bot, flags, auto_jump_enabled, analog);
         flags
     };
     crate::modules::pathfinder::note_sprint_key(bot, keys);
@@ -2388,7 +2390,12 @@ fn publish_controlled_camera(bot: &Client) {
     }
 }
 
-fn apply_movement(bot: &Client, flags: u8, auto_jump_enabled: bool) {
+fn apply_movement(
+    bot: &Client,
+    flags: u8,
+    auto_jump_enabled: bool,
+    analog: Option<[f32; 2]>,
+) {
     let fwd = flags & 1 != 0;
     let back = flags & 2 != 0;
     let left = flags & 4 != 0;
@@ -2420,6 +2427,19 @@ fn apply_movement(bot: &Client, flags: u8, auto_jump_enabled: bool) {
         (walk_dir, None) => bot.walk(walk_dir),
     }
 
+    let analog = analog.and_then(|[left, forward]| {
+        let len = (left * left + forward * forward).sqrt();
+        if !len.is_finite() || len <= f32::EPSILON {
+            return None;
+        }
+        let (left, forward) = if len > 1.0 {
+            (left / len, forward / len)
+        } else {
+            (left, forward)
+        };
+        Some(azalea::core::position::Vec2::new(left, forward))
+    });
+
     let can_auto_jump =
         auto_jump_enabled && !sneak && crate::client::tracking::local_vehicle_id().is_none();
     let auto_jump = bot.query_self::<(
@@ -2427,6 +2447,7 @@ fn apply_movement(bot: &Client, flags: u8, auto_jump_enabled: bool) {
         &mut azalea::entity::Physics,
     ), _>(|(mut state, mut physics)| {
         state.auto_jump = can_auto_jump;
+        state.analog_move_vector = analog;
         let armed = physics.auto_jump_time > 0;
         if armed {
             physics.auto_jump_time -= 1;
