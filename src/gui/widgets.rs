@@ -814,6 +814,9 @@ impl TextBox {
         h: f32,
         spans: &[Span],
     ) {
+        if crate::narrator::ui::recording() && !self.placeholder.is_empty() {
+            crate::narrator::ui::record_edit_box([x, y, w, h], &self.placeholder, &self.text, self.focused);
+        }
         if self.browser_keyboard {
             #[cfg(all(target_arch = "wasm32", feature = "mobile_ui"))]
             {
@@ -1656,6 +1659,9 @@ pub fn tab_bar_with(
         let enabled = active(i);
         let color = if enabled { 0xFF_FFFF } else { INACTIVE };
         let hovered = ctx.hovering(x, 0.0, tab_w, TAB_BAR_H);
+        if crate::narrator::ui::recording() {
+            crate::narrator::ui::record_tab([x, 0.0, tab_w, TAB_BAR_H], label, selected);
+        }
         let sprite = match (selected, false) {
             (true, false) => "widget/tab_selected",
             (true, true) => "widget/tab_selected_highlighted",
@@ -1742,6 +1748,10 @@ pub(in crate::gui) fn draw_button_spans(
 ) -> bool {
     let hovered = ctx.hovering(x, y, w, h);
     let focused = focus::next(active) && focus::by_keyboard();
+    if crate::narrator::ui::recording() {
+        let text: String = label.iter().map(|span| span.text.as_str()).collect();
+        crate::narrator::ui::record_button([x, y, w, h], &text, active, focused);
+    }
     let sprite = match (active, hovered || focused) {
         (false, _) => "widget/button_disabled",
         (true, false) => "widget/button",
@@ -2137,12 +2147,15 @@ impl<F: Fn(i32) -> String> Slider<F> {
         let label = (self.label)(value);
         draw_label_spans(
             p,
-            &[Span::colored(label, LABEL_ACTIVE)],
+            &[Span::colored(&label, LABEL_ACTIVE)],
             self.x,
             self.y,
             self.w,
             self.h,
         );
+        if crate::narrator::ui::recording() {
+            crate::narrator::ui::record_slider([self.x, self.y, self.w, self.h], &label, focused);
+        }
         value
     }
 

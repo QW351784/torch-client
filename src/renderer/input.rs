@@ -1712,6 +1712,40 @@ pub(super) fn toggle_screen(
         return;
     }
 
+    // Narrator hotkey (vanilla Ctrl+B, Cmd+B on macOS): cycles the narrator
+    // status wherever it is enabled, unless a text field is taking keys.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let modifier = if cfg!(target_os = "macos") {
+            keys.pressed(KeyCode::SuperLeft) || keys.pressed(KeyCode::SuperRight)
+        } else {
+            keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight)
+        };
+        let typing = matches!(
+            state.screen,
+            Screen::Chat
+                | Screen::Sleep
+                | Screen::SignEdit
+                | Screen::BookEdit
+                | Screen::BookSign
+                | Screen::CommandBlock
+                | Screen::StructureBlock
+                | Screen::JigsawBlock
+                | Screen::TestBlock
+                | Screen::TestInstanceBlock
+        );
+        #[cfg(feature = "click_gui")]
+        let typing = typing || (state.screen == Screen::ClickGui && state.clickgui.typing());
+        if state.options.narrator_hotkey
+            && modifier
+            && keys.just_pressed(KeyCode::KeyB)
+            && !typing
+        {
+            crate::gui::options::cycle_narrator(&mut state);
+            return;
+        }
+    }
+
     #[cfg(feature = "click_gui")]
     {
         let click_gui = state.keybinds.just(Action::ClickGui, &keys, &buttons);

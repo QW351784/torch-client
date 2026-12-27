@@ -1,0 +1,16 @@
+{
+  "narration.button.usage.focused": "Нажмите Enter, чтобы активировать",
+  "narration.button.usage.hovered": "Нажмите левую кнопку мыши, чтобы активировать",
+  "narration.checkbox.usage.focused.check": "Нажмите Enter, чтобы отметить",
+  "narration.checkbox.usage.focused.uncheck": "Нажмите Enter, чтобы снять отметку",
+  "narration.checkbox.usage.hovered.check": "Нажмите левую кнопку мыши, чтобы отметить",
+  "narration.checkbox.usage.hovered.uncheck": "Нажмите левую кнопку мыши, чтобы снять отметку",
+  "narration.component_list.usage": "Нажмите Tab, чтобы перейти к следующему элементу",
+  "narration.cycle_button.usage.focused": "Нажмите Enter, чтобы переключиться на %s",
+  "narration.cycle_button.usage.hovered": "Нажмите левую кнопку мыши, чтобы переключиться на %s",
+  "narration.selection.usage": "Нажимайте кнопки вверх и вниз, чтобы перейти к другой записи",
+  "narration.slider.usage.focused": "Нажимайте стрелки влево и вправо, чтобы изменить значение",
+  "narration.slider.usage.focused.keyboard_cannot_change_value": "Нажмите Tab, затем стрелки влево или вправо, чтобы изменить значение",
+  "narration.slider.usage.hovered": "Перетащите ползунок, чтобы изменить значение",
+  "narration.tab_navigation.usage": "Нажмите Ctrl и Tab, чтобы переключаться между вкладками"
+}

@@ -241,5 +241,13 @@
     "options.musicPage.group.credits": "Credits",
     "options.musicPage.group.overworld": "Overworld biomes",
     "options.musicPage.group.nether": "Nether biomes",
-    "options.musicPage.group.other": "Other music"
+    "options.musicPage.group.other": "Other music",
+  "options.accessibility.narrator_hotkey": "Narrator Hotkey",
+  "options.accessibility.title": "Accessibility Settings",
+  "options.narrator": "Narrator",
+  "options.narrator.all": "Narrates All",
+  "options.narrator.chat": "Narrates Chat",
+  "options.narrator.notavailable": "Not Available",
+  "options.narrator.off": "OFF",
+  "options.narrator.system": "Narrates System"
 }

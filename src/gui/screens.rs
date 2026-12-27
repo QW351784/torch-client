@@ -18,6 +18,7 @@ pub fn draw(
     shared: &SharedMutex,
     #[cfg(feature = "skins")] faces: &mut crate::gui::player_faces::PlayerFaces,
 ) {
+    crate::narrator::sync_options(&state.options);
     #[cfg(feature = "skins")]
     faces.begin_frame();
     crate::gui::tooltip::set_numeric_enchantments(state.options.numeric_enchantments);
@@ -209,11 +210,9 @@ pub fn draw(
     );
 
     let toast_settings = toast::ToastSettings::from_state(state);
-    state.toasts.ingest(
-        std::mem::take(&mut snap.toast_incoming),
-        &p.atlas.font,
-        toast_settings,
-    );
+    let mut toast_incoming = std::mem::take(&mut snap.toast_incoming);
+    toast_incoming.append(&mut state.pending_toasts);
+    state.toasts.ingest(toast_incoming, &p.atlas.font, toast_settings);
 
     let mut actions: Vec<InvAction> = Vec::new();
 
@@ -447,6 +446,7 @@ pub fn draw(
             _ => 0,
         },
     );
+    crate::narrator::ui::begin_frame(state.screen, ctx.vw, ctx.vh);
 
     #[cfg(feature = "mobile_ui")]
     {
@@ -506,6 +506,7 @@ pub fn draw(
         | Screen::VideoSettings
         | Screen::Controls
         | Screen::MouseSettings
+        | Screen::Accessibility
         | Screen::GameSettings
         | Screen::ManageStorage => {
             backdrop(p, state, &ctx);
@@ -1078,6 +1079,7 @@ pub fn draw(
     }
     #[cfg(feature = "tutorial")]
     crate::gui::tutorial::draw(p, state, tutorial_input);
+    crate::narrator::ui::end_frame(&ctx);
 }
 
 fn local_stack(stack: &SlotStack) -> SlotStack {
@@ -1853,6 +1855,7 @@ fn draw_options_page(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         Screen::VideoSettings => options::draw_video(p, state, ctx),
         Screen::Controls => options::draw_controls(p, state, ctx),
         Screen::MouseSettings => options::draw_mouse(p, state, ctx),
+        Screen::Accessibility => options::draw_accessibility(p, state, ctx),
         Screen::GameSettings => options::draw_game(p, state, ctx),
         Screen::ManageStorage => options::draw_manage_storage(p, state, ctx),
         _ => options::draw(p, state, ctx),

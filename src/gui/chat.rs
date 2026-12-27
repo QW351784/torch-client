@@ -350,6 +350,17 @@ impl ChatState {
         qol: ChatQol,
     ) {
         for e in entries {
+            let spoken: String = e.spans.iter().map(|s| s.text.as_str()).collect();
+            if !spoken.is_empty() {
+                match e.tag {
+                    ChatTag::System | ChatTag::Error => {
+                        crate::narrator::say_system_chat_queued(&spoken);
+                    }
+                    ChatTag::Secure | ChatTag::Modified | ChatTag::NotSecure => {
+                        crate::narrator::say_chat_queued(&spoken);
+                    }
+                }
+            }
             let msg = Message {
                 spans: e.spans,
                 events: e.events,

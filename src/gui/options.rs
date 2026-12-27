@@ -26,6 +26,7 @@ mod tr {
         video = "options.video",
         controls_title = "controls.title",
         controls = "options.controls",
+        accessibility = "options.accessibility.title",
         #[cfg(feature = "audio")]
         audio = "options.sounds",
         music_page = "options.musicPage",
@@ -1453,6 +1454,69 @@ fn open_page(state: &mut GuiState, screen: Screen) {
     state.nav = Some(screen);
 }
 
+/// `GameNarrator.updateNarratorStatus`: stops what is being said, announces
+/// the new status (Off included), queues the NARRATOR_TOGGLE toast and lets
+/// the open screen narrate itself two seconds later when it was turned on.
+pub(crate) fn set_narrator_status(state: &mut GuiState, status: crate::narrator::Status) {
+    if state.options.narrator == status {
+        return;
+    }
+    let was_off = state.options.narrator == crate::narrator::Status::Off;
+    state.options.narrator = status;
+    crate::gui::save_options(&state.options);
+    state.pending_toasts.push(crate::narrator::change_status(status));
+    crate::narrator::ui::status_changed(was_off);
+}
+
+/// The narrator hotkey: the next status in the cycle Off, All, Chat, System.
+pub(crate) fn cycle_narrator(state: &mut GuiState) {
+    let next = state.options.narrator.next();
+    set_narrator_status(state, next);
+}
+
+pub(in crate::gui) fn draw_accessibility(
+    p: &mut Painter,
+    state: &mut GuiState,
+    ctx: &ScreenCtx,
+) {
+    draw_title(p, ctx, tr::accessibility());
+    let x = centered_x(ctx.vw);
+    let top = LAYOUT.content_y(ctx.vh, 2.0 * (WIDGET_HEIGHT + ROW_SPACING) - ROW_SPACING);
+
+    let available = crate::narrator::is_active();
+    let status = if available {
+        crate::narrator::translate(state.options.narrator.key(), &[])
+    } else {
+        crate::narrator::translate("options.narrator.notavailable", &[])
+    };
+    let label = generic_value(&crate::narrator::translate("options.narrator", &[]), &status);
+    if Button::new(x, top, WIDGET_WIDTH_BIG, WIDGET_HEIGHT, &label).draw(p, ctx) {
+        cycle_narrator(state);
+    }
+
+    let on = state.options.narrator_hotkey;
+    let label = generic_value(
+        &crate::narrator::translate("options.accessibility.narrator_hotkey", &[]),
+        if on { tr::on() } else { tr::off() },
+    );
+    if Button::new(
+        x,
+        top + WIDGET_HEIGHT + ROW_SPACING,
+        WIDGET_WIDTH_BIG,
+        WIDGET_HEIGHT,
+        &label,
+    )
+    .draw(p, ctx)
+    {
+        state.options.narrator_hotkey = !on;
+        crate::gui::save_options(&state.options);
+    }
+
+    if draw_done(p, ctx) {
+        state.nav = Some(Screen::Options);
+    }
+}
+
 pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     draw_title(p, ctx, tr::title());
 
@@ -1470,6 +1534,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         (tr::video(), Entry::Screen(Screen::VideoSettings)),
         (tr::controls(), Entry::Screen(Screen::Controls)),
         (GAME.get(), Entry::Screen(Screen::GameSettings)),
+        (tr::accessibility(), Entry::Screen(Screen::Accessibility)),
     ];
     #[cfg(feature = "audio")]
     entries.push((tr::audio(), Entry::Screen(Screen::AudioSettings)));

@@ -32,5 +32,9 @@
   "gui.spectator.root_prompt": "Переместиться к игроку или команде",
   "gui.spectator.players_prompt": "Выберите игрока",
   "gui.spectator.teams_prompt": "Выберите команду",
-  "gui.spectator.teams": "Переместиться к команде"
+  "gui.spectator.teams": "Переместиться к команде",
+  "gui.narrate.button": "Кнопка %s",
+  "gui.narrate.editBox": "Поле ввода %s: %s",
+  "gui.narrate.slider": "Ползунок %s",
+  "gui.narrate.tab": "Вкладка %s"
 }

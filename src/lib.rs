@@ -34,6 +34,7 @@ mod lighting;
 #[cfg(feature = "mobile_ui")]
 mod mobile;
 mod modules;
+mod narrator;
 mod platform;
 mod play;
 #[cfg(feature = "multiversion")]

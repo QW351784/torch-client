@@ -1,0 +1,16 @@
+{
+  "narration.button.usage.focused": "Press Enter to activate",
+  "narration.button.usage.hovered": "Left click to activate",
+  "narration.checkbox.usage.focused.check": "Press Enter to check",
+  "narration.checkbox.usage.focused.uncheck": "Press Enter to uncheck",
+  "narration.checkbox.usage.hovered.check": "Left click to check",
+  "narration.checkbox.usage.hovered.uncheck": "Left click to uncheck",
+  "narration.component_list.usage": "Press Tab to navigate to next element",
+  "narration.cycle_button.usage.focused": "Press Enter to switch to %s",
+  "narration.cycle_button.usage.hovered": "Left click to switch to %s",
+  "narration.selection.usage": "Press up and down buttons to move to another entry",
+  "narration.slider.usage.focused": "Press left or right keyboard buttons to change value",
+  "narration.slider.usage.focused.keyboard_cannot_change_value": "Press Tab then left or right to change value",
+  "narration.slider.usage.hovered": "Drag slider to change value",
+  "narration.tab_navigation.usage": "Press Ctrl and Tab to switch between tabs"
+}

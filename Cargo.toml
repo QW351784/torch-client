@@ -117,7 +117,7 @@ world_download = ["click_gui"]
 
 replay = ["click_gui", "azalea/packet-record"]
 
-singleplayer = ["dep:libloading", "asset_download", "dep:sha2"]
+singleplayer = ["asset_download", "dep:sha2"]
 
 seed_cracker = ["click_gui", "dep:seedcrack"]
 
@@ -436,7 +436,16 @@ winit = { version = "0.30", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.libloading]
 version = "0.8.9"
-optional = true
+
+# NarratorWindows: SAPI's SpVoice over COM, the voice Windows' speech settings pick.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Media_Speech", "Win32_System_Com"] }
+
+# NarratorMac: AppKit's NSSpeechSynthesizer, the voice of macOS' spoken content settings.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.4", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSSpeechSynthesizer"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSObjCRuntime", "NSRunLoop", "NSString"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 mlua = { version = "0.11", features = ["luau", "vendored", "send"], optional = true }

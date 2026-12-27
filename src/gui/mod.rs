@@ -206,6 +206,7 @@ pub enum Screen {
     VideoSettings,
     Controls,
     MouseSettings,
+    Accessibility,
     #[cfg(feature = "gamepad")]
     GamepadSettings,
     #[cfg(feature = "gamepad")]
@@ -404,6 +405,7 @@ impl Screen {
                 | Screen::VideoSettings
                 | Screen::Controls
                 | Screen::MouseSettings
+                | Screen::Accessibility
                 | Screen::GameSettings
                 | Screen::ManageStorage
                 | Screen::ExportLog
@@ -893,6 +895,8 @@ pub struct GuiOptions {
     pub toast_recipe: bool,
     pub toast_system: bool,
     pub toast_time: u32,
+    pub narrator: crate::narrator::Status,
+    pub narrator_hotkey: bool,
     #[cfg(feature = "audio")]
     pub volumes: [u32; crate::audio::category::SoundCategory::COUNT],
     #[cfg(feature = "audio")]
@@ -1744,6 +1748,12 @@ impl GuiOptions {
                 .map(|v| (v * 10.0).round() as u32)
                 .unwrap_or(TOAST_TIME_DEFAULT)
                 .clamp(TOAST_TIME_MIN as u32, TOAST_TIME_MAX as u32),
+            narrator: crate::narrator::Status::by_id(
+                value("narrator").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+            ),
+            narrator_hotkey: value("narratorHotkey")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
             #[cfg(feature = "audio")]
             volumes: {
                 let mut volumes = [VOLUME_DEFAULT; crate::audio::category::SoundCategory::COUNT];
@@ -2015,6 +2025,8 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "toastRecipe": options.toast_recipe,
         "toastSystem": options.toast_system,
         "toastDisplayTime": options.toast_time as f64 / 10.0,
+        "narrator": options.narrator.id(),
+        "narratorHotkey": options.narrator_hotkey,
     });
     {
         let map = json.as_object_mut().expect("json! object literal");
@@ -2082,6 +2094,7 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
 #[derive(Resource, Default)]
 pub struct GuiState {
     pub screen: Screen,
+    pub pending_toasts: Vec<toast::ToastEvent>,
     pub creative: creative::CreativeState,
     pub puppet: puppet::Worn,
     pub chat: chat::ChatState,

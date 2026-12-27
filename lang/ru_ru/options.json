@@ -180,5 +180,13 @@
   "options.musicPage.group.credits": "Титры",
   "options.musicPage.group.overworld": "Биомы Верхнего мира",
   "options.musicPage.group.nether": "Биомы Незера",
-  "options.musicPage.group.other": "Другая музыка"
+  "options.musicPage.group.other": "Другая музыка",
+  "options.accessibility.narrator_hotkey": "Горячая клавиша рассказчика",
+  "options.accessibility.title": "Настройки доступности",
+  "options.narrator": "Рассказчик",
+  "options.narrator.all": "Озвучивать всё",
+  "options.narrator.chat": "Озвучивать чат",
+  "options.narrator.notavailable": "Недоступно",
+  "options.narrator.off": "ВЫКЛ",
+  "options.narrator.system": "Озвучивать систему"
 }

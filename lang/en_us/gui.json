@@ -35,5 +35,9 @@
   "gui.spectator.root_prompt": "Teleport to a player or team",
   "gui.spectator.players_prompt": "Select a player",
   "gui.spectator.teams_prompt": "Select a team",
-  "gui.spectator.teams": "Teleport to Team"
+  "gui.spectator.teams": "Teleport to Team",
+  "gui.narrate.button": "%s button",
+  "gui.narrate.editBox": "%s edit box: %s",
+  "gui.narrate.slider": "%s slider",
+  "gui.narrate.tab": "%s tab"
 }
