@@ -85,7 +85,7 @@ mod tests {
         std::fs::write(dir.join("cape.json"), item("cape", "back")).unwrap();
         std::fs::write(
             dir.join("wave.json"),
-            r#"{"format":1,"id":"wave","slot":"emote","parts":[],"emote":{"length":4,"tracks":[{"part":"head","keys":[{"t":0},{"t":4}]}]}}"#,
+            r#"{"format":1,"id":"wave","slot":"emote","parts":[],"emote":{"length":4,"blend":0,"tracks":[{"part":"head","keys":[{"t":0},{"t":4}]}]}}"#,
         )
         .unwrap();
         // File stem differs from the item id: ignored.
