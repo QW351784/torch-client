@@ -1623,6 +1623,7 @@ fn jukebox_event(world: &WorldHolder, shared: &SharedMutex, id: u32, pos: [i32; 
     if let Some(key) = description {
         use crate::gui::tooltip::translate;
         let line = translate("record.nowPlaying", &[translate(key, &[])]);
+        crate::narrator::say_system_now(&line);
         shared
             .lock()
             .unwrap()

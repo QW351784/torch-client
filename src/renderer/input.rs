@@ -1478,6 +1478,7 @@ pub(super) fn handle_hotbar_keys(
                             state.keybinds.bound(action).display_name().to_owned(),
                         ],
                     );
+                    crate::narrator::say_system_now(&text);
                     s.session.set_action_bar(vec![crate::text::Span::new(text)]);
                 }
             } else {

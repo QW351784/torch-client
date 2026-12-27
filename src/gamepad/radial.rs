@@ -16,6 +16,9 @@ pub(crate) const DRAW_DELAY: f32 = 0.120;
 pub(crate) const NEUTRAL_RETENTION: f32 = 0.250;
 pub(crate) const A_SETTLE: f32 = 0.090;
 pub(crate) const LEAN_BEFORE_OPEN: f32 = 0.090;
+/// How long a selection stays before the narrator says it: a stick sweeping
+/// across slots only says where it stops (Horizon `NARRATE_SETTLE`).
+pub(crate) const NARRATE_SETTLE: f32 = 0.150;
 const SELECT_TILT: f32 = 0.5;
 const SELECT_TILT_MAX: f32 = 0.93;
 const KEEP_TILT: f32 = 0.7;
@@ -579,6 +582,58 @@ impl Held {
     }
 }
 
+/// What the narrator says of the selection once it has settled (Horizon's
+/// `radial::Settle`, timed in seconds like this module's state machine).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Settle<T> {
+    pending: Option<(T, f32)>,
+    said: Option<T>,
+}
+
+impl<T> Default for Settle<T> {
+    fn default() -> Self {
+        Self {
+            pending: None,
+            said: None,
+        }
+    }
+}
+
+impl<T: Copy + PartialEq> Settle<T> {
+    /// The selection at `now`, given back once after it has stayed
+    /// `NARRATE_SETTLE` and was not the last one said. No selection forgets
+    /// what was said, so aiming there again says it again.
+    pub(crate) fn poll(&mut self, at: Option<T>, now: f32) -> Option<T> {
+        let Some(at) = at else {
+            *self = Self::default();
+            return None;
+        };
+        if self.said == Some(at) {
+            return None;
+        }
+        match self.pending {
+            Some((pending, since)) if pending == at => {
+                if now - since < NARRATE_SETTLE {
+                    return None;
+                }
+                self.pending = None;
+                self.said = Some(at);
+                Some(at)
+            }
+            _ => {
+                self.pending = Some((at, now));
+                None
+            }
+        }
+    }
+
+    /// Said already (a page turn says the page instead).
+    pub(crate) fn reset(&mut self) {
+        self.pending = None;
+        self.said = None;
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RadialMenu {
     page: usize,
@@ -1066,5 +1121,22 @@ mod tests {
         menu.cancel();
         assert!(!menu.is_open());
         assert_eq!(menu.commit(0.20), None);
+    }
+
+    #[test]
+    fn narrator_settle_waits_for_the_selection_to_stop_and_says_it_once() {
+        let mut settle: Settle<usize> = Settle::default();
+        assert_eq!(settle.poll(Some(2), 0.0), None);
+        assert_eq!(settle.poll(Some(2), 0.149), None);
+        assert_eq!(settle.poll(Some(2), 0.151), Some(2));
+        assert_eq!(settle.poll(Some(2), 1.0), None);
+        // Sweeping to another slot starts a new wait rather than reading every one crossed.
+        assert_eq!(settle.poll(Some(4), 1.1), None);
+        assert_eq!(settle.poll(Some(5), 1.2), None);
+        assert_eq!(settle.poll(Some(5), 1.36), Some(5));
+        // No selection forgets what was said last.
+        assert_eq!(settle.poll(None, 2.0), None);
+        assert_eq!(settle.poll(Some(5), 2.1), None);
+        assert_eq!(settle.poll(Some(5), 2.26), Some(5));
     }
 }

@@ -231,6 +231,9 @@ pub(crate) struct Pad {
     radial_hotbar: i32,
     radial_swallow: bool,
     radial_block_hotbar: bool,
+    /// The narrator said the page shown, and the slot selected.
+    radial_page_said: bool,
+    radial_said: radial::Settle<(usize, usize)>,
 }
 
 impl Pad {
@@ -439,6 +442,8 @@ impl Pad {
                 };
                 self.radial_stick_active = which;
                 self.radial.open(which, sticks[which], tilt, now);
+                self.radial_page_said = false;
+                self.radial_said.reset();
             }
             return;
         }
@@ -508,10 +513,36 @@ impl Pad {
         let pages = cfg.pages.len().max(1);
         let prev = self.just([GamepadButton::LeftTrigger]);
         let next = self.just([GamepadButton::RightTrigger]);
-        if prev || next {
-            self.radial.turn_page(next, stick, tilt, pages);
+        if (prev || next) && self.radial.turn_page(next, stick, tilt, pages).is_some() {
+            self.radial_page_said = false;
+            self.radial_said.reset();
         }
         self.radial.update(stick, tilt, now);
+        self.radial_narrate(cfg, now);
+    }
+
+    /// With the narrator on: the page's name once the overlay shows and after
+    /// each page turn, and the selected slot's caption once the selection settles.
+    fn radial_narrate(&mut self, cfg: &RadialSettings, now: f32) {
+        if crate::narrator::status() == crate::narrator::Status::Off || !self.radial.shown(now) {
+            return;
+        }
+        let page = self.radial.page();
+        if !std::mem::replace(&mut self.radial_page_said, true) {
+            crate::narrator::say_system_now(&cfg.page(page).label());
+        }
+        let at = self.radial.selected().map(|slot| (page, slot));
+        if let Some((page, slot)) = self.radial_said.poll(at, now) {
+            let slot = cfg.page(page).slot(slot);
+            let caption = if slot.is_empty() {
+                crate::lang::tr!("radial.editor_empty").to_owned()
+            } else {
+                slot.caption().to_owned()
+            };
+            if !caption.is_empty() {
+                crate::narrator::say_system_now(&caption);
+            }
+        }
     }
 
     fn point(&mut self, axes: &Axes, size: Vec2, dt: f32, now: f32, profile: &Profile) -> Vec2 {
