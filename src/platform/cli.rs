@@ -10,6 +10,7 @@ pub(crate) struct Args {
         )
     )]
     pub access_token: Option<String>,
+    pub pregen: bool,
 }
 
 pub(crate) const DEFAULT_USERNAME: &str = "bot";
@@ -82,6 +83,8 @@ OPTIONS
                             one.
     -a, --address <ADDR>    Server to connect to. Same as the positional form.
         --ip <ADDR>         Alias for --address.
+        --pregen            Offer /pregen in your own world for this run,
+                            as if Chunk pregeneration were turned on.
     -h, --help              Print this and exit.
     -V, --version           Print the version and exit.
 
@@ -214,6 +217,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut username = None;
     let mut address = None;
     let mut access_token = None;
+    let mut pregen = false;
     let mut action: Option<Action> = None;
     let mut assume_yes = false;
     #[cfg(feature = "native_shaders")]
@@ -256,6 +260,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Command, String> {
             "-u" | "--username" => username = Some(value("--username")?),
             "-a" | "--address" | "--ip" | "--server" => address = Some(value("--address")?),
             "-t" | "--access-token" => access_token = Some(value("--access-token")?),
+            "--pregen" => pregen = true,
             "--dir" | "--print-dir" => set_action(&mut action, Action::Dir)?,
             "--reset" | "--reset-all" => set_action(&mut action, reset(Scope::All))?,
             "--reset-config" => set_action(&mut action, reset(Scope::Config))?,
@@ -293,7 +298,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Command, String> {
     }
 
     if let Some(action) = &mut action {
-        if username.is_some() || address.is_some() || access_token.is_some() {
+        if username.is_some() || address.is_some() || access_token.is_some() || pregen {
             return Err(format!("`{}` takes no other arguments.", name_of(action)));
         }
         if let Action::Reset {
@@ -362,6 +367,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Command, String> {
         username,
         address,
         access_token,
+        pregen,
     }))
 }
 
@@ -947,6 +953,13 @@ mod tests {
         assert!(action(&["--json"]).is_err());
         assert!(action(&["--check-shader"]).is_err());
         assert!(action(&["--check-shader", "pack", "play.example"]).is_err());
+    }
+
+    #[test]
+    fn pregen_flag_is_recorded_and_actions_refuse_it() {
+        let parsed = parse_from(["--pregen"].iter().map(|a| a.to_string()));
+        assert!(matches!(parsed, Ok(Command::Play(args)) if args.pregen));
+        assert!(parse_from(["--pregen", "--env"].iter().map(|a| a.to_string())).is_err());
     }
 
     #[test]

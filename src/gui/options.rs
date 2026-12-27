@@ -116,6 +116,7 @@ mod tr {
         merge_namespaced_splashes = "options.mergeNamespacedSplashes",
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
+        pregen = "options.pregen",
         #[cfg(feature = "render_scale")]
         dynamic_resolution = "options.dynamicResolution",
         #[cfg(feature = "render_scale")]
@@ -753,7 +754,8 @@ const Y_GAME_ROW_1: f32 = Y_GAME_ROW_0 + ROW_H;
 const Y_GAME_ROW_2: f32 = Y_GAME_ROW_1 + ROW_H;
 const Y_GAME_ROW_3: f32 = Y_GAME_ROW_2 + ROW_H;
 const Y_GAME_ROW_4: f32 = Y_GAME_ROW_3 + ROW_H;
-const Y_CHAT_HEADER: f32 = Y_GAME_ROW_4 + ROW_H;
+const Y_GAME_ROW_5: f32 = Y_GAME_ROW_4 + ROW_H;
+const Y_CHAT_HEADER: f32 = Y_GAME_ROW_5 + ROW_H;
 const Y_CHAT_ROW_0: f32 = Y_CHAT_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_CHAT_ROW_1: f32 = Y_CHAT_ROW_0 + ROW_H;
 const Y_CHAT_ROW_2: f32 = Y_CHAT_ROW_1 + ROW_H;
@@ -2987,6 +2989,9 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     );
     let (x, y) = cell(1.0, Y_GAME_ROW_4);
     opt_toggle!(p, ctx, state; x, y, tr::toggle_sneak(), toggle_sneak);
+
+    let (x, y) = cell(0.0, Y_GAME_ROW_5);
+    opt_toggle!(p, ctx, state; x, y, tr::pregen(), pregen);
 
     header(p, Y_CHAT_HEADER, tr::chat_header());
 

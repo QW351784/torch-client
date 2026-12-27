@@ -165,6 +165,7 @@
   "options.mergeNamespacedSplashes": "Объединять сплэши всех пространств имён",
   "options.dynamicLights": "Динамическое освещение",
   "options.wheelCyclesSettings": "Колесо меняет настройки",
+  "options.pregen": "Предгенерация чанков",
   "options.dynamicResolution": "Динамическое разрешение",
   "options.targetFps": "Целевой FPS",
   "options.lodZoomDetail": "Подробный дальний рельеф при приближении",

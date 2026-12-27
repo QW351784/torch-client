@@ -841,6 +841,8 @@ pub struct GuiOptions {
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
+    /// Whether single-player and hosted LAN worlds offer `/pregen`.
+    pub pregen: bool,
     pub ui_sound_reserve: bool,
     pub clouds: crate::renderer::clouds::CloudStatus,
     pub particles: crate::util::particles::ParticleStatus,
@@ -1548,6 +1550,9 @@ impl GuiOptions {
             wheel_cycles_settings: value("wheelCyclesSettings")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            pregen: value("pregen")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             ui_sound_reserve: value("uiSoundReserve")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1985,6 +1990,7 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,
+        "pregen": options.pregen,
         "uiSoundReserve": options.ui_sound_reserve,
         "renderClouds": options.clouds.serialized_name(),
         "particles": options.particles.serialized_name(),

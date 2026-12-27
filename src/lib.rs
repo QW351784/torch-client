@@ -38,6 +38,7 @@ mod modules;
 mod narrator;
 mod platform;
 mod play;
+pub mod pregen;
 #[cfg(feature = "multiversion")]
 mod protocol;
 mod reconnect;
@@ -385,6 +386,7 @@ pub fn start(username: Option<String>, address: Option<String>) -> eyre::Result<
         username,
         address,
         access_token: None,
+        pregen: false,
     })
 }
 
@@ -524,6 +526,7 @@ fn create_drop_folders() {
 }
 
 fn run(args: platform::cli::Args) -> eyre::Result<()> {
+    pregen::set_launch_enabled(args.pregen);
     diag::alloc::label_thread(diag::alloc::Site::Render);
     diag::alloc::init_task_pools();
     diag::panic_report::install_panic_hook();
