@@ -951,8 +951,8 @@ mod tests {
         let mut gamepad = Gamepad::default();
         gamepad.analog_mut().set(GamepadAxis::LeftStickY, 0.4);
         gamepad.analog_mut().set(LeftTrigger2, 0.3);
-        let read = |profile: &Profile| {
-            let (pressed, axes) = read_pads([&gamepad], profile);
+        let read = |gamepad: &Gamepad, profile: &Profile| {
+            let (pressed, axes) = read_pads([gamepad], profile);
             let deadzone = profile.move_deadzone();
             (
                 pressed,
@@ -960,7 +960,7 @@ mod tests {
                 stick_move_vector(axes.left, deadzone),
             )
         };
-        let (pressed, walk, analog) = read(DEFAULT);
+        let (pressed, walk, analog) = read(&gamepad, DEFAULT);
         assert!(pressed.is_empty());
         // Just past the deadzone: slow analog travel without a movement key yet.
         assert_eq!(walk, STILL);
@@ -970,12 +970,12 @@ mod tests {
             trigger_point_pct: 20,
             ..Profile::DEFAULT
         };
-        let (pressed, walk, analog) = read(&profile);
+        let (pressed, walk, analog) = read(&gamepad, &profile);
         assert_eq!(pressed, vec![LeftTrigger2]);
         assert_eq!(walk, STILL);
         assert_eq!(analog, None);
         gamepad.analog_mut().set(GamepadAxis::LeftStickY, 0.65);
-        let (pressed, walk, _) = read(DEFAULT);
+        let (pressed, walk, _) = read(&gamepad, DEFAULT);
         assert!(pressed.is_empty());
         assert_eq!(walk, FORWARD);
     }
