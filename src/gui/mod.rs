@@ -838,6 +838,8 @@ pub struct GuiOptions {
     pub combat_feel: crate::gui::combat_feel::CombatFeel,
     pub combat_indicator: bool,
     pub combat_sounds: bool,
+    /// 1.8.9 melee rules in worlds this client hosts (default off).
+    pub combat_rules: bool,
     pub merge_namespaced_splashes: bool,
     pub dynamic_lights: bool,
     pub wheel_cycles_settings: bool,
@@ -1549,6 +1551,9 @@ impl GuiOptions {
             combat_sounds: value("combatSounds")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            combat_rules: value("combatRules")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             merge_namespaced_splashes: value("mergeNamespacedSplashes")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -2007,6 +2012,7 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "combatFeel": options.combat_feel.name(),
         "combatIndicator": options.combat_indicator,
         "combatSounds": options.combat_sounds,
+        "combatRules": options.combat_rules,
         "mergeNamespacedSplashes": options.merge_namespaced_splashes,
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,

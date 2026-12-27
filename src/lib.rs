@@ -31,6 +31,7 @@ mod generated_items;
 mod gui;
 mod items;
 mod lang;
+pub mod legacy_combat;
 mod lighting;
 #[cfg(feature = "mobile_ui")]
 mod mobile;

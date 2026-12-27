@@ -223,6 +223,7 @@
   "options.combatFeel.legacy": "Legacy (1.8.9)",
   "options.combatIndicator": "Attack indicator in Legacy",
   "options.combatSounds": "1.8 hit sounds",
+    "options.combatRules": "1.8 combat in worlds you host",
     "options.mergeNamespacedSplashes": "Merge namespaced splashes",
     "options.dynamicLights": "Dynamic lights",
     "options.wheelCyclesSettings": "Wheel cycles settings",
