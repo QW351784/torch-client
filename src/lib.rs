@@ -32,6 +32,7 @@ mod gui;
 mod items;
 mod lang;
 pub mod legacy_combat;
+pub mod mcp;
 mod lighting;
 #[cfg(feature = "mobile_ui")]
 mod mobile;
