@@ -41,6 +41,7 @@ mod narrator;
 mod platform;
 mod play;
 pub mod pregen;
+pub mod relay;
 #[cfg(feature = "multiversion")]
 mod protocol;
 mod reconnect;
