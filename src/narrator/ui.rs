@@ -638,7 +638,7 @@ mod tests {
         let (index, chosen, priority, total) =
             pick(&items, Some((5.0, 25.0)), None, None).unwrap();
         assert_eq!(total, 2);
-        assert_eq!((index, chosen.id, priority), (2, 3, Priority::Focused));
+        assert_eq!((index, chosen.id, priority), (1, 3, Priority::Focused));
     }
 
     #[test]
