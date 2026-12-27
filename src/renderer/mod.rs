@@ -32,6 +32,7 @@ mod atlas_meta;
 #[cfg(feature = "benchmark_feature")]
 pub(crate) mod benchmark;
 pub mod clouds;
+pub mod cosmetic_render;
 pub mod dimension;
 pub mod dynamic_lights;
 pub mod dynamic_resolution;

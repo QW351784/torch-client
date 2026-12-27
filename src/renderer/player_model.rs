@@ -701,6 +701,8 @@ struct Rig {
     #[cfg(feature = "skins")]
     seen_textures: u32,
     layers: avatar_layers::LayersRig,
+    cosmetics_spawned: bool,
+    cosmetic_materials: Vec<Handle<EntityMaterial>>,
 }
 
 #[derive(Resource, Default)]
@@ -733,6 +735,7 @@ pub struct PlayerModelPlugin;
 impl Plugin for PlayerModelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PlayerRigs>()
+            .init_resource::<super::cosmetic_render::CosmeticRuntime>()
             .add_systems(
                 Update,
                 setup_player_model.run_if(resource_added::<crate::renderer::systems::AssetsReady>),
@@ -1101,6 +1104,8 @@ fn spawn_rig(
         #[cfg(feature = "skins")]
         seen_textures: 0,
         layers,
+        cosmetics_spawned: false,
+        cosmetic_materials: Vec::new(),
     }
 }
 
@@ -1213,14 +1218,19 @@ fn sync_player_models(
     mut entity_images: ResMut<crate::entities::EntityImages>,
     #[cfg(feature = "skins")] mut skin_textures: ResMut<super::skin::SkinTextures>,
     lightmap: Res<crate::renderer::systems::LightmapState>,
-    (origin, armor_glint, gui): (
+    (origin, armor_glint, gui, mut cosmetics): (
         Res<crate::renderer::RenderOrigin>,
         Option<Res<super::glint::ArmorGlintTexture>>,
         Res<crate::gui::GuiState>,
+        Option<ResMut<super::cosmetic_render::CosmeticRuntime>>,
     ),
 ) {
     crate::prof_span!("render:sync_player_models");
     let Some(assets) = assets else { return };
+    if let Some(cosmetics) = cosmetics.as_mut() {
+        cosmetics.frame(&mut item_images, &mut item_meshes);
+    }
+    let cosmetic_runtime = cosmetics.as_deref();
     let mut items = ItemCtx {
         assets: &mut item_assets,
         meshes: &mut item_meshes,
@@ -1355,6 +1365,7 @@ fn sync_player_models(
             &mut queries,
             &mut items,
             &mut commands,
+            cosmetic_runtime,
         );
         let rig = &mut rigs.entries[slot];
         super::outline::set_glowing(&mut commands, rig.root, &mut rig.glow, body.outline);
@@ -1417,6 +1428,7 @@ fn sync_player_models(
             &mut queries,
             &mut items,
             &mut commands,
+            cosmetic_runtime,
         );
         super::outline::set_glowing(&mut commands, local.root, &mut local.glow, body.outline);
     }
@@ -1832,6 +1844,7 @@ fn apply_rig(
     queries: &mut RigQueries,
     items: &mut ItemCtx,
     commands: &mut Commands,
+    cosmetics: Option<&super::cosmetic_render::CosmeticRuntime>,
 ) {
     let root = root_pose(sample, body.scale);
     let Ok((mut transform, mut vis)) = queries.0.get_mut(rig.root) else {
@@ -1854,6 +1867,20 @@ fn apply_rig(
     });
     if shown == RigVisibility::Hidden {
         return;
+    }
+    if !rig.cosmetics_spawned {
+        rig.cosmetics_spawned = true;
+        if let Some(runtime) = cosmetics {
+            super::cosmetic_render::spawn_nodes(
+                runtime,
+                &rig.parts,
+                rig.flip,
+                lit,
+                items.entity_materials,
+                commands,
+                &mut rig.cosmetic_materials,
+            );
+        }
     }
     if let Ok(mut transform) = queries.1.get_mut(rig.flip) {
         transform.translation =
@@ -1998,6 +2025,9 @@ fn apply_rig(
         }
         rig.lit = lit;
         rig.lighting = lighting;
+    }
+    for handle in &rig.cosmetic_materials {
+        crate::entities::relight_unlit(items.entity_materials, handle, lit, LightMode::Cardinal);
     }
     draw_body(rig, body.draw, relit, items.entity_materials);
 }

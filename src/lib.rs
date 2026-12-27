@@ -6,6 +6,7 @@ mod audio;
 mod blockentities;
 mod blocks;
 mod client;
+pub mod cosmetics;
 mod diag;
 #[cfg(any(feature = "eagler", target_arch = "wasm32"))]
 mod eagler;
