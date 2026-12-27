@@ -117,6 +117,7 @@ mod tr {
         dynamic_lights = "options.dynamicLights",
         wheel_cycles_settings = "options.wheelCyclesSettings",
         pregen = "options.pregen",
+        splitscreen = "options.splitscreen",
         #[cfg(feature = "render_scale")]
         dynamic_resolution = "options.dynamicResolution",
         #[cfg(feature = "render_scale")]
@@ -2992,6 +2993,9 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     let (x, y) = cell(0.0, Y_GAME_ROW_5);
     opt_toggle!(p, ctx, state; x, y, tr::pregen(), pregen);
+
+    let (x, y) = cell(1.0, Y_GAME_ROW_5);
+    opt_toggle!(p, ctx, state; x, y, tr::splitscreen(), splitscreen);
 
     header(p, Y_CHAT_HEADER, tr::chat_header());
 

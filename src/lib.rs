@@ -52,6 +52,7 @@ mod session;
 mod shaderpack;
 #[cfg(singleplayer)]
 mod singleplayer;
+pub mod splitscreen;
 mod spyglass_polar_look;
 mod text;
 mod util;
@@ -527,6 +528,7 @@ fn create_drop_folders() {
 
 fn run(args: platform::cli::Args) -> eyre::Result<()> {
     pregen::set_launch_enabled(args.pregen);
+    splitscreen::set_launch_players(splitscreen::players_from_env().unwrap_or(0));
     diag::alloc::label_thread(diag::alloc::Site::Render);
     diag::alloc::init_task_pools();
     diag::panic_report::install_panic_hook();

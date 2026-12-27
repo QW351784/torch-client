@@ -843,6 +843,14 @@ pub struct GuiOptions {
     pub wheel_cycles_settings: bool,
     /// Whether single-player and hosted LAN worlds offer `/pregen`.
     pub pregen: bool,
+    /// Whether local splitscreen joining is offered.
+    pub splitscreen: bool,
+    /// Shape two players share a window with: 0 auto, 1 side by side, 2 top and bottom.
+    pub splitscreen_two: u8,
+    /// Shape three players share a window with: 0 wide on top, 1 tall on left, 2 columns.
+    pub splitscreen_three: u8,
+    /// Whether each splitscreen view keeps its player's name in the corner.
+    pub splitscreen_names: bool,
     pub ui_sound_reserve: bool,
     pub clouds: crate::renderer::clouds::CloudStatus,
     pub particles: crate::util::particles::ParticleStatus,
@@ -1553,6 +1561,18 @@ impl GuiOptions {
             pregen: value("pregen")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            splitscreen: value("splitscreen")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            splitscreen_two: value("splitscreenTwo")
+                .and_then(|v| v.as_u64())
+                .map_or(0, |v| v as u8),
+            splitscreen_three: value("splitscreenThree")
+                .and_then(|v| v.as_u64())
+                .map_or(0, |v| v as u8),
+            splitscreen_names: value("splitscreenNames")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
             ui_sound_reserve: value("uiSoundReserve")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1991,6 +2011,10 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "dynamicLights": options.dynamic_lights,
         "wheelCyclesSettings": options.wheel_cycles_settings,
         "pregen": options.pregen,
+        "splitscreen": options.splitscreen,
+        "splitscreenTwo": options.splitscreen_two,
+        "splitscreenThree": options.splitscreen_three,
+        "splitscreenNames": options.splitscreen_names,
         "uiSoundReserve": options.ui_sound_reserve,
         "renderClouds": options.clouds.serialized_name(),
         "particles": options.particles.serialized_name(),

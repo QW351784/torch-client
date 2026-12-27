@@ -227,6 +227,7 @@
     "options.dynamicLights": "Dynamic lights",
     "options.wheelCyclesSettings": "Wheel cycles settings",
     "options.pregen": "Chunk pregeneration",
+    "options.splitscreen": "Splitscreen",
     "options.dynamicResolution": "Dynamic resolution",
     "options.targetFps": "Target FPS",
     "options.lodZoomDetail": "Finer far terrain while zoomed",
