@@ -48,6 +48,9 @@ jobs:
       - name: Check gamepad library
         run: cargo check --lib --features gamepad
 
+      - name: Check relay binary
+        run: cargo check --bin torch-relay
+
       - name: Test gamepad feature
         run: |
           set -euo pipefail
