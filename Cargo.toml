@@ -450,6 +450,9 @@ objc2 = { version = "0.6.4", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSSpeechSynthesizer"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSObjCRuntime", "NSRunLoop", "NSString"] }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 socket2 = { version = "0.6", features = ["all"] }
 mlua = { version = "0.11", features = ["luau", "vendored", "send"], optional = true }

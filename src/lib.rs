@@ -7,6 +7,8 @@ mod blockentities;
 mod blocks;
 mod client;
 pub mod cosmetics;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod control_socket;
 mod diag;
 #[cfg(any(feature = "eagler", target_arch = "wasm32"))]
 mod eagler;
