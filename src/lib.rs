@@ -27,6 +27,9 @@ compile_error!(
 #[cfg(all(feature = "opengl", not(target_os = "android")))]
 compile_error!("`opengl` is an Android build option: use it with --features android,opengl.");
 mod entities;
+pub mod friends;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use relay::deadline as relay_deadline;
 #[cfg(feature = "gamepad")]
 mod gamepad;
 mod generated_items;

@@ -89,7 +89,7 @@ android = [
 
 update_checker = ["dep:reqwest", "dep:rustls", "dep:sha1"]
 
-self_update = ["update_checker", "asset_download", "dep:sha2"]
+self_update = ["update_checker", "asset_download"]
 
 skins = ["dep:reqwest", "dep:rustls", "dep:sha1", "dep:azalea-crypto"]
 
@@ -107,7 +107,7 @@ mobile_ui = ["bevy/touch"]
 
 gamepad = ["bevy/bevy_gilrs"]
 
-click_gui = ["dep:sha2"]
+click_gui = []
 
 module_panel = ["click_gui"]
 
@@ -117,7 +117,7 @@ world_download = ["click_gui"]
 
 replay = ["click_gui", "azalea/packet-record"]
 
-singleplayer = ["asset_download", "dep:sha2"]
+singleplayer = ["asset_download"]
 
 seed_cracker = ["click_gui", "dep:seedcrack"]
 
@@ -265,7 +265,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 glam = "0.32"
 png = "0.18"
 sha1 = { version = "0.11", optional = true }
-sha2 = { version = "0.11", optional = true }
+sha2 = "0.11"
 seedcrack = { git = "https://github.com/xpncvr/seedcrack", rev = "f1628919de4dc9c369a50a96cd86414e0416ee56", optional = true }
 
 base64 = "0.22"
@@ -455,6 +455,11 @@ rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 socket2 = { version = "0.6", features = ["all"] }
+sha2_10 = { package = "sha2", version = "0.10" }
+spake2 = { version = "0.4", features = ["getrandom"] }
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+if-addrs = "0.15"
 mlua = { version = "0.11", features = ["luau", "vendored", "send"], optional = true }
 reqwest = { version = "0.13", default-features = false, features = [
     "blocking",
