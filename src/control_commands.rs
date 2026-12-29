@@ -1268,7 +1268,7 @@ mod tests {
 
 /// The MCP tools described by this table (ported from Horizon `horizon-ctl/mcp.rs`): one tool per
 /// `mcp` command, with the generated JSON schema, output schema and destructive/open-world hints.
-pub fn mcp_tools() -> Vec<Value> {
+pub fn tools() -> Vec<Value> {
     COMMANDS
         .iter()
         .filter(|c| c.mcp)
