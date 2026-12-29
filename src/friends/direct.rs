@@ -298,8 +298,7 @@ pub fn accept(
                             .spawn(move || {
                                 let _slot = slot;
                                 let _ = s.set_nonblocking(false);
-                                let Ok(limit) = crate::relay_deadline(&s, Duration::from_secs(2))
-                                else {
+                                let Ok(limit) = super::deadline(&s, Duration::from_secs(2)) else {
                                     return;
                                 };
                                 if read_session(&mut s).ok() == Some(session)

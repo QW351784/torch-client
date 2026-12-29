@@ -28,11 +28,6 @@ pub(crate) struct Deadline {
 /// Shut `stream` down after `limit` unless the returned [`Deadline`] is dropped before.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn deadline(stream: &TcpStream, limit: Duration) -> io::Result<Deadline> {
-    crate::relay_deadline(stream, limit)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn relay_deadline(stream: &TcpStream, limit: Duration) -> io::Result<Deadline> {
     let stream = stream.try_clone()?;
     let (tx, rx) = channel::<()>();
     std::thread::Builder::new()
