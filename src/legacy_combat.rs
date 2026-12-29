@@ -172,6 +172,19 @@ pub struct Rules {
     pub legacy: bool,
 }
 
+static ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Publish the `combatRules` option so local-world startup can hand it to the world server.
+pub fn set_active(rules: Rules) {
+    ACTIVE.store(rules.legacy, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The rules this client asks its own world server to apply (the server may ignore them until
+/// its combat hook lands; remote servers always keep their own rules).
+pub fn active() -> Rules {
+    Rules::new(ACTIVE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 impl Rules {
     pub fn new(legacy: bool) -> Self {
         Self { legacy }

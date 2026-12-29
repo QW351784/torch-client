@@ -168,7 +168,7 @@ fn config(
             (k.clone(), value)
         })
         .collect();
-    serde_json::json!({
+    let mut config = serde_json::json!({
         "save_path": save_path(&summary.folder),
         "worldgen_data": data.worldgen.to_string_lossy(),
         "structure_data": data.structure.to_string_lossy(),
@@ -182,257 +182,40 @@ fn config(
         "simulation_distance": SIMULATION_DISTANCE.min(view),
         "player_name": crate::client::bot::username(),
         "threads": world_threads(),
+    });
+    if let (Some(config), Some(features)) = (config.as_object_mut(), feature_config().as_object()) {
+        config.extend(features.clone());
+    }
+    config.to_string()
+}
+
+/// Options handed to the local world server's startup JSON. A library that doesn't know them
+/// ignores the extra fields; one that adds the services can enable them from here.
+fn feature_config() -> serde_json::Value {
+    feature_config_for(
+        crate::pregen::requested(),
+        crate::legacy_combat::active().legacy,
+    )
+}
+
+fn feature_config_for(pregen: bool, legacy_combat: bool) -> serde_json::Value {
+    serde_json::json!({
+        "pregen": pregen,
+        "combat_rules": { "legacy": legacy_combat },
     })
-    .to_string()
 }
 
-pub(crate) fn is_local() -> bool {
-    LOCAL.lock().unwrap().is_some()
-}
+#[cfg(test)]
+mod tests {
+    use super::feature_config_for;
 
-pub(crate) fn host_settings() -> Option<(store::GameMode, bool)> {
-    LOCAL
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|l| (l.game_mode, l.allow_commands))
-}
-
-enum Then {
-    Nothing,
-    Join(Arc<World>, String),
-    Failed { connected: bool, world: Box<Local> },
-}
-
-pub(crate) fn phase() -> Option<Phase> {
-    let (phase, then) = {
-        let mut slot = LOCAL.lock().unwrap();
-        let local = slot.as_mut()?;
-        let status = local.world.poll();
-        match status.map(|s| s.state) {
-            Some(library::TW_STOPPED) => {
-                if let Some(at) = local.timing.saving {
-                    crate::log_info!(
-                        "worlds",
-                        "timing: saved and stopped in {} ms",
-                        ms(at.elapsed())
-                    );
-                }
-                let failure = slot.take().and_then(|mut l| l.failure.take());
-                crate::log_info!("worlds", "the world has stopped");
-                return failure.map(Phase::Failed);
-            }
-            Some(library::TW_FAILED) | None => {
-                let error = local.world.error();
-                crate::log_error!("worlds", "the world failed: {error}");
-                let reason = local.failure.take().unwrap_or(error);
-                let reason = if reason.is_empty() {
-                    crate::lang::tr!("singleplayer.failed").to_owned()
-                } else {
-                    reason
-                };
-                let connected = matches!(local.stage, Stage::Joining | Stage::Playing);
-                let world = Box::new(slot.take()?);
-                (Phase::Failed(reason), Then::Failed { connected, world })
-            }
-            Some(state) => {
-                let status = status.unwrap_or_default();
-                let mut then = Then::Nothing;
-                let timing = &mut local.timing;
-                if local.stage == Stage::Saving && timing.saving.is_none() {
-                    timing.saving = Some(Instant::now());
-                }
-                match (local.stage, state) {
-                    (Stage::Saving, _) => {}
-                    (_, library::TW_STOPPING) => local.stage = Stage::Saving,
-                    (Stage::Starting | Stage::Generating { .. }, library::TW_STARTING) => {
-                        local.stage = Stage::Starting;
-                    }
-                    (Stage::Starting | Stage::Generating { .. }, library::TW_GENERATING) => {
-                        if timing.generating.is_none() {
-                            let now = Instant::now();
-                            crate::log_info!(
-                                "worlds",
-                                "timing: server started and world loaded in {} ms",
-                                ms(now - timing.opened)
-                            );
-                            timing.generating = Some(now);
-                        }
-                        local.stage = Stage::Generating {
-                            done: status.chunks_done,
-                            total: status.chunks_total,
-                        };
-                    }
-                    (Stage::Starting | Stage::Generating { .. }, library::TW_READY) => {
-                        let now = Instant::now();
-                        let since = timing.generating.unwrap_or(timing.opened);
-                        let secs = (now - since).as_secs_f64();
-                        let total = status.chunks_total;
-                        let rate = if secs > 0.0 {
-                            f64::from(total) / secs
-                        } else {
-                            0.0
-                        };
-                        crate::log_info!(
-                            "worlds",
-                            "timing: spawn area ready, {total} chunks in {secs:.2} s ({rate:.1} chunks/s)"
-                        );
-                        timing.ready = Some(now);
-                        local.stage = Stage::Joining;
-                        then = Then::Join(Arc::clone(&local.world), local.name.clone());
-                    }
-                    _ => {}
-                }
-                (phase_of(local.stage), then)
-            }
-        }
-    };
-    match then {
-        Then::Nothing => {}
-        Then::Join(world, name) => {
-            if let Err(reason) = join(world, name) {
-                fail(reason);
-                return Some(Phase::Saving);
-            }
-        }
-        Then::Failed { connected, world } => {
-            crate::client::parked::discard();
-            if connected {
-                leave_bot();
-            }
-            drop(world);
-        }
-    }
-    if phase == Phase::Joining && in_world() {
-        let mut slot = LOCAL.lock().unwrap();
-        if let Some(local) = slot.as_mut().filter(|l| l.stage == Stage::Joining) {
-            let t = &local.timing;
-            let joined = t.ready.map_or(0, |at| ms(at.elapsed()));
-            crate::log_info!(
-                "worlds",
-                "timing: joined in {joined} ms; {:.2} s from Play to in world",
-                t.opened.elapsed().as_secs_f64()
-            );
-            local.stage = Stage::Playing;
-            return Some(Phase::Playing);
-        }
-    }
-    Some(phase)
-}
-
-fn phase_of(stage: Stage) -> Phase {
-    match stage {
-        Stage::Starting => Phase::Starting,
-        Stage::Generating { done, total } => Phase::Generating { done, total },
-        Stage::Joining => Phase::Joining,
-        Stage::Playing => Phase::Playing,
-        Stage::Saving => Phase::Saving,
-    }
-}
-
-fn join(world: Arc<World>, name: String) -> Result<(), String> {
-    let connection =
-        super::pipe::connect(world).inspect_err(|e| crate::log_error!("worlds", "{e}"))?;
-    crate::client::parked::park(connection);
-    crate::client::bot::start_local(name).inspect_err(|_| crate::client::parked::discard())
-}
-
-fn fail(reason: String) {
-    crate::log_warn!("worlds", "stopping the world: {reason}");
-    let mut slot = LOCAL.lock().unwrap();
-    if let Some(local) = slot.as_mut() {
-        local.failure = Some(reason);
-        local.stage = Stage::Saving;
-        local.world.stop();
-    }
-}
-
-fn in_world() -> bool {
-    crate::SHARED
-        .get()
-        .is_some_and(|s| s.lock().unwrap().in_world)
-}
-
-fn leave_bot() {
-    let live = crate::SHARED
-        .get()
-        .is_some_and(|s| !s.lock().unwrap().session_ended);
-    if live {
-        crate::client::bot::request_disconnect();
-    }
-}
-
-const SAVE_ON_PAUSE_AFTER: Duration = Duration::from_secs(60);
-
-pub(crate) fn set_paused(paused: bool) {
-    let mut slot = LOCAL.lock().unwrap();
-    let Some(local) = slot.as_mut() else { return };
-    let paused = paused && local.stage == Stage::Playing;
-    if local.paused != paused {
-        if paused && local.last_save.elapsed() >= SAVE_ON_PAUSE_AFTER {
-            crate::log_info!("worlds", "saving on pause");
-            local.world.save();
-            local.last_save = Instant::now();
-        }
-        local.world.set_paused(paused);
-        local.paused = paused;
-    }
-}
-
-pub(crate) fn save_and_quit() {
-    let connected = {
-        let mut slot = LOCAL.lock().unwrap();
-        let Some(local) = slot.as_mut() else { return };
-        if local.stage == Stage::Saving {
-            return;
-        }
-        let connected = matches!(local.stage, Stage::Joining | Stage::Playing);
-        crate::log_info!("worlds", "saving and leaving the world");
-        local.stage = Stage::Saving;
-        if local.paused {
-            local.world.set_paused(false);
-            local.paused = false;
-        }
-        local.world.stop();
-        connected
-    };
-    crate::client::parked::discard();
-    if connected {
-        leave_bot();
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn shutdown() {
-    let Some(local) = LOCAL.lock().unwrap().take() else {
-        return;
-    };
-    if local.stage != Stage::Saving {
-        local.world.stop();
-    }
-    let deadline = Instant::now() + EXIT_WAIT;
-    loop {
-        match local.world.poll().map(|s| s.state) {
-            Some(library::TW_STOPPED | library::TW_FAILED) | None => break,
-            Some(_) if Instant::now() >= deadline => {
-                crate::log_error!(
-                    "worlds",
-                    "the world did not stop within {} seconds",
-                    EXIT_WAIT.as_secs()
-                );
-                break;
-            }
-            Some(_) => std::thread::sleep(EXIT_POLL),
-        }
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn shutdown() {
-    let mut slot = LOCAL.lock().unwrap();
-    let Some(local) = slot.as_mut() else { return };
-    if local.stage != Stage::Saving {
-        local.stage = Stage::Saving;
-        local.world.stop();
+    #[test]
+    fn pregen_and_combat_rules_follow_local_world_options() {
+        let on = feature_config_for(true, true);
+        assert_eq!(on["pregen"], true);
+        assert_eq!(on["combat_rules"]["legacy"], true);
+        let off = feature_config_for(false, false);
+        assert_eq!(off["pregen"], false);
+        assert_eq!(off["combat_rules"]["legacy"], false);
     }
 }

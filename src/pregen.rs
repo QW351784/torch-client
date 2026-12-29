@@ -32,6 +32,7 @@ const STRIP_WIDTH: i32 = 256;
 const BAND_CHUNKS: i32 = 1024;
 
 static LAUNCH_PREGEN: AtomicBool = AtomicBool::new(false);
+static OPTION_PREGEN: AtomicBool = AtomicBool::new(false);
 
 /// Records `--pregen` from the command line: the setting is on for this run.
 pub fn set_launch_enabled(on: bool) {
@@ -43,9 +44,24 @@ pub fn launch_enabled() -> bool {
     LAUNCH_PREGEN.load(Ordering::Relaxed)
 }
 
+/// Publish the saved `pregen` option for local-world startup.
+pub fn set_option_enabled(on: bool) {
+    OPTION_PREGEN.store(on, Ordering::Relaxed);
+}
+
+/// Whether the saved `pregen` option is on.
+pub fn option_enabled() -> bool {
+    OPTION_PREGEN.load(Ordering::Relaxed)
+}
+
 /// Whether `/pregen` should be offered: the saved option or `--pregen`.
 pub fn enabled(option_on: bool) -> bool {
     option_on || launch_enabled()
+}
+
+/// Whether this run asks the local world server for pregeneration support (option or `--pregen`).
+pub fn requested() -> bool {
+    option_enabled() || launch_enabled()
 }
 
 /// The opt-in command's report-format tree, beside vanilla's exported report.

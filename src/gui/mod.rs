@@ -1366,7 +1366,7 @@ impl GuiOptions {
                 .map_or(default, |v| v as u32)
                 .min(default)
         };
-        GuiOptions {
+        let options = GuiOptions {
             gui_scale: value("guiScale")
                 .and_then(|v| v.as_u64())
                 .map(|v| v as u32)
@@ -1817,7 +1817,10 @@ impl GuiOptions {
                     .filter(|name| !name.is_empty())
                     .map(|name| crate::util::intern(name.to_owned()))
             }),
-        }
+        };
+        crate::pregen::set_option_enabled(options.pregen);
+        crate::legacy_combat::set_active(crate::legacy_combat::Rules::new(options.combat_rules));
+        options
     }
 }
 
@@ -1902,6 +1905,8 @@ pub fn reset_options(options: &mut GuiOptions, is_key: impl Fn(&str) -> bool) {
 }
 
 pub fn save_options(options: &GuiOptions) {
+    crate::pregen::set_option_enabled(options.pregen);
+    crate::legacy_combat::set_active(crate::legacy_combat::Rules::new(options.combat_rules));
     #[cfg(not(target_arch = "wasm32"))]
     crate::diag::session_log::set_everything(options.log_everything);
     let current = options_json(options);
