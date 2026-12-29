@@ -3,8 +3,9 @@
 //! end-to-end encrypted tunnel used between host and guest. Torch has no launcher/game
 //! integration that opens the direct port or joins a friend world yet.
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg(not(target_arch = "wasm32"))]
 pub mod crypto;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod game;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod direct;
 #[cfg(not(target_arch = "wasm32"))]
