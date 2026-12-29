@@ -5,9 +5,9 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crypto;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod game;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod direct;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod game;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod guest;
 #[cfg(not(target_arch = "wasm32"))]
@@ -71,7 +71,8 @@ pub fn deadline(stream: &TcpStream, limit: Duration) -> io::Result<Deadline> {
     Ok(Deadline { _cancel: tx })
 }
 
-/// Which paths a session may take (`HORIZON_FRIENDS_PATH`).
+/// Which paths a session may take (`TORCH_FRIENDS_PATH`, with `HORIZON_FRIENDS_PATH` kept as
+/// a compatibility fallback).
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathMode {
@@ -85,20 +86,28 @@ pub enum PathMode {
 #[cfg(not(target_arch = "wasm32"))]
 impl PathMode {
     pub fn from_env() -> Self {
-        match std::env::var("HORIZON_FRIENDS_PATH").as_deref() {
-            Ok("relay") => Self::RelayOnly,
-            Ok("direct") => Self::DirectOnly,
+        match env_first("TORCH_FRIENDS_PATH", "HORIZON_FRIENDS_PATH").as_deref() {
+            Some("relay") => Self::RelayOnly,
+            Some("direct") => Self::DirectOnly,
             _ => Self::Auto,
         }
     }
 }
 
-/// A relay from `HORIZON_RELAY_URL` (tests, or players who set it in the environment); the game
-/// adds its own setting. None by default: friends join from the code alone.
+/// A relay from `TORCH_RELAY_URL` (`HORIZON_RELAY_URL` kept as a fallback; tests, or players who
+/// set it in the environment); the game adds its own setting. None by default: friends join from
+/// the code alone.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn relay_url() -> Option<String> {
-    std::env::var("HORIZON_RELAY_URL")
-        .ok()
+    env_first("TORCH_RELAY_URL", "HORIZON_RELAY_URL")
+}
+
+/// The first set, non-empty environment variable among `names`.
+#[cfg(not(target_arch = "wasm32"))]
+fn env_first(primary: &str, fallback: &str) -> Option<String> {
+    [primary, fallback]
+        .into_iter()
+        .find_map(|name| std::env::var(name).ok())
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
 }
