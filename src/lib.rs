@@ -6,6 +6,7 @@ mod audio;
 mod blockentities;
 mod blocks;
 mod client;
+pub mod control_commands;
 pub mod cosmetics;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod control_socket;
