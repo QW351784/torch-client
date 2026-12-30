@@ -40,6 +40,15 @@ pub fn leave(state: &mut GuiState, ended: bool) -> bool {
 }
 
 pub fn frame(state: &mut GuiState) -> bool {
+    if let Some(choice) = state.worlds.lan.result.take() {
+        match choice {
+            Some(settings) => match backend::apply_lan(settings.port, settings.allow_commands) {
+                Ok(port) => crate::log_info!("worlds", "LAN settings applied on port {port}"),
+                Err(reason) => crate::log_warn!("worlds", "could not open LAN: {reason}"),
+            },
+            None => backend::close_lan(),
+        }
+    }
     let phase = backend::phase();
     backend::set_paused(state.screen.pauses_local_world());
     state.level_loading.server_progress = match &phase {

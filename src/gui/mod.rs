@@ -1907,6 +1907,7 @@ pub fn reset_options(options: &mut GuiOptions, is_key: impl Fn(&str) -> bool) {
 pub fn save_options(options: &GuiOptions) {
     crate::pregen::set_option_enabled(options.pregen);
     crate::legacy_combat::set_active(crate::legacy_combat::Rules::new(options.combat_rules));
+    crate::splitscreen::set_options(options.splitscreen, options.splitscreen_two, options.splitscreen_three);
     #[cfg(not(target_arch = "wasm32"))]
     crate::diag::session_log::set_everything(options.log_everything);
     let current = options_json(options);

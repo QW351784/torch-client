@@ -3223,6 +3223,7 @@ pub fn run(
     startup: crate::gui::render::StartupState,
     have_assets: bool,
 ) {
+    crate::splitscreen::set_initial_geometry_from_env();
     let options = crate::gui::GuiOptions::default();
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     let window_size = crate::gui::window_size(&options);
@@ -3407,6 +3408,7 @@ pub fn run(
     );
     #[cfg(not(target_arch = "wasm32"))]
     app.add_systems(Update, sync_vsync);
+    app.add_systems(Update, splitscreen_window.after(apply_gui_nav));
     #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     app.add_systems(
         Update,
@@ -3918,5 +3920,31 @@ mod tests {
 fn disable_gpu_clustering(settings: Option<ResMut<GlobalClusterSettings>>) {
     if let Some(mut settings) = settings {
         settings.gpu_clustering = None;
+    }
+}
+
+
+/// Apply a split-window geometry request (host or child) and publish the primary window's
+/// current rectangle for the singleplayer backend to tile child windows over.
+pub(super) fn splitscreen_window(
+    mut windows: Query<&mut bevy::window::Window, With<bevy::window::PrimaryWindow>>,
+) {
+    use bevy::window::{WindowMode, WindowPosition};
+    let Ok(mut window) = windows.single_mut() else {
+        return;
+    };
+    if let Some([x, y, w, h]) = crate::splitscreen::take_window_request() {
+        if !matches!(window.mode, WindowMode::Windowed) {
+            window.mode = WindowMode::Windowed;
+        }
+        window.position = WindowPosition::At(bevy::math::IVec2::new(x, y));
+        window.resolution.set(w as f32, h as f32);
+    }
+    let rect = match window.position {
+        WindowPosition::At(p) => [p.x, p.y, window.width().round() as i32, window.height().round() as i32],
+        _ => [0, 0, window.width().round() as i32, window.height().round() as i32],
+    };
+    if rect[2] > 0 && rect[3] > 0 {
+        crate::splitscreen::publish_window_rect(rect);
     }
 }

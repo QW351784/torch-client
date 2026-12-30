@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-const ABI_VERSION: u32 = 4;
+const ABI_VERSION: u32 = 6;
 const NAME: &str = "torch_world";
 
 pub(crate) const TW_STARTING: u32 = 0;
@@ -34,6 +34,21 @@ type SaveFn = unsafe extern "C" fn(*mut TwWorld);
 type StopFn = unsafe extern "C" fn(*mut TwWorld);
 type ErrorFn = unsafe extern "C" fn(*mut TwWorld, *mut u8, usize) -> usize;
 type FreeFn = unsafe extern "C" fn(*mut TwWorld);
+type LanOpenFn = unsafe extern "C" fn(*mut TwWorld, u16) -> i32;
+type LanCloseFn = unsafe extern "C" fn(*mut TwWorld);
+type LanSetFn = unsafe extern "C" fn(*mut TwWorld, bool, bool);
+type LanStatusFn = unsafe extern "C" fn(*mut TwWorld, *mut TwLanStatus) -> i32;
+
+pub(crate) const TW_LAN_INVALID: i32 = -1;
+pub(crate) const TW_LAN_PORT_UNAVAILABLE: i32 = -2;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub(crate) struct TwLanStatus {
+    pub port: i32,
+    pub guest_commands: u8,
+    pub force_game_mode: u8,
+}
 
 #[repr(C)]
 pub(crate) struct TwLocator {
@@ -71,6 +86,10 @@ struct Api {
     stop: StopFn,
     error: ErrorFn,
     free: FreeFn,
+    lan_open: LanOpenFn,
+    lan_close: LanCloseFn,
+    lan_set: LanSetFn,
+    lan_status: LanStatusFn,
     locator_new: LocatorNewFn,
     locate_start: LocateStartFn,
     locate_poll: LocatePollFn,
@@ -134,6 +153,10 @@ fn open(path: &Path) -> Result<Api, String> {
             stop: symbol!("tw_stop", StopFn),
             error: symbol!("tw_error", ErrorFn),
             free: symbol!("tw_free", FreeFn),
+            lan_open: symbol!("tw_lan_open", LanOpenFn),
+            lan_close: symbol!("tw_lan_close", LanCloseFn),
+            lan_set: symbol!("tw_lan_set", LanSetFn),
+            lan_status: symbol!("tw_lan_status", LanStatusFn),
             locator_new: symbol!("tw_locator_new", LocatorNewFn),
             locate_start: symbol!("tw_locate_start", LocateStartFn),
             locate_poll: symbol!("tw_locate_poll", LocatePollFn),
@@ -218,6 +241,26 @@ impl World {
 
     pub(crate) fn stop(&self) {
         unsafe { (self.api.stop)(self.ptr.as_ptr()) }
+    }
+
+    /// Open the world's LAN listener (port 0 picks an ephemeral port) and return the port,
+    /// or a negative [`TW_LAN_INVALID`]/[`TW_LAN_PORT_UNAVAILABLE`] on failure.
+    pub(crate) fn lan_open(&self, port: u16) -> i32 {
+        unsafe { (self.api.lan_open)(self.ptr.as_ptr(), port) }
+    }
+
+    pub(crate) fn lan_close(&self) {
+        unsafe { (self.api.lan_close)(self.ptr.as_ptr()) }
+    }
+
+    pub(crate) fn lan_set(&self, guest_commands: bool, force_game_mode: bool) {
+        unsafe { (self.api.lan_set)(self.ptr.as_ptr(), guest_commands, force_game_mode) }
+    }
+
+    pub(crate) fn lan_status(&self) -> Option<TwLanStatus> {
+        let mut out = TwLanStatus::default();
+        let code = unsafe { (self.api.lan_status)(self.ptr.as_ptr(), &mut out) };
+        (code == 0).then_some(out)
     }
 
     pub(crate) fn error(&self) -> String {

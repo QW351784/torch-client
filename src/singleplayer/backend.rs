@@ -43,6 +43,8 @@ struct Local {
     last_save: Instant,
     game_mode: store::GameMode,
     allow_commands: bool,
+    split_started: bool,
+    lan_port: Option<u16>,
 }
 
 struct Timing {
@@ -100,6 +102,8 @@ pub(crate) fn open(folder: &str, view_distance: u32) -> Result<(), String> {
         last_save: Instant::now(),
         game_mode,
         allow_commands,
+        split_started: false,
+        lan_port: None,
     });
     Ok(())
 }
@@ -201,6 +205,83 @@ pub(crate) fn host_settings() -> Option<(store::GameMode, bool)> {
         .map(|l| (l.game_mode, l.allow_commands))
 }
 
+/// Start the local multiplayer host: open LAN, tile the primary window and spawn one child
+/// Torch process per extra player (offline username `PlayerN`, connected to 127.0.0.1:<port>
+/// with the child window's geometry in `TORCH_WINDOW_GEOMETRY`). Desktop only: Android and the
+/// browser cannot spawn separate OS windows.
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+fn start_split(world: &World, players: usize, allow_commands: bool) -> Option<u16> {
+    stop_split_children();
+    let players = players.clamp(2, crate::splitscreen::MAX_PLAYERS);
+    world.lan_set(allow_commands, false);
+    let port = world.lan_open(0);
+    if port <= 0 {
+        crate::log_warn!("worlds", "split screen: could not open LAN (code {port})");
+        return None;
+    }
+    let base = crate::splitscreen::window_rect().unwrap_or([0, 0, 1280, 720]);
+    let (two, three) = crate::splitscreen::shapes();
+    let rects = crate::splitscreen::tile_rects(players, base, two, three);
+    if let Some(first) = rects.first() {
+        crate::splitscreen::request_window(*first);
+    }
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => {
+            crate::log_warn!("worlds", "split screen: cannot find own executable: {e}");
+            return Some(port as u16);
+        }
+    };
+    let mut children = Vec::new();
+    for (index, rect) in rects.iter().enumerate().skip(1) {
+        let name = format!("Player{}", index + 1);
+        let geometry = format!("{},{},{},{}", rect[0], rect[1], rect[2], rect[3]);
+        let mut command = std::process::Command::new(&exe);
+        command
+            .arg("-u")
+            .arg(&name)
+            .arg("-a")
+            .arg(format!("127.0.0.1:{port}"))
+            .env("TORCH_WINDOW_GEOMETRY", geometry)
+            .env_remove("TORCH_SPLIT")
+            .env_remove("HORIZON_SPLIT");
+        match command.spawn() {
+            Ok(child) => {
+                crate::log_info!("worlds", "split screen: started {name} on LAN port {port}");
+                children.push(child);
+            }
+            Err(e) => crate::log_warn!("worlds", "split screen: could not start {name}: {e}"),
+        }
+    }
+    if let Ok(mut slot) = SPLIT_CHILDREN.lock() {
+        *slot = children;
+    }
+    crate::log_info!("worlds", "split screen: {players} players across tiled windows on port {port}");
+    Some(port as u16)
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+static SPLIT_CHILDREN: Mutex<Vec<std::process::Child>> = Mutex::new(Vec::new());
+
+/// Stop child player processes spawned for split screen; safe to call when none exist.
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+fn stop_split_children() {
+    let Ok(mut slot) = SPLIT_CHILDREN.lock() else { return };
+    for child in slot.drain(..) {
+        let mut child = child;
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+fn start_split(_world: &World, _players: usize, _allow_commands: bool) -> Option<u16> {
+    None
+}
+
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+fn stop_split_children() {}
+
 enum Then {
     Nothing,
     Join(Arc<World>, String),
@@ -282,6 +363,13 @@ pub(crate) fn phase() -> Option<Phase> {
                         );
                         timing.ready = Some(now);
                         local.stage = Stage::Joining;
+                        if !local.split_started {
+                            local.split_started = true;
+                            let players = crate::splitscreen::requested_players();
+                            if players >= 2 {
+                                local.lan_port = start_split(&local.world, players, local.allow_commands);
+                            }
+                        }
                         then = Then::Join(Arc::clone(&local.world), local.name.clone());
                     }
                     _ => {}
@@ -299,6 +387,7 @@ pub(crate) fn phase() -> Option<Phase> {
             }
         }
         Then::Failed { connected, world } => {
+            stop_split_children();
             crate::client::parked::discard();
             if connected {
                 leave_bot();
@@ -342,6 +431,7 @@ fn join(world: Arc<World>, name: String) -> Result<(), String> {
 
 fn fail(reason: String) {
     crate::log_warn!("worlds", "stopping the world: {reason}");
+    stop_split_children();
     let mut slot = LOCAL.lock().unwrap();
     if let Some(local) = slot.as_mut() {
         local.failure = Some(reason);
@@ -367,6 +457,45 @@ fn leave_bot() {
 
 const SAVE_ON_PAUSE_AFTER: Duration = Duration::from_secs(60);
 
+/// Current LAN hosting state of the local world, if a port is open.
+pub(crate) fn lan_status() -> Option<super::library::TwLanStatus> {
+    let slot = LOCAL.lock().unwrap();
+    let local = slot.as_ref()?;
+    local.lan_port?;
+    local.world.lan_status()
+}
+
+/// Apply the Open-to-LAN screen settings to the running local world: close any old listener,
+/// configure guest permissions and open `port` (0 picks an ephemeral port). Returns the port.
+pub(crate) fn apply_lan(port: u16, guest_commands: bool) -> Result<u16, String> {
+    let mut slot = LOCAL.lock().unwrap();
+    let Some(local) = slot.as_mut() else {
+        return Err("no local world is open".into());
+    };
+    if local.lan_port.is_some() {
+        local.world.lan_close();
+        local.lan_port = None;
+    }
+    local.world.lan_set(guest_commands, false);
+    let opened = local.world.lan_open(port);
+    if opened <= 0 {
+        return Err(format!("LAN port unavailable (code {opened})"));
+    }
+    local.lan_port = Some(opened as u16);
+    crate::log_info!("worlds", "open to LAN on port {opened} (commands: {guest_commands})");
+    Ok(opened as u16)
+}
+
+/// Stop listening for LAN guests.
+pub(crate) fn close_lan() {
+    let mut slot = LOCAL.lock().unwrap();
+    let Some(local) = slot.as_mut() else { return };
+    if local.lan_port.take().is_some() {
+        local.world.lan_close();
+        crate::log_info!("worlds", "closed LAN");
+    }
+}
+
 pub(crate) fn set_paused(paused: bool) {
     let mut slot = LOCAL.lock().unwrap();
     let Some(local) = slot.as_mut() else { return };
@@ -383,6 +512,7 @@ pub(crate) fn set_paused(paused: bool) {
 }
 
 pub(crate) fn save_and_quit() {
+    stop_split_children();
     let connected = {
         let mut slot = LOCAL.lock().unwrap();
         let Some(local) = slot.as_mut() else { return };
@@ -407,6 +537,7 @@ pub(crate) fn save_and_quit() {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn shutdown() {
+    stop_split_children();
     let Some(local) = LOCAL.lock().unwrap().take() else {
         return;
     };

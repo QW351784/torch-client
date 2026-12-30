@@ -29,5 +29,6 @@ pub(crate) const fn is_backed(c: Control) -> bool {
             | Control::GameRules
             | Control::Recreate
             | Control::ResetIcon
+            | Control::OpenToLan
     ) || (matches!(c, Control::Backup) && !cfg!(target_arch = "wasm32"))
 }
