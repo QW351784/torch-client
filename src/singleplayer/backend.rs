@@ -232,9 +232,13 @@ fn start_split(world: &World, players: usize, allow_commands: bool) -> Option<u1
             return Some(port as u16);
         }
     };
+    let host_name = crate::client::bot::username();
     let mut children = Vec::new();
     for (index, rect) in rects.iter().enumerate().skip(1) {
-        let name = format!("Player{}", index + 1);
+        let mut name = format!("Player{}", index + 1);
+        if name.eq_ignore_ascii_case(&host_name) {
+            name = format!("Guest{}", index + 1);
+        }
         let geometry = format!("{},{},{},{}", rect[0], rect[1], rect[2], rect[3]);
         let mut command = std::process::Command::new(&exe);
         command
