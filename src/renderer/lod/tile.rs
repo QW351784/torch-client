@@ -95,7 +95,11 @@ pub fn select(
             return;
         }
         let buffer = if v.split.contains(&pos) { BUFFER } else { 0.0 };
-        let band = v.bands[usize::from(pos.level) - 1] + buffer;
+        let band = if pos.level == 0 {
+            0.0
+        } else {
+            v.bands[usize::from(pos.level) - 1] + buffer
+        };
         let zoom_split = pos.level > 0
             && v.zoom.is_some_and(|z| z.covers(pos, v.eye))
             && distance < band * (1u32 << v.zoom.unwrap().boost()) as f64;
