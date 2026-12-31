@@ -491,23 +491,6 @@ const Y_DISPLAY_ROW_2: f32 = Y_DISPLAY_ROW_1 + ROW_H;
 const Y_DISPLAY_ROW_3: f32 = Y_DISPLAY_ROW_2 + ROW_H;
 const Y_DISPLAY_ROW_4: f32 = Y_DISPLAY_ROW_3 + ROW_H;
 const Y_DISPLAY_ROW_5: f32 = Y_DISPLAY_ROW_4 + ROW_H;
-#[cfg(feature = "render_lod")]
-const Y_LOD_HEADER: f32 = Y_DISPLAY_ROW_5 + ROW_H;
-#[cfg(feature = "render_lod")]
-const Y_LOD_HINT: f32 = Y_LOD_HEADER + HEADER_PAD_TOP + HEADER_H;
-#[cfg(feature = "render_lod")]
-const LOD_HINT_H: f32 = LOD_HINT.len() as f32 * (LINE_HEIGHT + 1.0) - 1.0 + 4.0;
-#[cfg(feature = "render_lod")]
-const Y_LOD_ROW_0: f32 = Y_LOD_HINT + LOD_HINT_H;
-#[cfg(feature = "render_lod")]
-const Y_LOD_ROW_1: f32 = Y_LOD_ROW_0 + ROW_H;
-#[cfg(feature = "render_lod")]
-const Y_LOD_ROW_2: f32 = Y_LOD_ROW_1 + ROW_H;
-#[cfg(feature = "render_lod")]
-const Y_LOD_ROW_3: f32 = Y_LOD_ROW_2 + ROW_H;
-#[cfg(feature = "render_lod")]
-const Y_QUALITY_HEADER: f32 = Y_LOD_ROW_3 + ROW_H;
-#[cfg(not(feature = "render_lod"))]
 const Y_QUALITY_HEADER: f32 = Y_DISPLAY_ROW_5 + ROW_H;
 const Y_QUALITY_ROW_0: f32 = Y_QUALITY_HEADER + HEADER_PAD_TOP + HEADER_H;
 const Y_QUALITY_ROW_1: f32 = Y_QUALITY_ROW_0 + ROW_H;
@@ -1086,52 +1069,6 @@ fn render_scale_label(step: i32) -> String {
     percent_value(RENDER_SCALE.get(), percent as i32)
 }
 
-#[cfg(feature = "render_lod")]
-const LOD_DISTANCE_STOPS: [u32; 44] = [
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-    28, 29, 30, 31, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096,
-];
-
-#[cfg(feature = "render_lod")]
-fn lod_distance_stop(chunks: u32) -> i32 {
-    LOD_DISTANCE_STOPS
-        .iter()
-        .position(|&s| s >= chunks)
-        .unwrap_or(LOD_DISTANCE_STOPS.len() - 1) as i32
-}
-
-#[cfg(feature = "render_lod")]
-fn lod_render_distance_label(value: i32) -> String {
-    // en: %s (real blocks)
-    crate::lang::trf!(
-        "options_screen.lod.real_blocks",
-        render_distance_label(value)
-    )
-}
-
-#[cfg(feature = "render_lod")]
-fn lod_distance_label(stop: i32, render_distance: u32) -> String {
-    let lod_chunks = LOD_DISTANCE_STOPS[(stop.max(0) as usize).min(LOD_DISTANCE_STOPS.len() - 1)];
-    let floor = render_distance + 1;
-    if lod_chunks >= floor {
-        generic_value(LOD_DISTANCE.get(), &chunks(lod_chunks))
-    } else {
-        // en: %s (Render Distance + 1)
-        crate::lang::trf!(
-            "options_screen.lod.distance_floor",
-            generic_value(LOD_DISTANCE.get(), &chunks(floor))
-        )
-    }
-}
-
-#[cfg(feature = "render_lod")]
-fn lod_quality_label(index: i32) -> String {
-    let q = crate::gui::LodQuality::ALL
-        [(index.max(0) as usize).min(crate::gui::LodQuality::ALL.len() - 1)];
-    // en: LOD Detail: %s
-    crate::lang::trf!("options_screen.lod.quality", q.caption())
-}
-
 fn view_time_label(time: ViewTime) -> &'static str {
     match time {
         ViewTime::World => label!("options.viewTime.world"),
@@ -1188,87 +1125,6 @@ fn crosshair_hover_label(hover: Option<CrosshairColour>) -> &'static str {
     match hover {
         Some(colour) => crosshair_colour_label(colour),
         None => label!("options.off"),
-    }
-}
-
-#[cfg(feature = "render_lod")]
-fn draw_lod_group(
-    p: &mut Painter,
-    ctx: &ScreenCtx,
-    state: &mut GuiState,
-    cell: &dyn Fn(f32, f32) -> (f32, f32),
-    header: &dyn Fn(&mut Painter, f32, f32, &str),
-) {
-    header(p, Y_LOD_HEADER, HEADER_PAD_TOP, LOD_HEADER.get());
-
-    let (x, y) = cell(0.0, Y_LOD_HINT);
-    for (i, line) in LOD_HINT.iter().enumerate() {
-        p.text_plain(
-            line.get(),
-            x,
-            y + i as f32 * (LINE_HEIGHT + 1.0),
-            0xA0A0A0,
-            true,
-        );
-    }
-
-    let (x, y) = cell(0.0, Y_LOD_ROW_1);
-    let stop = lod_distance_stop(state.options.lod_distance);
-    let render_distance = state.options.render_distance;
-    let picked = Slider {
-        id: LOD_DISTANCE_SLIDER_ID,
-        x,
-        y,
-        w: BIG_W,
-        h: WIDGET_HEIGHT,
-        min: 0,
-        max: LOD_DISTANCE_STOPS.len() as i32 - 1,
-        value: stop,
-        label: |v| lod_distance_label(v, render_distance),
-    }
-    .draw(p, ctx)
-    .clamp(0, LOD_DISTANCE_STOPS.len() as i32 - 1);
-    if picked != stop {
-        state.options.lod_distance = LOD_DISTANCE_STOPS[picked as usize];
-        crate::gui::save_options(&state.options);
-    }
-
-    let (x, y) = cell(0.0, Y_LOD_ROW_2);
-    let all = crate::gui::LodQuality::ALL;
-    let current = all
-        .iter()
-        .position(|q| *q == state.options.lod_quality)
-        .unwrap_or(0) as i32;
-    let picked = Slider {
-        id: LOD_QUALITY_SLIDER_ID,
-        x,
-        y,
-        w: BIG_W,
-        h: WIDGET_HEIGHT,
-        min: 0,
-        max: all.len() as i32 - 1,
-        value: current,
-        label: lod_quality_label,
-    }
-    .draw(p, ctx)
-    .clamp(0, all.len() as i32 - 1);
-    if picked != current {
-        state.options.lod_quality = all[picked as usize];
-        crate::gui::save_options(&state.options);
-    }
-
-    let (x, y) = cell(0.0, Y_LOD_ROW_3);
-    let caption = generic_value(
-        tr::lod_zoom_detail(),
-        if state.options.lod_zoom_detail {
-            tr::on()
-        } else {
-            tr::off()
-        },
-    );
-    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, ctx) {
-        state.options.lod_zoom_detail = !state.options.lod_zoom_detail;
-        crate::gui::save_options(&state.options);
     }
 }
 
@@ -2200,9 +2056,6 @@ pub fn draw_video(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     }
 
     header(p, Y_QUALITY_HEADER, HEADER_PAD_TOP, tr::quality_header());
-
-    #[cfg(feature = "render_lod")]
-    draw_lod_group(p, ctx, state, &cell, &header);
 
     let (x, y) = cell(0.0, Y_QUALITY_ROW_0);
     opt_slider!(p, ctx, state; x, y, RENDER_DISTANCE_SLIDER_ID, render_distance,
