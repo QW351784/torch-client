@@ -39,7 +39,7 @@ const ALL: &[Var] = &[
             "the package's own data directory"
         } else if cfg!(target_os = "windows") {
             "torch-client\\config under %LOCALAPPDATA%"
-        } else if cfg!(target_os = "linux") {
+        } else if cfg!(any(target_os = "linux", target_os = "freebsd")) {
             "torch-client under $XDG_CONFIG_HOME (or ~/.config) if that exists, else /tmp/torch-client"
         } else if cfg!(target_os = "macos") {
             "~/Library/Application Support/torch-client"
@@ -53,7 +53,7 @@ const ALL: &[Var] = &[
         what: "where downloaded assets are stored",
         default: if cfg!(target_os = "windows") {
             "torch-client\\assets under %LOCALAPPDATA%"
-        } else if cfg!(target_os = "linux") {
+        } else if cfg!(any(target_os = "linux", target_os = "freebsd")) {
             "torch-client/assets under $XDG_CACHE_HOME (~/.cache)"
         } else if cfg!(target_os = "macos") {
             "~/Library/Caches/torch-client/assets"

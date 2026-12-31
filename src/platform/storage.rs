@@ -230,7 +230,7 @@ pub(crate) const WINDOWS_FOLDER: &str = "torch-client";
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "windows")))]
 fn default_dir() -> std::path::PathBuf {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     if let Some(base) = xdg_config_home().filter(|p| p.is_dir()) {
         return base.join("torch-client");
     }
@@ -249,17 +249,17 @@ pub(crate) fn macos_library(sub: &str) -> Option<std::path::PathBuf> {
         .map(|h| h.join("Library").join(sub))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn xdg_config_home() -> Option<std::path::PathBuf> {
     xdg_base("XDG_CONFIG_HOME", ".config")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub(crate) fn xdg_cache_home() -> Option<std::path::PathBuf> {
     xdg_base("XDG_CACHE_HOME", ".cache")
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn xdg_base(var: &str, under_home: &str) -> Option<std::path::PathBuf> {
     let absolute = |p: std::path::PathBuf| Some(p).filter(|p| p.is_absolute());
     std::env::var_os(var)

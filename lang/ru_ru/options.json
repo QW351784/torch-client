@@ -157,6 +157,7 @@
   "options.glintColour.off": "Выкл.",
   "options.toggleSneak": "Переключение приседания",
   "options.pvpPreset": "Применить профиль PvP",
+  "options.pvpReset": "Сбросить настройки PvP и HUD",
   "options.combatFeel": "Боевые ощущения",
   "options.combatFeel.modern": "Современные",
   "options.combatFeel.legacy": "Legacy (1.8.9)",

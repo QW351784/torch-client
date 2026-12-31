@@ -237,6 +237,7 @@
     "options.glintColour.off": "Off",
     "options.toggleSneak": "Toggle sneak",
     "options.pvpPreset": "Apply PvP preset",
+    "options.pvpReset": "Reset PvP & HUD settings",
     "options.combatFeel": "Combat feel",
     "options.combatFeel.modern": "Modern",
     "options.combatFeel.legacy": "Legacy (1.8.9)",

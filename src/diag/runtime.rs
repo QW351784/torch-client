@@ -133,7 +133,10 @@ fn rss_bytes() -> u64 {
     #[cfg(target_arch = "wasm32")]
     return wasm_linear_memory_bytes();
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_os = "freebsd")]
+    return freebsd_ps_kb("rss");
+
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "freebsd")))]
     return proc_kb_field("/proc/self/status", "VmRSS:");
 }
 
@@ -156,8 +159,31 @@ fn rss_anon_bytes() -> u64 {
     #[cfg(target_arch = "wasm32")]
     return wasm_linear_memory_bytes();
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(target_os = "freebsd")]
+    return 0;
+
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "freebsd")))]
     return proc_kb_field("/proc/self/status", "RssAnon:");
+}
+
+/// FreeBSD has no procfs mounted by default; `ps` reports the same fields in KiB.
+#[cfg(target_os = "freebsd")]
+fn freebsd_ps_kb(field: &str) -> u64 {
+    if !MEMORY_METRICS {
+        return 0;
+    }
+    let pid = std::process::id().to_string();
+    let Ok(out) = std::process::Command::new("ps")
+        .args(["-o", &format!("{field}="), "-p", &pid])
+        .output()
+    else {
+        return 0;
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map_or(0, |kb| kb * 1024)
 }
 
 #[cfg(target_os = "android")]
@@ -344,9 +370,21 @@ pub(crate) fn major_faults() -> Option<u64> {
     if !CPU_METRICS {
         return None;
     }
-    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-    let (_, after) = stat.rsplit_once(')')?;
-    after.split_whitespace().nth(9)?.parse().ok()
+    #[cfg(target_os = "freebsd")]
+    {
+        let pid = std::process::id().to_string();
+        let out = std::process::Command::new("ps")
+            .args(["-o", "majflt=", "-p", &pid])
+            .output()
+            .ok()?;
+        return String::from_utf8_lossy(&out.stdout).trim().parse().ok();
+    }
+    #[cfg(not(target_os = "freebsd"))]
+    {
+        let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+        let (_, after) = stat.rsplit_once(')')?;
+        after.split_whitespace().nth(9)?.parse().ok()
+    }
 }
 
 pub(crate) fn core_count() -> usize {

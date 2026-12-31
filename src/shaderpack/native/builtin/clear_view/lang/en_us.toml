@@ -1,0 +1,81 @@
+[option.shadows]
+name = "Shadows"
+help = "Sun and moon shadows. Left out in the nether and the end, which have no sun."
+
+[option.shadow_resolution]
+name = "Shadow Resolution"
+help = "The shadow map's side in pixels. Fancy uses 1024, Fast 512."
+
+[option.shadow_distance]
+name = "Shadow Distance"
+help = "How far from the camera shadows reach, in blocks. Fancy reaches 96, Fast 64."
+
+[option.shadow_interval]
+name = "Shadow Updates"
+help = "How often the shadow map is redrawn: 1 is every frame, 2 every other frame. Fancy uses 1, Fast 2."
+
+[option.shadow_filter]
+name = "Shadow Edges"
+help = "Hard takes one sample of the shadow map, soft takes four."
+
+[option.shadow_filter.value]
+hard = "Hard"
+soft = "Soft"
+
+[option.bloom]
+name = "Bloom"
+help = "Glow around torches, lava and the sun, at a quarter of the screen's size."
+
+[option.antialiasing]
+name = "Antialiasing"
+help = "Smooths jagged edges on blocks and entities. Textures stay sharp."
+
+[option.specular]
+name = "Sun Reflections"
+help = "The sun's glint on blocks and water."
+
+[option.wind]
+name = "Waving Plants"
+help = "Leaves, grass, flowers and crops move in the wind."
+
+[option.waves]
+name = "Water Waves"
+help = "Water and lava surfaces rise and fall."
+
+[option.height_fog]
+name = "Ground Fog"
+help = "Haze that is thickest at sea level and thins with height."
+
+[screen.main]
+name = "Clear View"
+
+[preset.fast]
+name = "Fast"
+
+[preset.fancy]
+name = "Fancy"
+
+[option.strength]
+name = "Strength"
+help = "How much of the look is applied. 0 is the game's own picture."
+
+[option.tone]
+name = "Tone Curve"
+help = "Lifts the middle and eases bright areas into white."
+
+[option.contrast]
+name = "Contrast"
+help = "Contrast of the graded picture."
+
+[option.vibrance]
+name = "Vibrance"
+help = "Colour added to pale things first, so grass and skin don't turn garish."
+
+[option.warmth]
+name = "Warmth"
+help = "Warmer bright areas and cooler shadows."
+
+[option.vignette]
+name = "Vignette"
+help = "Darkening toward the edges of the screen."
+

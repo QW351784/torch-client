@@ -76,10 +76,10 @@ jobs:
       - name: Test ported features (audio + render_lod)
         run: |
           set -euo pipefail
-          cargo test --lib --features audio,render_lod --no-run --message-format=json > /tmp/test-build.json
+          cargo test --lib --features audio,render_lod,native_shaders --no-run --message-format=json > /tmp/test-build.json
           bin=$(jq -r 'select(.reason == "compiler-artifact" and .profile.test == true and .target.name == "torch_client") | .executable' /tmp/test-build.json | tail -n 1)
           test -x "$bin"
-          for f in ui_sound_reserve zoom_aim; do
+          for f in ui_sound_reserve zoom_aim shaderpack::native::builtin transition_spec_ animated_transition_ portal_transition_ static_vanilla_has_no_overlay reset_pvp_hud pvp_preset; do
             echo "::group::test $f"
             "$bin" "$f"
             echo "::endgroup::"

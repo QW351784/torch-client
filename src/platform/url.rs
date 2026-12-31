@@ -96,6 +96,7 @@ fn native(target: &std::ffi::OsStr) -> bool {
     }
     #[cfg(not(windows))]
     {
+        // FreeBSD's xdg-utils provides xdg-open just as Linux's does; `open` is macOS-only.
         let program = if cfg!(target_os = "macos") {
             "open"
         } else {

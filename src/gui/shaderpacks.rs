@@ -175,14 +175,15 @@ impl State {
         self.packs = discover::list();
         #[cfg(feature = "native_shaders")]
         {
-            let name = crate::shaderpack::native::builtin::NAME;
-            self.packs.retain(|pack| pack.name != name);
-            self.packs.insert(
-                0,
-                Pack {
-                    name: name.to_owned(),
-                },
-            );
+            for (index, name) in crate::shaderpack::native::builtin::NAMES.iter().enumerate() {
+                self.packs.retain(|pack| pack.name != *name);
+                self.packs.insert(
+                    index,
+                    Pack {
+                        name: (*name).to_owned(),
+                    },
+                );
+            }
         }
     }
 

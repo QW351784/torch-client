@@ -91,7 +91,7 @@ pub(crate) fn root() -> PathBuf {
     not(target_os = "android")
 ))]
 fn default_root() -> PathBuf {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     if let Some(cache) = crate::platform::storage::xdg_cache_home() {
         return cache.join("torch-client/assets");
     }

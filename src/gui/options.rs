@@ -84,6 +84,7 @@ mod tr {
         view_weather = "options.viewWeather",
         custom_crosshair = "options.customCrosshair",
         pvp_preset = "options.pvpPreset",
+        pvp_reset = "options.pvpReset",
         crosshair_shape = "options.crosshairShape",
         crosshair_size = "options.crosshairSize",
         crosshair_gap = "options.crosshairGap",
@@ -1021,6 +1022,7 @@ const LOD_DETAIL: Key = Key::of("options_screen.lod.detail");
 #[cfg(feature = "render_lod")]
 const LOD_DETAIL_SLIDER_ID: u32 = 41;
 #[cfg(feature = "render_lod")]
+// en: Simplify Lighting Past
 const LOD_FLAT_LIGHT: Key = Key::of("options.lodFlatLight");
 #[cfg(feature = "render_lod")]
 const LOD_FLAT_LIGHT_SLIDER_ID: u32 = 42;
@@ -3306,6 +3308,11 @@ pub fn draw_game(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let (x, y) = cell(0.0, Y_PVP_ROW_4);
     if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, tr::pvp_preset()).draw(p, ctx) {
         crate::gui::pvp_preset::apply(&mut state.options);
+        crate::gui::save_options(&state.options);
+    }
+    let (x, y) = cell(1.0, Y_PVP_ROW_4);
+    if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, tr::pvp_reset()).draw(p, ctx) {
+        crate::gui::pvp_preset::reset(&mut state.options);
         crate::gui::save_options(&state.options);
     }
 
