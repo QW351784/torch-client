@@ -119,6 +119,8 @@ mod tr {
         ui_sound_reserve = "options.uiSoundReserve",
         #[cfg(feature = "render_lod")]
         lod_zoom_detail = "options.lodZoomDetail",
+        #[cfg(feature = "render_lod")]
+        lod_disk_cache = "options.lodDiskCache",
         inactivity_fps_limit = "options.inactivityFpsLimit",
         inactivity_afk = "options.inactivityFpsLimit.afk",
         inactivity_minimized = "options.inactivityFpsLimit.minimized",
@@ -2412,11 +2414,11 @@ pub fn draw_lod(
     let left = (ctx.vw / 2.0 - GRID_LEFT_OFFSET).floor();
     let third_row = cfg!(any(seed_lod, not(target_arch = "wasm32")));
     let rows = if cfg!(seed_lod) {
-        6.0
+        7.0
     } else if third_row {
-        4.0
+        5.0
     } else {
-        3.0
+        4.0
     };
     let y = LAYOUT.content_y(ctx.vh, ROW_H * rows);
     opt_toggle!(p, ctx, state; left, y, LOD.get(), lod_enabled);
@@ -2434,6 +2436,21 @@ pub fn draw_lod(
     #[cfg(not(target_arch = "wasm32"))]
     opt_toggle!(p, ctx, state; if cfg!(seed_lod) { left + COLUMN_STEP } else { left }, y, LOD_SAVE.get(), lod_save);
     let y = if third_row { y + ROW_H } else { y };
+    opt_toggle!(p, ctx, state; left, y, tr::lod_zoom_detail(), lod_zoom_detail);
+    let disk = generic_value(
+        tr::lod_disk_cache(),
+        crate::gui::lod_disk_cache_label(state.options.lod_disk_cache_mib),
+    );
+    if Button::new(left + COLUMN_STEP, y, COLUMN_W, WIDGET_HEIGHT, &disk).draw(p, ctx) {
+        let steps = crate::gui::LOD_DISK_CACHE_STEPS;
+        let at = steps
+            .iter()
+            .position(|&v| v == state.options.lod_disk_cache_mib)
+            .unwrap_or(1);
+        state.options.lod_disk_cache_mib = steps[(at + 1) % steps.len()];
+        crate::gui::save_options(&state.options);
+    }
+    let y = y + ROW_H;
     let [near, middle, far] = state.options.lod_bands();
     if crate::renderer::terrain::pack_hides_distant() {
         p.text_centered(

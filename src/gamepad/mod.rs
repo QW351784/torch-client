@@ -708,6 +708,34 @@ fn pad_play(
     let dt = time.delta_secs();
 
     if !in_world {
+        let pointer_scroll = pad.scroll(&axes, dt, &profile);
+        let pointer_active = axes.left.length() > profile.move_deadzone()
+            || axes.right.length() > profile.look_deadzone()
+            || pad.buttons.any_pressed([
+                GamepadButton::South,
+                GamepadButton::North,
+                GamepadButton::West,
+                GamepadButton::East,
+                GamepadButton::LeftTrigger,
+                GamepadButton::RightTrigger,
+                GamepadButton::LeftTrigger2,
+                GamepadButton::RightTrigger2,
+                GamepadButton::DPadUp,
+                GamepadButton::DPadDown,
+                GamepadButton::DPadLeft,
+                GamepadButton::DPadRight,
+            ])
+            || pointer_scroll != 0.0;
+        if !pointer_active {
+            // With the pad resting, the mouse keeps the menus: both devices work
+            // together instead of the pad cursor hiding the mouse every frame.
+            return;
+        }
+        if pad.cursor.is_none()
+            && let Some(mouse) = input.mouse
+        {
+            pad.cursor = Some(mouse);
+        }
         let at = pad.point(&axes, input.size, dt, time.elapsed_secs(), &profile);
         crate::gui::gamepad_menu::point_with_pad(
             &mut input,
@@ -719,7 +747,7 @@ fn pad_play(
                 pad.released(RIGHT_CLICK),
             ],
             pad.down(SHIFT) || pad.released(SHIFT),
-            pad.scroll(&axes, dt, &profile),
+            pointer_scroll,
         );
         return;
     }

@@ -715,6 +715,52 @@ pub const LOD_DETAIL_MAX: u32 = 64;
 const LOD_DETAIL_DEFAULT: u32 = 8;
 pub const LOD_SEED_CHUNKS_MAX: u32 = 128;
 const LOD_SEED_CHUNKS_DEFAULT: u32 = 8;
+/// Default distant terrain disk cache limit, in MiB (matches the old hard limit).
+pub const LOD_DISK_CACHE_DEFAULT_MIB: u32 = 1024;
+/// Sentinel meaning no eviction limit.
+pub const LOD_DISK_CACHE_UNLIMITED_MIB: u32 = u32::MAX;
+/// Off, 1 GiB (default), 2 GiB, 8 GiB, Unlimited (Horizon `lodDiskCacheMiB`).
+pub const LOD_DISK_CACHE_STEPS: [u32; 5] = [
+    0,
+    LOD_DISK_CACHE_DEFAULT_MIB,
+    2048,
+    8192,
+    LOD_DISK_CACHE_UNLIMITED_MIB,
+];
+pub fn parse_lod_disk_cache_mib(value: &str) -> u32 {
+    if value.eq_ignore_ascii_case("unlimited") {
+        return LOD_DISK_CACHE_UNLIMITED_MIB;
+    }
+    let Ok(mib) = value.parse::<u32>() else {
+        return LOD_DISK_CACHE_DEFAULT_MIB;
+    };
+    if mib == LOD_DISK_CACHE_UNLIMITED_MIB {
+        return mib;
+    }
+    LOD_DISK_CACHE_STEPS
+        .iter()
+        .copied()
+        .filter(|&step| step != LOD_DISK_CACHE_UNLIMITED_MIB)
+        .min_by_key(|&step| step.abs_diff(mib))
+        .unwrap_or(LOD_DISK_CACHE_DEFAULT_MIB)
+}
+pub fn lod_disk_cache_limit_bytes(mib: u32) -> u64 {
+    match mib {
+        0 => 0,
+        LOD_DISK_CACHE_UNLIMITED_MIB => u64::MAX,
+        n => u64::from(n) << 20,
+    }
+}
+pub fn lod_disk_cache_label(mib: u32) -> &'static str {
+    match mib {
+        0 => "Off",
+        1024 => "1 GiB",
+        2048 => "2 GiB",
+        8192 => "8 GiB",
+        LOD_DISK_CACHE_UNLIMITED_MIB => "Unlimited",
+        _ => "1 GiB",
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewTime {
@@ -954,6 +1000,7 @@ pub struct GuiOptions {
     pub lod_save: bool,
     pub lod_detail: u32,
     pub lod_seed_chunks: u32,
+    pub lod_disk_cache_mib: u32,
     pub allow_signed_chat: bool,
     pub always_show_op_items: bool,
     pub log_everything: bool,
@@ -1866,7 +1913,7 @@ impl GuiOptions {
                 .unwrap_or_default(),
             lod_zoom_detail: value("lodZoomDetail")
                 .and_then(|v| v.as_bool())
-                .unwrap_or(false),
+                .unwrap_or(true),
             allow_signed_chat: value("allowSignedChat")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
@@ -1975,6 +2022,17 @@ impl GuiOptions {
                 .map_or(LOD_SEED_CHUNKS_DEFAULT, |v| {
                     v.min(LOD_SEED_CHUNKS_MAX.into()) as u32
                 }),
+            lod_disk_cache_mib: match value("lodDiskCacheMiB") {
+                Some(v) if v.is_string() => v
+                    .as_str()
+                    .map(parse_lod_disk_cache_mib)
+                    .unwrap_or(LOD_DISK_CACHE_DEFAULT_MIB),
+                Some(v) => v
+                    .as_u64()
+                    .map(|n| parse_lod_disk_cache_mib(&n.to_string()))
+                    .unwrap_or(LOD_DISK_CACHE_DEFAULT_MIB),
+                None => LOD_DISK_CACHE_DEFAULT_MIB,
+            },
             #[cfg(voice_chat)]
             voice_chat: flag("voiceChat", false),
         };
@@ -2230,6 +2288,11 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "lodSave": options.lod_save,
         "lodDetail": options.lod_detail,
         "lodSeedChunks": options.lod_seed_chunks,
+        "lodDiskCacheMiB": if options.lod_disk_cache_mib == LOD_DISK_CACHE_UNLIMITED_MIB {
+            serde_json::Value::String("unlimited".into())
+        } else {
+            serde_json::Value::from(options.lod_disk_cache_mib)
+        },
         "allowSignedChat": options.allow_signed_chat,
         "alwaysShowOpItems": options.always_show_op_items,
         (LOG_EVERYTHING_KEY): options.log_everything,
@@ -2636,6 +2699,31 @@ mod tests {
         assert_eq!(snap.hotbar(3).item, "diamond_pickaxe");
         assert_eq!(snap.offhand().item, "shield");
         assert!(snap.hotbar(0).is_empty());
+    }
+
+    #[test]
+    fn lod_disk_cache_snaps_and_round_trips() {
+        assert_eq!(parse_lod_disk_cache_mib("unlimited"), LOD_DISK_CACHE_UNLIMITED_MIB);
+        assert_eq!(parse_lod_disk_cache_mib("Unlimited"), LOD_DISK_CACHE_UNLIMITED_MIB);
+        assert_eq!(parse_lod_disk_cache_mib("0"), 0);
+        assert_eq!(parse_lod_disk_cache_mib("400"), 0);
+        assert_eq!(parse_lod_disk_cache_mib("1000"), 1024);
+        assert_eq!(parse_lod_disk_cache_mib("1500"), 2048);
+        assert_eq!(parse_lod_disk_cache_mib("4096"), 2048);
+        assert_eq!(parse_lod_disk_cache_mib("9000"), 8192);
+        assert_eq!(parse_lod_disk_cache_mib("bad"), LOD_DISK_CACHE_DEFAULT_MIB);
+        assert_eq!(parse_lod_disk_cache_mib("4294967295"), LOD_DISK_CACHE_UNLIMITED_MIB);
+        let stored = serde_json::json!({"lodDiskCacheMiB": "unlimited"});
+        let options = GuiOptions::from_stored(Some(&stored));
+        assert_eq!(options.lod_disk_cache_mib, LOD_DISK_CACHE_UNLIMITED_MIB);
+        assert_eq!(
+            options_json(&options)["lodDiskCacheMiB"],
+            serde_json::json!("unlimited")
+        );
+        let stored = serde_json::json!({"lodDiskCacheMiB": 2048});
+        let options = GuiOptions::from_stored(Some(&stored));
+        assert_eq!(options.lod_disk_cache_mib, 2048);
+        assert_eq!(options_json(&options)["lodDiskCacheMiB"], serde_json::json!(2048));
     }
 }
 

@@ -1869,7 +1869,6 @@ pub(crate) mod tests {
                 .collect(),
             &atlas.font,
             0,
-            ChatQol::default(),
         );
         assert_eq!(chat.lines.len(), 3);
 

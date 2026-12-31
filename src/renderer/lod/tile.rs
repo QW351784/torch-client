@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::zoom::ZoomAim;
 use crate::client::lod_cache::{self, Columns, Square};
 
 pub const SEED_CELLS: i32 = 32;
@@ -78,11 +79,13 @@ pub fn select(
     radius: f64,
     bands: [f64; MAX_LEVEL as usize],
     before: &[TilePos],
+    zoom: Option<ZoomAim>,
 ) -> Vec<TilePos> {
     struct Visit<'a> {
         eye: (f64, f64),
         radius: f64,
         bands: [f64; MAX_LEVEL as usize],
+        zoom: Option<ZoomAim>,
         split: HashSet<TilePos>,
         out: &'a mut Vec<TilePos>,
     }
@@ -92,7 +95,11 @@ pub fn select(
             return;
         }
         let buffer = if v.split.contains(&pos) { BUFFER } else { 0.0 };
-        if pos.level == 0 || distance >= v.bands[usize::from(pos.level) - 1] + buffer {
+        let band = v.bands[usize::from(pos.level) - 1] + buffer;
+        let zoom_split = pos.level > 0
+            && v.zoom.is_some_and(|z| z.covers(pos, v.eye))
+            && distance < band * (1u32 << v.zoom.unwrap().boost()) as f64;
+        if pos.level == 0 || (!zoom_split && distance >= band) {
             v.out.push(pos);
             return;
         }
@@ -128,6 +135,7 @@ pub fn select(
         eye,
         radius,
         bands,
+        zoom,
         split,
         out: &mut out,
     };
@@ -344,7 +352,7 @@ mod tests {
 
     #[test]
     fn a_selection_covers_the_radius_once() {
-        let tiles = select((100.0, -37.0), 3072.0, [384.0, 640.0, 1152.0], &[]);
+        let tiles = select((100.0, -37.0), 3072.0, [384.0, 640.0, 1152.0], &[], None);
         for (i, a) in tiles.iter().enumerate() {
             assert!(tiles[i + 1..].iter().all(|b| !a.overlaps(*b)), "{a:?}");
         }
@@ -360,7 +368,7 @@ mod tests {
     #[test]
     fn a_band_holds_nothing_coarser_than_its_level() {
         let (eye, bands) = ((100.0, -37.0), [384.0, 640.0, 1152.0]);
-        for tile in select(eye, 3072.0, bands, &[]) {
+        for tile in select(eye, 3072.0, bands, &[], None) {
             if tile.level > 0 {
                 assert!(
                     tile.distance(eye) >= bands[usize::from(tile.level) - 1],
@@ -373,7 +381,7 @@ mod tests {
     #[test]
     fn a_split_tile_stays_split_inside_the_buffer() {
         let pick =
-            |x: f64, before: &[TilePos]| select((x, 0.0), 3072.0, [384.0, 640.0, 1152.0], before);
+            |x: f64, before: &[TilePos]| select((x, 0.0), 3072.0, [384.0, 640.0, 1152.0], before, None);
         let tile = TilePos {
             level: 1,
             x: 2,

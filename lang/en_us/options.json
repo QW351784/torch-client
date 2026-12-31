@@ -251,6 +251,7 @@
     "options.dynamicResolution": "Dynamic resolution",
     "options.targetFps": "Target FPS",
     "options.lodZoomDetail": "Finer far terrain while zoomed",
+    "options.lodDiskCache": "LOD Disk Cache",
     "options.uiSoundReserve": "Reserve voices for UI sounds",
     "options.musicPage": "Music...",
     "options.musicPage.title": "Music",

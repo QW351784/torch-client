@@ -1,4 +1,8 @@
 use super::*;
+use super::v26_3::{
+    ANIMATE_MAGIC_CRIT, ANIMATE_SWING_OFF, CONSUME_TELEPORT_RANDOMLY, FILTER_PARTIALLY_FILTERED,
+    SWING_DEFAULT_TICKS, SWING_WHACK,
+};
 
 fn hop() -> &'static Hop {
     Hop::v774()

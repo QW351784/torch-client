@@ -1700,7 +1700,11 @@ fn sync_bot_options(s: &mut SharedState, state: &crate::gui::GuiState, camera: &
             state.options.lod_cache_radius(),
         );
         #[cfg(not(target_arch = "wasm32"))]
-        crate::client::lod_disk::set_enabled(state.options.lod_save);
+        {
+            let mib = state.options.lod_disk_cache_mib;
+            crate::client::lod_disk::set_limit(crate::gui::lod_disk_cache_limit_bytes(mib));
+            crate::client::lod_disk::set_enabled(state.options.lod_save && mib != 0);
+        }
     }
     let wanted = state.options.render_distance;
     let signing = state.options.allow_signed_chat;

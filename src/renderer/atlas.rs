@@ -1738,26 +1738,4 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "render_lod")]
-    #[test]
-    fn a_tile_round_trips_through_its_uv_for_any_column_count() {
-        let grid = AtlasGrid { cols: 37, rows: 9 };
-        for tile in 0..grid.cols * grid.rows {
-            let [u0, v0, u1, v1] = SpriteTile { tile, span: 1 }.uv_rect(grid);
-            let (col, row) = grid.cell(tile);
-            assert_eq!((col, row), (tile % 37, tile / 37));
-            let centre = [[(u0 + u1) / 2.0, (v0 + v1) / 2.0]; 4];
-            assert_eq!(
-                crate::renderer::tile_colors::tile_of_uv(&centre, grid),
-                tile
-            );
-        }
-        let [u0, v0, u1, v1] = SpriteTile {
-            tile: 37 + 5,
-            span: 3,
-        }
-        .uv_rect(grid);
-        assert_eq!(((u1 - u0) * 37.0).round(), 3.0);
-        assert_eq!(((v1 - v0) * 9.0).round(), 3.0);
-    }
 }

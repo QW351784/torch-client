@@ -192,6 +192,7 @@ pub(super) fn apply_fov(
     view: Res<FrameView>,
     time: Res<Time>,
     mut ease: Local<ZoomEase>,
+    #[cfg(feature = "render_lod")] mut lod_zoom: ResMut<crate::renderer::lod::LodZoom>,
     mut camera: Query<&mut Projection, With<WorldCamera>>,
 ) {
     let Ok(mut projection) = camera.single_mut() else {
@@ -218,6 +219,15 @@ pub(super) fn apply_fov(
 
         let base_fov = state.options.fov as f32 + (target_fov - state.options.fov as f32) * ease.0;
         crate::modules::zoom::set_fov_ratio(base_fov / (state.options.fov as f32).max(1.0));
+        #[cfg(feature = "render_lod")]
+        {
+            let normal = (state.options.fov as f32).max(1.0);
+            lod_zoom.0 = if state.options.lod_zoom_detail {
+                crate::renderer::lod::ZoomAim::new(view.camera_yaw, base_fov, normal / base_fov.max(0.1))
+            } else {
+                None
+            };
+        }
         let fov = modify_fov_for_death_or_fluid(
             base_fov * modifier,
             &view,

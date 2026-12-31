@@ -93,7 +93,7 @@ fn bit_set(r: &mut Reader, out: &mut Vec<u8>) -> Option<()> {
     Some(())
 }
 
-const FILTER_PARTIALLY_FILTERED: i32 = 2;
+pub(super) const FILTER_PARTIALLY_FILTERED: i32 = 2;
 
 pub(super) fn player_chat(_ids: &Ids, body: &[u8]) -> Option<Box<[u8]>> {
     let mut r = Reader::new(body);
@@ -172,12 +172,12 @@ pub(super) fn respawn(_ids: &Ids, body: &[u8]) -> Option<Box<[u8]>> {
 
 const ANIMATE_SWING_MAIN: u8 = 0;
 const ANIMATE_WAKE_UP: u8 = 2;
-const ANIMATE_SWING_OFF: u8 = 3;
+pub(super) const ANIMATE_SWING_OFF: u8 = 3;
 const ANIMATE_CRIT: u8 = 4;
-const ANIMATE_MAGIC_CRIT: u8 = 5;
+pub(super) const ANIMATE_MAGIC_CRIT: u8 = 5;
 
-const SWING_WHACK: i32 = 1;
-const SWING_DEFAULT_TICKS: i32 = 6;
+pub(super) const SWING_WHACK: i32 = 1;
+pub(super) const SWING_DEFAULT_TICKS: i32 = 6;
 
 pub(super) fn animate(swing_animation: u32, body: &[u8]) -> Option<(Option<u32>, Box<[u8]>)> {
     let mut r = Reader::new(body);
@@ -291,7 +291,7 @@ pub(super) fn instrument(ids: &Ids, way: Way, r: &mut Reader, out: &mut Vec<u8>)
     nbt_tag(r, out)
 }
 
-const CONSUME_TELEPORT_RANDOMLY: i32 = 3;
+pub(super) const CONSUME_TELEPORT_RANDOMLY: i32 = 3;
 const CONSUME_PLAY_SOUND: i32 = 4;
 
 pub(super) fn consume_effects(

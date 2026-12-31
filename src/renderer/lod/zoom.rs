@@ -1,7 +1,7 @@
 //! Finer far terrain inside a zoomed view (Horizon `lodZoomDetail`,
-//! LGPL-3.0-or-later). Straight port of `lod::ZoomAim` for Torch's quadtree.
+//! LGPL-3.0-or-later). Straight port of `lod::ZoomAim` for Torch's tile quadtree.
 
-use super::pos::SectionPos;
+use super::tile::TilePos;
 
 /// The most a zoomed view may split past its unzoomed plan.
 pub const MAX_ZOOM_BOOST: i32 = 3;
@@ -50,10 +50,10 @@ impl ZoomAim {
 
     /// Whether the zoom cone reaches `pos`; a tile holding the camera is
     /// always inside.
-    pub fn covers(self, pos: SectionPos, eye: (f64, f64)) -> bool {
-        let size = f64::from(pos.block_width());
-        let ox = f64::from(pos.min_block_x());
-        let oz = f64::from(pos.min_block_z());
+    pub fn covers(self, pos: TilePos, eye: (f64, f64)) -> bool {
+        let size = f64::from(pos.width());
+        let (ox, oz) = pos.corner();
+        let (ox, oz) = (f64::from(ox), f64::from(oz));
         if eye.0 >= ox && eye.0 < ox + size && eye.1 >= oz && eye.1 < oz + size {
             return true;
         }
@@ -81,8 +81,21 @@ impl ZoomAim {
 mod tests {
     use super::*;
 
-    fn pos(x: i32, z: i32, detail: u8) -> SectionPos {
-        SectionPos::new(detail, x, z)
+    fn pos(x: i32, z: i32, level: u8) -> TilePos {
+        TilePos { level, x, z }
+    }
+
+    #[test]
+    fn zoom_aim_cone_splits_terrain_finer() {
+        use super::super::tile::select;
+        let bands = [384.0, 640.0, 1152.0];
+        let eye = (0.0, 0.0);
+        let aim = ZoomAim::new(0.0, 7.0, 8.0).unwrap();
+        let plain = select(eye, 3072.0, bands, &[], None);
+        let zoomed = select(eye, 3072.0, bands, &[], Some(aim));
+        assert!(zoomed.len() > plain.len());
+        let finest = |tiles: &[TilePos]| tiles.iter().filter(|t| t.level == 0).count();
+        assert!(finest(&zoomed) > finest(&plain));
     }
 
     #[test]

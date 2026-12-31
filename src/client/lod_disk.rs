@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -18,7 +18,7 @@ type Pos = (i32, i32);
 const SIDE: i32 = 32;
 const COLUMNS: usize = (SIDE * SIDE) as usize;
 
-const DISK_LIMIT: u64 = 1 << 30;
+static DISK_LIMIT: AtomicU64 = AtomicU64::new(1 << 30);
 
 const LOAD_RADIUS: u32 = if cfg!(target_os = "android") {
     96
@@ -114,6 +114,10 @@ fn with_saver<T>(f: impl FnOnce(&mut Saver) -> T) -> T {
 
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
+}
+
+pub fn set_limit(limit: u64) {
+    DISK_LIMIT.store(limit, Ordering::Relaxed);
 }
 
 pub fn spawned(name: String, seed: i64) {
@@ -529,7 +533,7 @@ impl Disk {
         let about = format!("{}\n{}\n{:x}\n", level.address, level.name, level.seed);
         match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(ABOUT), about)) {
             Ok(()) => {
-                prune(root, &dir, DISK_LIMIT);
+                prune(root, &dir, DISK_LIMIT.load(Ordering::Relaxed));
                 self.dir = Some(dir);
             }
             Err(e) => crate::log_warn!("lod", "LOD is not saved, {}: {e}", dir.display()),

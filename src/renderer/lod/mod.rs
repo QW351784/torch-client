@@ -43,6 +43,8 @@ mod seed {
     }
 }
 mod tile;
+mod zoom;
+pub use zoom::ZoomAim;
 
 #[cfg(seed_lod)]
 pub use seed::seed_changed;
@@ -73,7 +75,9 @@ pub struct LodPlugin;
 impl Plugin for LodPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "lod.wgsl");
-        app.init_resource::<Lod>().add_systems(
+        app.init_resource::<Lod>()
+            .init_resource::<LodZoom>()
+            .add_systems(
             Update,
             (poll, make_layer, stream, follow_origin, update_drawn)
                 .chain()
@@ -91,7 +95,19 @@ struct Tile {
     stale: bool,
 }
 
-type Selected = (i32, i32, u32, u32, u32, bool);
+#[derive(Clone, Copy, PartialEq)]
+struct Selected {
+    cx: i32,
+    cz: i32,
+    real: u32,
+    radius: u32,
+    detail: u32,
+    fills_in: bool,
+    zoom: Option<ZoomAim>,
+}
+
+#[derive(Resource, Default)]
+pub struct LodZoom(pub Option<ZoomAim>);
 
 #[derive(Resource, Default)]
 struct Lod {
@@ -200,6 +216,7 @@ fn to_mesh(g: Geometry) -> Mesh {
 fn stream(
     mut commands: Commands,
     mut lod: ResMut<Lod>,
+    zoom: Res<LodZoom>,
     state: Res<crate::gui::GuiState>,
     view: Res<FrameView>,
     origin: Res<RenderOrigin>,
@@ -244,23 +261,25 @@ fn stream(
     }
 
     let square = |v: f64| (v / tile::PICKED_FOR).floor() as i32;
-    let key = (
-        square(eye.0),
-        square(eye.1),
+    let zoom = zoom.0.filter(|_| o.lod_zoom_detail);
+    let key = Selected {
+        cx: square(eye.0),
+        cz: square(eye.1),
         real,
         radius,
-        o.lod_detail,
+        detail: o.lod_detail,
         fills_in,
-    );
+        zoom,
+    };
     let mut changed = false;
     if *selected != Some(key) {
-        if selected.is_some_and(|old| old.5 != fills_in) {
+        if selected.is_some_and(|old| old.fills_in != fills_in) {
             tiles.values_mut().for_each(|tile| tile.stale = true);
         }
         *selected = Some(key);
         changed = true;
         let blocks = |chunks: u32| f64::from(chunks) * 16.0;
-        *wanted = tile::select(eye, blocks(radius), o.lod_bands().map(blocks), wanted);
+        *wanted = tile::select(eye, blocks(radius), o.lod_bands().map(blocks), wanted, zoom);
         lod_cache::with_columns(|columns| {
             for &pos in wanted.iter() {
                 tiles.entry(pos).or_insert_with(|| Tile {
@@ -292,7 +311,16 @@ fn stream(
             })
         })
         .collect();
-    due.sort_by(|a, b| a.distance(eye).total_cmp(&b.distance(eye)));
+    // While zoomed, tiles inside the zoom cone come first so the finer
+    // terrain the zoom reveals is not stuck behind far ordinary tiles.
+    let priority = |pos: &TilePos| {
+        if zoom.is_some_and(|z| z.covers(*pos, eye)) {
+            0.0
+        } else {
+            pos.distance(eye) + 1.0
+        }
+    };
+    due.sort_by(|a, b| priority(a).total_cmp(&priority(b)));
     for pos in due.into_iter().take(LOOKED_AT) {
         let Some(tile) = tiles.get_mut(&pos) else {
             continue;
