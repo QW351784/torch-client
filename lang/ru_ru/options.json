@@ -172,6 +172,7 @@
   "options.targetFps": "Целевой FPS",
   "options.lodZoomDetail": "Подробный дальний рельеф при приближении",
   "options.lodDiskCache": "Дисковый кэш дальнего рельефа",
+  "options.lodFlatLight": "Упрощать освещение дальше",
   "options.uiSoundReserve": "Резервировать голоса для звуков интерфейса",
   "options.musicPage": "Музыка...",
   "options.musicPage.title": "Музыка",

@@ -121,6 +121,7 @@ mod tr {
         lod_zoom_detail = "options.lodZoomDetail",
         #[cfg(feature = "render_lod")]
         lod_disk_cache = "options.lodDiskCache",
+        lod_flat_light = "options.lodFlatLight",
         inactivity_fps_limit = "options.inactivityFpsLimit",
         inactivity_afk = "options.inactivityFpsLimit.afk",
         inactivity_minimized = "options.inactivityFpsLimit.minimized",
@@ -1019,6 +1020,10 @@ const LOD_CACHE_CHUNKS_SLIDER_ID: u32 = 40;
 const LOD_DETAIL: Key = Key::of("options_screen.lod.detail");
 #[cfg(feature = "render_lod")]
 const LOD_DETAIL_SLIDER_ID: u32 = 41;
+#[cfg(feature = "render_lod")]
+const LOD_FLAT_LIGHT: Key = Key::of("options.lodFlatLight");
+#[cfg(feature = "render_lod")]
+const LOD_FLAT_LIGHT_SLIDER_ID: u32 = 42;
 #[cfg(seed_lod)]
 // en: Seed
 const LOD_SEED_CHUNKS: Key = Key::of("options_screen.lod.seed_chunks");
@@ -2306,6 +2311,15 @@ fn more_chunks(key: Key, value: i32) -> String {
     generic_value(key.get(), &chunks(format_args!("+{value}")))
 }
 
+#[cfg(feature = "render_lod")]
+fn flat_light_chunks(key: Key, value: i32) -> String {
+    if value == 0 {
+        generic_value(key.get(), tr::off())
+    } else {
+        generic_value(key.get(), &chunks(format_args!("+{value}")))
+    }
+}
+
 #[cfg(seed_lod)]
 pub struct LodSeed {
     field: crate::gui::widgets::TextBox,
@@ -2414,11 +2428,11 @@ pub fn draw_lod(
     let left = (ctx.vw / 2.0 - GRID_LEFT_OFFSET).floor();
     let third_row = cfg!(any(seed_lod, not(target_arch = "wasm32")));
     let rows = if cfg!(seed_lod) {
-        7.0
+        8.0
     } else if third_row {
-        5.0
+        6.0
     } else {
-        4.0
+        5.0
     };
     let y = LAYOUT.content_y(ctx.vh, ROW_H * rows);
     opt_toggle!(p, ctx, state; left, y, LOD.get(), lod_enabled);
@@ -2450,6 +2464,9 @@ pub fn draw_lod(
         state.options.lod_disk_cache_mib = steps[(at + 1) % steps.len()];
         crate::gui::save_options(&state.options);
     }
+    let y = y + ROW_H;
+    opt_slider!(p, ctx, state; left, y, LOD_FLAT_LIGHT_SLIDER_ID, lod_flat_light_chunks,
+        0, crate::gui::LOD_FLAT_LIGHT_MAX as i32, |v| flat_light_chunks(LOD_FLAT_LIGHT, v));
     let y = y + ROW_H;
     let [near, middle, far] = state.options.lod_bands();
     if crate::renderer::terrain::pack_hides_distant() {

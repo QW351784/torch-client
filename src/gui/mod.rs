@@ -713,6 +713,8 @@ pub const LOD_CACHE_CHUNKS_MAX: u32 = 128;
 pub const LOD_DETAIL_MIN: u32 = 4;
 pub const LOD_DETAIL_MAX: u32 = 64;
 const LOD_DETAIL_DEFAULT: u32 = 8;
+/// Distance in chunks past which terrain is lit flat (0 = off).
+pub const LOD_FLAT_LIGHT_MAX: u32 = 64;
 pub const LOD_SEED_CHUNKS_MAX: u32 = 128;
 const LOD_SEED_CHUNKS_DEFAULT: u32 = 8;
 /// Default distant terrain disk cache limit, in MiB (matches the old hard limit).
@@ -1001,6 +1003,7 @@ pub struct GuiOptions {
     pub lod_detail: u32,
     pub lod_seed_chunks: u32,
     pub lod_disk_cache_mib: u32,
+    pub lod_flat_light_chunks: u32,
     pub allow_signed_chat: bool,
     pub always_show_op_items: bool,
     pub log_everything: bool,
@@ -2033,6 +2036,9 @@ impl GuiOptions {
                     .unwrap_or(LOD_DISK_CACHE_DEFAULT_MIB),
                 None => LOD_DISK_CACHE_DEFAULT_MIB,
             },
+            lod_flat_light_chunks: value("lodFlatLightChunks")
+                .and_then(|v| v.as_u64())
+                .map_or(0, |v| v.min(LOD_FLAT_LIGHT_MAX.into()) as u32),
             #[cfg(voice_chat)]
             voice_chat: flag("voiceChat", false),
         };
@@ -2293,6 +2299,7 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         } else {
             serde_json::Value::from(options.lod_disk_cache_mib)
         },
+        "lodFlatLightChunks": options.lod_flat_light_chunks,
         "allowSignedChat": options.allow_signed_chat,
         "alwaysShowOpItems": options.always_show_op_items,
         (LOG_EVERYTHING_KEY): options.log_everything,
@@ -2724,6 +2731,18 @@ mod tests {
         let options = GuiOptions::from_stored(Some(&stored));
         assert_eq!(options.lod_disk_cache_mib, 2048);
         assert_eq!(options_json(&options)["lodDiskCacheMiB"], serde_json::json!(2048));
+    }
+
+    #[test]
+    fn lod_flat_light_options_round_trip() {
+        let stored = serde_json::json!({"lodFlatLightChunks": 24});
+        let options = GuiOptions::from_stored(Some(&stored));
+        assert_eq!(options.lod_flat_light_chunks, 24);
+        assert_eq!(options_json(&options)["lodFlatLightChunks"], serde_json::json!(24));
+        let clamped = GuiOptions::from_stored(Some(&serde_json::json!({"lodFlatLightChunks": 9999})));
+        assert_eq!(clamped.lod_flat_light_chunks, LOD_FLAT_LIGHT_MAX);
+        let default = GuiOptions::from_stored(None);
+        assert_eq!(default.lod_flat_light_chunks, 0);
     }
 }
 

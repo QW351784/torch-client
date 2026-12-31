@@ -263,6 +263,17 @@ pub struct Geometry {
 }
 
 impl Geometry {
+    /// Horizon's Simplify Lighting Past: use full light and no face shading
+    /// so distant tiles look flat instead of being smoothly shaded.
+    pub fn flatten_lighting(&mut self) {
+        for color in &mut self.colors {
+            color[3] = 0xF0;
+        }
+        for face in &mut self.faces {
+            *face = (*face & 0xFF) | (0xFF << 8);
+        }
+    }
+
     fn quad(
         &mut self,
         corners: [[f32; 3]; 4],
@@ -414,6 +425,26 @@ mod tests {
             x: 0,
             z: 0
         }));
+    }
+
+    #[test]
+    fn lod_flat_light_geometry_is_uniform() {
+        let mut g = Geometry::default();
+        g.quad(
+            [
+                [0.0, 1.0, 0.0],
+                [0.0, 1.0, 1.0],
+                [1.0, 1.0, 1.0],
+                [1.0, 1.0, 0.0],
+            ],
+            [10, 20, 30],
+            0x37,
+            UP,
+            &[0.5; 6],
+        );
+        g.flatten_lighting();
+        assert!(g.colors.iter().all(|c| c[..3] == [10, 20, 30] && c[3] == 0xF0));
+        assert!(g.faces.iter().all(|f| (f & 0xFF) == UP as u32 && (f >> 8) == 0xFF));
     }
 
     #[test]

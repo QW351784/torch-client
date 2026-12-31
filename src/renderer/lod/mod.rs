@@ -102,6 +102,7 @@ struct Selected {
     real: u32,
     radius: u32,
     detail: u32,
+    flat_light: u32,
     fills_in: bool,
     zoom: Option<ZoomAim>,
 }
@@ -268,12 +269,15 @@ fn stream(
         real,
         radius,
         detail: o.lod_detail,
+        flat_light: o.lod_flat_light_chunks,
         fills_in,
         zoom,
     };
     let mut changed = false;
     if *selected != Some(key) {
-        if selected.is_some_and(|old| old.fills_in != fills_in) {
+        if selected.is_some_and(|old| {
+            old.fills_in != fills_in || old.flat_light != key.flat_light
+        }) {
             tiles.values_mut().for_each(|tile| tile.stale = true);
         }
         *selected = Some(key);
@@ -327,7 +331,12 @@ fn stream(
         };
         let seeded = tile.seeded.as_deref().filter(|_| fills_in);
         let ground = lod_cache::with_columns(|columns| Ground::gather(pos, columns, seeded));
-        let geometry = tile::build(pos, &ground, dimension::current().cardinal());
+        let mut geometry = tile::build(pos, &ground, dimension::current().cardinal());
+        if o.lod_flat_light_chunks > 0
+            && pos.distance(eye) >= f64::from(o.lod_flat_light_chunks) * 16.0
+        {
+            geometry.flatten_lighting();
+        }
         let empty = geometry.indices.is_empty();
         if empty {
             if let Some(old) = tile.entity.take() {
