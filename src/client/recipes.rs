@@ -2,7 +2,9 @@ mod book;
 mod craft;
 mod display;
 
-pub use book::{BookSettings, BookType, Ingredient, RecipeBook, RecipeEntry, Tab, TypeSettings};
+pub use book::{
+    BookSettings, BookType, Ingredient, RecipeBook, RecipeEntry, Tab, TabInfo, TypeSettings,
+};
 pub use craft::{BookMenu, CraftableStatus, Selection, StackedContents};
 pub use display::{ResolvedDisplay, Shape, Stacks, cycle, place_recipe};
 

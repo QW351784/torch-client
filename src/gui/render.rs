@@ -93,6 +93,8 @@ pub struct GuiInput {
     pub page_up: bool,
     pub page_down: bool,
     pub tab: bool,
+    /// Insert: open or close the recipe book while an inventory screen is up.
+    pub recipe_toggle: bool,
     pub alt: bool,
     pub copy: bool,
     pub paste: bool,
@@ -812,6 +814,7 @@ pub(crate) fn collect_input(
     input.page_up = false;
     input.page_down = false;
     input.tab = false;
+    input.recipe_toggle = !elsewhere && keys.just_pressed(KeyCode::Insert);
     input.typed.clear();
     input.edits.clear();
     input.defocus = false;

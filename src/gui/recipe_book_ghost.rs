@@ -245,6 +245,12 @@ pub fn draw_screen(
         dt_ticks,
         &mut state.book_requests,
     );
+    state.recipe_book.set_screen_rect(
+        state
+            .recipe_book
+            .is_visible()
+            .then(|| recipe_book::panel_hit_rect(left, top, w, h)),
+    );
 
     let over_book = ctx.mouse().is_some_and(|m| {
         recipe_book::blocks_container_click(&state.recipe_book, m.x, m.y, left, top, w, h)

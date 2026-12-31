@@ -8,6 +8,7 @@ use crate::client::recipes::{
     TypeSettings,
 };
 use crate::gui::ScreenCtx;
+use bevy::math::Vec2;
 use crate::gui::painter::Painter;
 use crate::gui::render::GuiInput;
 use crate::gui::widgets::TextBox;
@@ -56,6 +57,9 @@ pub struct RecipeBookUi {
     selected_tab_hovered: bool,
     tooltip: Option<String>,
     hover: Option<(SlotStack, bool)>,
+    /// Screen-space area owned by the book in the last frame, for controller
+    /// bumpers and triggers that should not click through to inventory slots.
+    screen_rect: Option<(f32, f32, f32, f32)>,
 }
 
 impl Default for RecipeBookUi {
@@ -88,6 +92,7 @@ impl Default for RecipeBookUi {
             selected_tab_hovered: false,
             tooltip: None,
             hover: None,
+            screen_rect: None,
         }
     }
 }
@@ -189,6 +194,21 @@ impl RecipeBookUi {
 
     pub fn search_focused(&self) -> bool {
         self.visible && self.search.focused
+    }
+
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+
+    pub fn set_screen_rect(&mut self, rect: Option<(f32, f32, f32, f32)>) {
+        self.screen_rect = rect;
+    }
+
+    pub fn pointer_over_panel(&self, at: Vec2) -> bool {
+        self.visible
+            && self.screen_rect.is_some_and(|(x, y, w, h)| {
+                at.x >= x && at.x < x + w && at.y >= y && at.y < y + h
+            })
     }
 
     fn total_pages(&self) -> usize {
@@ -673,6 +693,28 @@ pub fn toggle_button(
     false
 }
 
+fn next_visible_tab(
+    infos: &[crate::client::recipes::TabInfo],
+    tabs: &[TabState],
+    current: Option<Tab>,
+    forward: bool,
+) -> Option<Tab> {
+    let visible: Vec<Tab> = infos
+        .iter()
+        .zip(tabs.iter())
+        .filter(|(_, state)| state.visible)
+        .map(|(info, _)| info.tab)
+        .collect();
+    if visible.len() < 2 {
+        return None;
+    }
+    let at = current
+        .and_then(|tab| visible.iter().position(|&t| t == tab))
+        .unwrap_or(0);
+    let step = if forward { 1 } else { visible.len() - 1 };
+    Some(visible[(at + step) % visible.len()])
+}
+
 pub fn key_pressed(
     ui: &mut RecipeBookUi,
     book: &BookCtx,
@@ -680,7 +722,20 @@ pub fn key_pressed(
     chat_key: bool,
     out: &mut Vec<BookRequest>,
 ) -> bool {
-    if !ui.visible || book.spectator {
+    if book.spectator {
+        return false;
+    }
+    // Insert opens and closes the recipe book without taking focus from a
+    // search field that is already being edited.
+    if input.recipe_toggle && !ui.search.focused {
+        let settings = book.settings();
+        out.push(book.set(TypeSettings {
+            open: !settings.open,
+            ..settings
+        }));
+        return true;
+    }
+    if !ui.visible {
         return false;
     }
     if input.escape && ui.narrow {
@@ -708,7 +763,40 @@ pub fn key_pressed(
     {
         return ui.try_place(book, recipe, input.shift, out);
     }
+    let settings = book.settings();
+    if input.page_up || input.page_down {
+        if ui.overlay.is_some() {
+            return false;
+        }
+        let forward = input.page_down;
+        if forward && ui.forward_visible() {
+            ui.page += 1;
+            ui.update_buttons(book, settings.filtering, out);
+        } else if !forward && ui.back_visible() {
+            ui.page -= 1;
+            ui.update_buttons(book, settings.filtering, out);
+        }
+        return true;
+    }
+    if input.home || input.end {
+        if ui.overlay.is_some() {
+            return false;
+        }
+        let infos = book.menu.book.tabs();
+        if let Some(tab) = next_visible_tab(infos, &ui.tabs, ui.tab, input.end) {
+            if ui.tab != Some(tab) {
+                ui.tab = Some(tab);
+                ui.update_collections(book, true, settings.filtering, out);
+            }
+            return true;
+        }
+    }
     false
+}
+
+/// Screen-space area covered by the open book and its tabs.
+pub fn panel_hit_rect(left: f32, top: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    (left - IMAGE_W as f32, top, w + IMAGE_W as f32, h)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -785,5 +873,48 @@ mod tests {
         assert!(!blocks_container_click(&ui, 250.0, 100.0, l, t, w, h));
         ui.narrow = true;
         assert!(blocks_container_click(&ui, 250.0, 100.0, l, t, w, h));
+    }
+
+    #[test]
+    fn tab_shortcuts_skip_hidden_tabs_and_wrap() {
+        let infos = crate::client::recipes::BookType::Crafting.tabs();
+        let visible: Vec<TabState> = infos
+            .iter()
+            .map(|info| TabState {
+                visible: !matches!(info.tab, Tab::Category(_)) || info.tab == infos[1].tab || info.tab == infos[3].tab,
+                anim: 0.0,
+            })
+            .collect();
+        let first = infos[0].tab;
+        let second = infos[1].tab;
+        let third = infos[3].tab;
+        assert_eq!(next_visible_tab(infos, &visible, Some(first), true), Some(second));
+        assert_eq!(next_visible_tab(infos, &visible, Some(second), true), Some(third));
+        assert_eq!(next_visible_tab(infos, &visible, Some(third), true), Some(first));
+        assert_eq!(next_visible_tab(infos, &visible, Some(first), false), Some(third));
+        assert_eq!(next_visible_tab(infos, &visible, Some(second), false), Some(first));
+        let only_search: Vec<TabState> = infos
+            .iter()
+            .map(|info| TabState {
+                visible: info.tab == first,
+                anim: 0.0,
+            })
+            .collect();
+        assert_eq!(next_visible_tab(infos, &only_search, Some(first), true), None);
+    }
+
+    #[test]
+    fn pointer_over_panel_follows_book_visibility_and_rect() {
+        let mut ui = RecipeBookUi::default();
+        let rect = panel_hit_rect(202.0, 37.0, 176.0, 166.0);
+        ui.set_screen_rect(Some(rect));
+        assert!(!ui.pointer_over_panel(Vec2::new(150.0, 100.0)));
+        ui.visible = true;
+        assert!(ui.pointer_over_panel(Vec2::new(60.0, 40.0)));
+        assert!(ui.pointer_over_panel(Vec2::new(200.0, 150.0)));
+        assert!(!ui.pointer_over_panel(Vec2::new(20.0, 150.0)));
+        assert!(!ui.pointer_over_panel(Vec2::new(400.0, 150.0)));
+        ui.set_screen_rect(None);
+        assert!(!ui.pointer_over_panel(Vec2::new(150.0, 100.0)));
     }
 }

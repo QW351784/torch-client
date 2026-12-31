@@ -8,10 +8,10 @@ use bevy::input::touch::Touches;
 use bevy::math::Vec2;
 use bevy::prelude::*;
 
-use crate::gui::GuiState;
 use crate::gui::keybinds::{Action, HOTBAR, PadInput};
 use crate::gui::painter::Painter;
 use crate::gui::render::GuiInput;
+use crate::gui::{GuiState, Screen};
 use crate::renderer::input::{CameraAngles, CameraView, apply_look};
 use crate::renderer::systems::Shared;
 use crate::session::Gamemode;
@@ -219,6 +219,11 @@ pub(crate) struct Pad {
     sprint: bool,
     respawns: u32,
     cursor: Option<Vec2>,
+    /// Last physical mouse position seen in a menu, and whether the pointer is
+    /// still the mouse's (rather than moved by the stick or D-pad).
+    mouse_seen: Option<Vec2>,
+    mouse_aimed: bool,
+    menu_screen: Option<Screen>,
     next_step: f32,
     scroll: f32,
     drop_since: Option<f32>,
@@ -690,6 +695,48 @@ fn pad_keys(
     state.keybinds.pad.analog = pad.analog_move(&profile);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuShortcut {
+    QuickMove,
+    SwapHotbar,
+    RightClick,
+    PagePrevious,
+    PageNext,
+    NextCategory,
+}
+
+/// Which extra inventory or recipe book action a controller button triggers
+/// while it is not acting as the normal virtual-mouse click.
+#[allow(clippy::too_many_arguments)]
+fn menu_shortcut(
+    button: GamepadButton,
+    book_visible: bool,
+    book_search: bool,
+    over_book: bool,
+    slots_screen: bool,
+    mouse_aimed: bool,
+    dragging: bool,
+    mouse_down: bool,
+) -> Option<MenuShortcut> {
+    if book_visible && !book_search && (!mouse_aimed || over_book) {
+        return match button {
+            GamepadButton::LeftTrigger => Some(MenuShortcut::PagePrevious),
+            GamepadButton::RightTrigger => Some(MenuShortcut::PageNext),
+            GamepadButton::RightTrigger2 => Some(MenuShortcut::NextCategory),
+            _ => None,
+        };
+    }
+    if !(mouse_aimed && slots_screen && !book_search && !over_book && !dragging && !mouse_down) {
+        return None;
+    }
+    match button {
+        GamepadButton::LeftTrigger2 => Some(MenuShortcut::QuickMove),
+        GamepadButton::LeftTrigger => Some(MenuShortcut::SwapHotbar),
+        GamepadButton::RightTrigger => Some(MenuShortcut::RightClick),
+        _ => None,
+    }
+}
+
 fn pad_play(
     time: Res<Time>,
     state: Res<GuiState>,
@@ -708,6 +755,12 @@ fn pad_play(
     let dt = time.delta_secs();
 
     if !in_world {
+        if pad.menu_screen != Some(state.screen) {
+            pad.menu_screen = Some(state.screen);
+            pad.mouse_seen = None;
+            pad.cursor = input.mouse;
+            pad.mouse_aimed = input.mouse.is_some();
+        }
         let pointer_scroll = pad.scroll(&axes, dt, &profile);
         let pointer_active = axes.left.length() > profile.move_deadzone()
             || axes.right.length() > profile.look_deadzone()
@@ -726,33 +779,135 @@ fn pad_play(
                 GamepadButton::DPadRight,
             ])
             || pointer_scroll != 0.0;
+        // The physical mouse always wins when it moves or clicks: the pad takes
+        // the pointer over from where the mouse left it instead of jumping back
+        // to the cursor's old position. With the pad resting, the mouse keeps
+        // working as before.
+        if let Some(mouse) = input.mouse
+            && pad
+                .mouse_seen
+                .is_none_or(|seen| (mouse - seen).length_squared() > 0.25)
+        {
+            pad.mouse_seen = Some(mouse);
+            pad.cursor = Some(mouse);
+            pad.mouse_aimed = true;
+        }
+        if (input.left_click || input.right_click || input.middle_click)
+            && let Some(mouse) = input.mouse
+        {
+            pad.cursor = Some(mouse);
+            pad.mouse_seen = Some(mouse);
+            pad.mouse_aimed = true;
+        }
         if !pointer_active {
-            // With the pad resting, the mouse keeps the menus: both devices work
-            // together instead of the pad cursor hiding the mouse every frame.
             return;
         }
         if pad.cursor.is_none()
             && let Some(mouse) = input.mouse
         {
             pad.cursor = Some(mouse);
+            pad.mouse_seen = Some(mouse);
+            pad.mouse_aimed = true;
         }
+        let physical_left = [input.left_click, input.left_down, input.left_release];
+        let physical_right = [input.right_click, input.right_down, input.right_release];
+        let before = pad.cursor;
         let at = pad.point(&axes, input.size, dt, time.elapsed_secs(), &profile);
+        if before.is_some_and(|prev| (at - prev).length_squared() > 0.0001) {
+            pad.mouse_aimed = false;
+        }
+        let mut left = [pad.just(CLICK), pad.down(CLICK), pad.released(CLICK)];
+        let mut right = [
+            pad.just(RIGHT_CLICK),
+            pad.down(RIGHT_CLICK),
+            pad.released(RIGHT_CLICK),
+        ];
+        let mut shift = pad.down(SHIFT) || pad.released(SHIFT);
+        let book_visible = state.recipe_book.is_visible();
+        let book_search = state.recipe_book.search_focused();
+        let over_book = state.recipe_book.pointer_over_panel(at);
+        let slots_screen = matches!(state.screen, Screen::Inventory | Screen::Container(_));
+        let mouse_down = input.left_down || input.right_down || input.middle_down;
+        let shortcut = [
+            GamepadButton::LeftTrigger2,
+            GamepadButton::LeftTrigger,
+            GamepadButton::RightTrigger,
+            GamepadButton::RightTrigger2,
+        ]
+        .into_iter()
+        .find(|button| pad.just([*button]))
+        .and_then(|button| {
+            menu_shortcut(
+                button,
+                book_visible,
+                book_search,
+                over_book,
+                slots_screen,
+                pad.mouse_aimed,
+                state.slots.drag.active(),
+                mouse_down,
+            )
+        });
+        let mut synthetic = false;
+        match shortcut {
+            Some(MenuShortcut::QuickMove) => {
+                left = [true, false, false];
+                shift = true;
+                synthetic = true;
+            }
+            Some(MenuShortcut::SwapHotbar) => {
+                let slot = shared
+                    .0
+                    .lock()
+                    .map(|shared| shared.session.hotbar_selected)
+                    .unwrap_or(0) as usize;
+                if let Some(key) = input.hotbar_keys.get_mut(slot) {
+                    *key = true;
+                    synthetic = true;
+                }
+            }
+            Some(MenuShortcut::RightClick) => {
+                right = [true, false, false];
+                synthetic = true;
+            }
+            Some(MenuShortcut::PagePrevious) => {
+                input.page_up = true;
+                synthetic = true;
+            }
+            Some(MenuShortcut::PageNext) => {
+                input.page_down = true;
+                synthetic = true;
+            }
+            Some(MenuShortcut::NextCategory) => {
+                input.tab = true;
+                synthetic = true;
+            }
+            None => {}
+        }
+        for i in 0..3 {
+            left[i] |= physical_left[i];
+            right[i] |= physical_right[i];
+        }
         crate::gui::gamepad_menu::point_with_pad(
             &mut input,
             at,
-            [pad.just(CLICK), pad.down(CLICK), pad.released(CLICK)],
-            [
-                pad.just(RIGHT_CLICK),
-                pad.down(RIGHT_CLICK),
-                pad.released(RIGHT_CLICK),
-            ],
-            pad.down(SHIFT) || pad.released(SHIFT),
+            left,
+            right,
+            shift,
             pointer_scroll,
         );
+        if synthetic {
+            // A synthetic transfer or page turn must not join a nearby mouse
+            // click into a double-click.
+            input.double_click = false;
+        }
         return;
     }
     pad.cursor = None;
     pad.scroll = 0.0;
+    pad.mouse_seen = None;
+    pad.mouse_aimed = false;
+    pad.menu_screen = None;
 
     let radial_uses_right = pad.radial.is_open()
         && match pad.radial_cfg.stick {
@@ -1423,5 +1578,99 @@ mod tests {
         assert!(actions.is_empty());
         assert_eq!(pad.radial_extra, None);
         assert_eq!(pad.radial_hotbar, 1);
+    }
+
+    #[test]
+    fn menu_shortcuts_act_on_a_mouse_aimed_slot_only() {
+        // Mouse is over an inventory slot, no book under it.
+        assert_eq!(
+            menu_shortcut(LeftTrigger2, false, false, false, true, true, false, false),
+            Some(MenuShortcut::QuickMove)
+        );
+        assert_eq!(
+            menu_shortcut(LeftTrigger, false, false, false, true, true, false, false),
+            Some(MenuShortcut::SwapHotbar)
+        );
+        assert_eq!(
+            menu_shortcut(
+                GamepadButton::RightTrigger,
+                false,
+                false,
+                false,
+                true,
+                true,
+                false,
+                false,
+            ),
+            Some(MenuShortcut::RightClick)
+        );
+        // Moving the pad cursor, dragging, holding a mouse button, or pointing
+        // at the recipe book never turns a bumper into a slot action.
+        assert_eq!(
+            menu_shortcut(LeftTrigger2, false, false, false, true, false, false, false),
+            None
+        );
+        assert_eq!(
+            menu_shortcut(LeftTrigger2, false, false, false, true, true, true, false),
+            None
+        );
+        assert_eq!(
+            menu_shortcut(LeftTrigger2, false, false, false, true, true, false, true),
+            None
+        );
+        assert_eq!(
+            menu_shortcut(LeftTrigger2, true, false, true, true, true, false, false),
+            None
+        );
+        assert_eq!(
+            menu_shortcut(LeftTrigger2, false, false, false, false, true, false, false),
+            None
+        );
+    }
+
+    #[test]
+    fn recipe_book_buttons_flip_pages_and_change_category() {
+        // With the book visible and the pad's own cursor (or the mouse over
+        // the book), bumpers turn pages and RT moves to the next category.
+        assert_eq!(
+            menu_shortcut(LeftTrigger, true, false, false, true, false, false, false),
+            Some(MenuShortcut::PagePrevious)
+        );
+        assert_eq!(
+            menu_shortcut(
+                GamepadButton::RightTrigger,
+                true,
+                false,
+                true,
+                true,
+                true,
+                false,
+                false,
+            ),
+            Some(MenuShortcut::PageNext)
+        );
+        assert_eq!(
+            menu_shortcut(RightTrigger2, true, false, false, true, false, false, false),
+            Some(MenuShortcut::NextCategory)
+        );
+        // Typing a search or aiming at a slot outside the book leaves those
+        // keys to the search field and inventory.
+        assert_eq!(
+            menu_shortcut(LeftTrigger, true, true, false, true, false, false, false),
+            None
+        );
+        assert_eq!(
+            menu_shortcut(
+                GamepadButton::RightTrigger,
+                true,
+                false,
+                false,
+                true,
+                true,
+                false,
+                false,
+            ),
+            Some(MenuShortcut::RightClick)
+        );
     }
 }
