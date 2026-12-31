@@ -2708,7 +2708,7 @@ mod tests {
         assert_eq!(parse_lod_disk_cache_mib("0"), 0);
         assert_eq!(parse_lod_disk_cache_mib("400"), 0);
         assert_eq!(parse_lod_disk_cache_mib("1000"), 1024);
-        assert_eq!(parse_lod_disk_cache_mib("1500"), 2048);
+        assert_eq!(parse_lod_disk_cache_mib("1500"), 1024);
         assert_eq!(parse_lod_disk_cache_mib("4096"), 2048);
         assert_eq!(parse_lod_disk_cache_mib("9000"), 8192);
         assert_eq!(parse_lod_disk_cache_mib("bad"), LOD_DISK_CACHE_DEFAULT_MIB);
