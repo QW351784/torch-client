@@ -13,6 +13,7 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; }
   #status {
     position: fixed; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 0.75rem;
@@ -72,7 +73,7 @@
   </div>
   <div id="console"></div>
 </div>
-<canvas id="canvas" hidden></canvas>
+<div id="stage"><canvas id="canvas" hidden></canvas></div>
 
 <script type="module">
   import init, { start_web, take_web_assets, asset_cache_key, ships_assets, seed_mod_file, stored_assets_loaded } from "./torch-client.js";
@@ -113,6 +114,34 @@
     document.addEventListener("fullscreenchange", hold);
   }
 
+  const stage = document.getElementById("stage");
+  const maxSurface = (() => {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return Infinity;
+    const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return max > 0 ? max : Infinity;
+  })();
+  const fitStage = () => {
+    const w = document.body.clientWidth;
+    const h = document.body.clientHeight;
+    const k = Math.max(w, h) * devicePixelRatio / (maxSurface - 2);
+    if (!(k > 1) || w === 0 || h === 0) {
+      stage.style.width = stage.style.height = stage.style.transform = "";
+      return;
+    }
+    const sw = Math.floor(w / k);
+    const sh = Math.floor(h / k);
+    stage.style.width = `${sw}px`;
+    stage.style.height = `${sh}px`;
+    stage.style.transform = `scale(${w / sw}, ${h / sh})`;
+  };
+  fitStage();
+  new ResizeObserver(fitStage).observe(document.body);
+  const watchRatio = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`)
+    .addEventListener("change", () => { fitStage(); watchRatio(); }, { once: true });
+  watchRatio();
+
   document.getElementById("selectall").addEventListener("click", () => {
     const range = document.createRange();
     range.selectNodeContents(consoleEl);
@@ -143,16 +172,36 @@
 
   const CONSOLE_LINES = 1000;
   const tail = [];
+  let undrawn = 0;
+  let drawQueued = false;
+  const drawLog = () => {
+    drawQueued = false;
+    if (status.classList.contains("quiet")) return;
+    const pinned =
+      consoleEl.scrollHeight - consoleEl.scrollTop - consoleEl.clientHeight < 24;
+    if (undrawn >= tail.length) consoleEl.replaceChildren();
+    const fresh = document.createDocumentFragment();
+    for (const line of tail.slice(tail.length - undrawn)) {
+      const row = document.createElement("div");
+      row.textContent = line;
+      fresh.append(row);
+    }
+    undrawn = 0;
+    consoleEl.append(fresh);
+    while (consoleEl.childElementCount > CONSOLE_LINES) consoleEl.firstElementChild.remove();
+    countEl.textContent = `${tail.length} line${tail.length === 1 ? "" : "s"}`;
+    if (pinned) consoleEl.scrollTop = consoleEl.scrollHeight;
+  };
   const logTail = (line, problem) => {
     tail.push(line);
     if (tail.length > CONSOLE_LINES) tail.shift();
-    const pinned =
-      consoleEl.scrollHeight - consoleEl.scrollTop - consoleEl.clientHeight < 24;
-    consoleEl.textContent = tail.join("\n");
-    countEl.textContent = `${tail.length} line${tail.length === 1 ? "" : "s"}`;
-    if (pinned) consoleEl.scrollTop = consoleEl.scrollHeight;
+    undrawn = Math.min(undrawn + 1, tail.length);
     if (line.includes("= PANIC =")) dismissed = false;
     if (problem && !dismissed) status.classList.remove("quiet");
+    if (!drawQueued && !status.classList.contains("quiet")) {
+      drawQueued = true;
+      requestAnimationFrame(drawLog);
+    }
   };
   const format = (args) => args.map((a) => (a instanceof Error ? a.message : String(a))).join(" ");
   for (const [method, prefix] of [["log", ""], ["warn", "warn: "], ["error", "error: "]]) {
@@ -276,18 +325,50 @@
 
   window.clearStoredAssets = async () => {
     try {
+      await window.torchSounds.clear();
+    } catch (e) {
+      console.warn("could not clear the stored sounds:", e);
+    }
+    await dropArchive();
+  };
+
+  async function dropArchive() {
+    try {
       await idb("readwrite", (store) => store.clear());
       console.info("cleared the stored assets");
     } catch (e) {
       console.warn("could not clear the stored assets:", e);
     }
     location.reload();
-  };
+  }
 
   window.keepStoredAssets = () => keepAssets();
 
   window.keepStoredAssetsAndReload = async () => {
     if (await keepAssets()) location.reload();
+  };
+
+  const SOUNDS_DB = "torch-client-sounds";
+  const SOUNDS_STORE = "files";
+
+  function sounds(mode, run) {
+    return idb(mode, run, SOUNDS_DB, SOUNDS_STORE);
+  }
+
+  window.torchSounds = {
+    get: (key) => sounds("readonly", (store) => store.get(key)),
+    keys: () => sounds("readonly", (store) => store.getAllKeys()),
+    clear: () => sounds("readwrite", (store) => store.clear()),
+    put: async (key, value) => {
+      const db = await openDb(SOUNDS_DB, SOUNDS_STORE);
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction(SOUNDS_STORE, "readwrite");
+        transaction.objectStore(SOUNDS_STORE).put(value, key);
+        transaction.oncomplete = () => resolve();
+        transaction.onabort = () => reject(transaction.error);
+      });
+    },
+    remove: (keys) => sounds("readwrite", (store) => keys.map((key) => store.delete(key)).pop()),
   };
 
   const MODS_DB = "torch-client-mods";
@@ -433,7 +514,7 @@
       try { rejected = !stored_assets_loaded(); } catch {}
       if (fromStore && rejected && mayRetry()) {
         console.warn("the stored assets did not start the client; clearing them", e);
-        await window.clearStoredAssets();
+        await dropArchive();
         await new Promise(() => {});
       }
       throw e;

@@ -3,6 +3,11 @@ pub(crate) struct Args {
     pub username: Option<String>,
     pub address: Option<String>,
     #[cfg_attr(
+        not(feature = "click_gui"),
+        allow(dead_code, reason = "refused by the parser without the click GUI")
+    )]
+    pub profile: Option<String>,
+    #[cfg_attr(
         any(target_arch = "wasm32", not(feature = "online_mode")),
         allow(
             dead_code,
@@ -85,6 +90,9 @@ OPTIONS
         --ip <ADDR>         Alias for --address.
         --pregen            Offer /pregen in your own world for this run,
                             as if Chunk pregeneration were turned on.
+        --profile <NAME>    Click GUI profile to open with, for this run only.
+                            Without this the last one loaded is used. A second
+                            window on one profile saves no settings.
     -h, --help              Print this and exit.
     -V, --version           Print the version and exit.
 
@@ -187,6 +195,7 @@ EXAMPLES
     torch-client localhost:25565
     torch-client Steve play.example.com
     torch-client --username Steve --address play.example.com
+    torch-client --profile pvp play.example.com
     torch-client -u Steve --ip wss://play.example.net
     torch-client --access-token \"$TOKEN\" play.example.com
     torch-client --dir
@@ -218,6 +227,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut address = None;
     let mut access_token = None;
     let mut pregen = false;
+    let mut profile = None;
     let mut action: Option<Action> = None;
     let mut assume_yes = false;
     #[cfg(feature = "native_shaders")]
@@ -259,6 +269,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Command, String> {
             }
             "-u" | "--username" => username = Some(value("--username")?),
             "-a" | "--address" | "--ip" | "--server" => address = Some(value("--address")?),
+            "--profile" => profile = Some(value("--profile")?),
             "-t" | "--access-token" => access_token = Some(value("--access-token")?),
             "--pregen" => pregen = true,
             "--dir" | "--print-dir" => set_action(&mut action, Action::Dir)?,
@@ -298,7 +309,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Command, String> {
     }
 
     if let Some(action) = &mut action {
-        if username.is_some() || address.is_some() || access_token.is_some() || pregen {
+        if username.is_some() || address.is_some() || access_token.is_some() || pregen || profile.is_some() {
             return Err(format!("`{}` takes no other arguments.", name_of(action)));
         }
         if let Action::Reset {
@@ -353,6 +364,10 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Command, String> {
         }
     }
 
+    if profile.is_some() && !cfg!(feature = "click_gui") {
+        return Err("--profile needs a build with the click GUI.".to_string());
+    }
+
     let address = address
         .map(|a| a.trim().to_string())
         .filter(|a| !a.is_empty());
@@ -366,6 +381,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Command, String> {
     Ok(Command::Play(Args {
         username,
         address,
+        profile,
         access_token,
         pregen,
     }))
@@ -510,6 +526,8 @@ fn delete(scope: Scope, assume_yes: bool) -> i32 {
             );
             #[cfg(lua_mods)]
             dirs.push(config.join(crate::modules::script::MOD_DATA));
+            #[cfg(feature = "click_gui")]
+            dirs.push(config.join("profiles"));
         }
         Scope::Assets => match asset_store() {
             Some(store) => dirs.push(store),
@@ -615,7 +633,7 @@ fn ping(address: &str) -> i32 {
     }
     println!("  {:<9} {}/{}", "Players", status.online, status.max);
     let names: Vec<(String, String)> = status
-        .sample
+        .players
         .iter()
         .map(|name| {
             let spans = crate::text::parse_formatted(name);

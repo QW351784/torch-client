@@ -52,12 +52,13 @@ static HINTED: AtomicBool = AtomicBool::new(false);
 
 pub fn tick(bot: &Client, shared: &SharedMutex) {
     if !HINTED.swap(true, Relaxed) {
-        let mut st = shared.lock().unwrap();
-        crate::modules::chat_math::show_local(
-            &mut st.session,
+        crate::modules::chat_math::tell(
+            shared,
             if cfg!(feature = "mobile_ui") {
+                // en: AutoMine: tap a block for the first corner, then USE on a block for the second
                 crate::lang::tr!("auto_mine.pick.touch")
             } else {
+                // en: AutoMine: left click a block for the first corner, right click a block for the second
                 crate::lang::tr!("auto_mine.pick.mouse")
             },
         );

@@ -16,6 +16,14 @@ pub struct Intent {
     use_held: bool,
     attack_clicked: bool,
     use_clicked: bool,
+    attack_repeated: bool,
+    use_repeated: bool,
+    #[cfg(feature = "mobile_ui")]
+    tap_held: Option<crate::session::TapHold>,
+    #[cfg(feature = "mobile_ui")]
+    tap_started: Option<crate::session::TapHold>,
+    #[cfg(feature = "mobile_ui")]
+    tap_clicked: Option<crate::session::TapRay>,
     pick_clicked: bool,
     pick_include_data: bool,
 }
@@ -41,6 +49,23 @@ impl Intent {
         self.use_clicked |= use_item;
     }
 
+    pub fn repeat(&mut self, attack: bool, use_item: bool) {
+        self.attack_repeated |= attack;
+        self.use_repeated |= use_item;
+    }
+
+    #[cfg(feature = "mobile_ui")]
+    pub fn tap(
+        &mut self,
+        held: Option<crate::session::TapHold>,
+        started: Option<crate::session::TapHold>,
+        clicked: Option<crate::session::TapRay>,
+    ) {
+        self.tap_held = held;
+        self.tap_started = started;
+        self.tap_clicked = clicked;
+    }
+
     pub fn pick(&mut self, include_data: bool) {
         self.pick_clicked = true;
         self.pick_include_data |= include_data;
@@ -56,9 +81,24 @@ fn analog_for_publish(sent: u8, published_keys: u8, analog: Option<[f32; 2]>) ->
     analog.filter(|_| (sent & MOVE_DIRECTIONS) == (published_keys & MOVE_DIRECTIONS))
 }
 
-pub(crate) fn publish(mut intent: ResMut<Intent>, shared: Res<Shared>) {
+pub(crate) fn publish(
+    mut intent: ResMut<Intent>,
+    shared: Res<Shared>,
+    state: Res<crate::gui::GuiState>,
+) {
+    #[cfg(feature = "mobile_ui")]
+    if let Some(hold) = intent.tap_held {
+        let (attack, use_item) = crate::play::interaction::held_buttons(hold.nth);
+        intent.hold(attack, use_item);
+    }
     #[cfg(lua_mods)]
     crate::modules::script::note_input(intent.move_flags, intent.attack_held, intent.use_held);
+    crate::modules::keystrokes::update(
+        &state.keybinds,
+        intent.move_flags,
+        [intent.attack_held, intent.use_held],
+        [intent.attack_clicked, intent.use_clicked],
+    );
     let mut s = shared.0.lock().unwrap();
     s.hand_move_keys = intent.move_flags;
     s.move_keys = intent.move_flags;
@@ -69,8 +109,15 @@ pub(crate) fn publish(mut intent: ResMut<Intent>, shared: Res<Shared>) {
     s.move_flags = crate::modules::hooks::script_flags(s.move_keys);
     s.session.attack_held = intent.attack_held;
     s.session.use_held = intent.use_held;
-    s.session.attack_clicked |= intent.attack_clicked;
-    s.session.use_clicked |= intent.use_clicked;
+    s.session.attack_clicked |= intent.attack_clicked || intent.attack_repeated;
+    s.session.use_clicked |= intent.use_clicked || intent.use_repeated;
+    s.session.use_pressed |= intent.use_clicked;
+    #[cfg(feature = "mobile_ui")]
+    {
+        s.session.tap_held = intent.tap_held;
+        s.session.tap_started = intent.tap_started.or(s.session.tap_started);
+        s.session.tap_clicked = intent.tap_clicked.or(s.session.tap_clicked);
+    }
     if intent.pick_clicked {
         s.session.pick_clicked = true;
         s.session.pick_include_data = intent.pick_include_data;
@@ -95,6 +142,10 @@ pub(crate) fn release_on_suspend(
         s.move_analog = None;
         s.session.attack_held = false;
         s.session.use_held = false;
+        #[cfg(feature = "mobile_ui")]
+        {
+            s.session.tap_held = None;
+        }
     }
 }
 

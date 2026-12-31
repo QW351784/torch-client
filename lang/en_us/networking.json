@@ -1,4 +1,6 @@
 {
+  "networking.host.voice": "The voice server",
+  "networking.voice": "Voice chat, when it is on. The server you join picks it.",
   "networking.title": "Networking",
   "networking.host.server": "The server you join",
   "networking.server": "The address you typed or picked.",
@@ -6,6 +8,7 @@
   "networking.xbox": "Xbox Live sign-in.",
   "networking.minecraftservices": "Profile, chat keys, ban check, name lookups.",
   "networking.sessionserver": "Online-mode joins and player profiles.",
+  "networking.lan_session": "Checks who joins a world you open to LAN.",
   "networking.textures": "Skins and capes, cached after the first download.",
   "networking.piston_meta": "Version list and asset index.",
   "networking.piston_data": "The game files, downloaded once.",

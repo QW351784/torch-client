@@ -11,6 +11,7 @@ const WRAP_W: f32 = 300.0;
 pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) -> Option<Screen> {
     crate::gui::menu::background(p, ctx.vw, ctx.vh);
     p.text_centered(
+        // en: Disconnected
         crate::lang::tr!("gui.disconnected.title"),
         ctx.vw / 2.0,
         LAYOUT.title_y(),
@@ -22,6 +23,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) -> Option<Sc
     let mut lines: Vec<Vec<Span>> = match &state.disconnect_reason {
         Some(reason) if !reason.is_empty() => p.atlas.font.wrap(reason, width),
         _ => p.atlas.font.wrap(
+            // en: Connection lost
             &crate::text::parse_formatted(crate::lang::tr!("gui.disconnected.connection_lost")),
             width,
         ),

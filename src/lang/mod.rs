@@ -401,10 +401,10 @@ mod tests {
         assert!(KEYS.windows(2).all(|w| w[0].as_bytes() < w[1].as_bytes()));
         for (i, key) in KEYS.iter().enumerate() {
             assert_eq!(Key::of(key).index(), i);
-            assert_eq!(Key::lookup(key), Some(Key::of(key)));
         }
-        assert_eq!(Key::lookup("clickgui.no_such_key"), None);
-        assert_eq!(Key::lookup(""), None);
+        assert_eq!(search(b"clickgui.no_such_key"), None);
+        assert_eq!(search(b""), None);
+        // en: Dismiss
         const DISMISS: Key = Key::of("clickgui.dismiss");
         assert_eq!(DISMISS.english(), "Dismiss");
     }
@@ -414,6 +414,7 @@ mod tests {
         assert_eq!(Key::NONE.get(), "");
         assert_eq!(Key::NONE.english(), "");
         assert_eq!(Key::NONE.or("Lua row"), "Lua row");
+        // en: Dismiss
         let dismiss = Key::of("clickgui.dismiss");
         assert_eq!(dismiss.or("Lua row"), dismiss.get());
     }
@@ -430,6 +431,8 @@ mod tests {
         assert_eq!(sub("%3$s", &args), "%3$s");
         assert_eq!(sub("%d and %", &args), "%d and %");
         assert_eq!(sub("Закрыть %s", &args), "Закрыть a");
+        // en: Dismiss
+        // en: Dismiss
         assert_eq!(trf!("clickgui.dismiss", 1, "x"), tr!("clickgui.dismiss"));
     }
 
@@ -460,9 +463,18 @@ mod tests {
     #[test]
     fn trn_fills_the_english_form() {
         assert_eq!(active(), Lang::EnUs);
+        // en: %s module
+        // en: %s modules
+        // en: %s modules
         assert_eq!(trn!("clickgui.mods.modules", 1usize), "1 module");
+        // en: %s module
+        // en: %s modules
+        // en: %s modules
         assert_eq!(trn!("clickgui.mods.modules", 3u32), "3 modules");
         assert_eq!(
+            // en: %s mod, updated %s
+            // en: %s mods, updated %s
+            // en: %s mods, updated %s
             trn!("clickgui.explore.listing", 0, "today"),
             "0 mods, updated today"
         );

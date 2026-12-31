@@ -2,31 +2,21 @@ use std::f32::consts::PI;
 
 use crate::entities::living::SwingKind;
 
-use bevy::asset::embedded_asset;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::camera::{Camera, ClearColorConfig, PerspectiveProjection, Projection};
-use bevy::light::NotShadowCaster;
+#[cfg(feature = "builtin_shaders")]
 use bevy::light::cluster::ClusterConfig;
-use bevy::mesh::MeshVertexBufferLayoutRef;
-use bevy::pbr::{
-    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
-    MaterialPlugin,
-};
 use bevy::prelude::*;
-use bevy::render::render_resource::{
-    AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
-};
-use bevy::shader::{ShaderDefVal, ShaderRef};
+use bevy::shader::ShaderDefVal;
 
 use crate::items::mesh::Transform as ItemTransform;
 use crate::items::model::DisplayContext;
-use crate::renderer::anim::{
-    AnimSample, HeldItem, UseAnimation, rot_lerp, use_animation, wrap_degrees,
-};
+use crate::renderer::anim::{AnimSample, HeldItem, UseAnimation, rot_lerp, use_animation, wrap_degrees};
 use crate::renderer::item_assets::{ItemAssets, ItemGpu, ItemUse};
 use crate::renderer::player_model::{
     PART_LEFT_ARM, PART_LEFT_SLEEVE, PART_RIGHT_ARM, PART_RIGHT_SLEEVE, player_parts,
 };
+use crate::renderer::scene_layer::{LayerKind, SceneLayer};
 use crate::session::Gamemode;
 
 pub const HAND_LAYER: usize = 2;
@@ -58,76 +48,34 @@ pub(crate) fn hand_clip_from_view(aspect: f32) -> Mat4 {
     )
 }
 
-pub type HandMaterial = ExtendedMaterial<StandardMaterial, HandProjection>;
-
-#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
-pub struct HandProjection {
-    #[uniform(100)]
-    pub glint: Vec4,
-    #[texture(101)]
-    #[sampler(102)]
-    pub glint_texture: Option<Handle<Image>>,
-    #[uniform(103)]
-    pub glint_tint: Vec4,
+pub(super) fn projection_defs() -> [ShaderDefVal; 3] {
+    let bits = |name: &str, value: f32| ShaderDefVal::UInt(name.into(), value.to_bits());
+    [
+        bits("HAND_NEAR_BITS", HAND_NEAR),
+        bits("HAND_FOV_BITS", HAND_FOV_DEGREES.to_radians()),
+        bits("HAND_BAND_BITS", HAND_DEPTH_BAND),
+    ]
 }
 
-impl MaterialExtension for HandProjection {
-    fn vertex_shader() -> ShaderRef {
-        super::embedded_shader("renderer/hand_projection.wgsl")
-    }
+const SORT_BIAS: f32 = 1.0e8;
 
-    fn fragment_shader() -> ShaderRef {
-        super::embedded_shader("renderer/hand_glint.wgsl")
-    }
-
-    fn enable_prepass() -> bool {
-        false
-    }
-
-    fn enable_shadows() -> bool {
-        false
-    }
-
-    fn specialize(
-        _pipeline: &MaterialExtensionPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _layout: &MeshVertexBufferLayoutRef,
-        _key: MaterialExtensionKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        let bits = |name: &str, value: f32| ShaderDefVal::UInt(name.into(), value.to_bits());
-        descriptor.vertex.shader_defs.extend([
-            bits("HAND_NEAR_BITS", HAND_NEAR),
-            bits("HAND_FOV_BITS", HAND_FOV_DEGREES.to_radians()),
-            bits("HAND_BAND_BITS", HAND_DEPTH_BAND),
-        ]);
-        if let Some(fragment) = descriptor.fragment.as_mut() {
-            fragment.shader_defs.extend(super::glint::shader_defs());
-        }
-        Ok(())
-    }
-}
-
-fn hand_material(base: StandardMaterial) -> HandMaterial {
-    debug_assert!(base.unlit, "the WebGL2 hand fragment has no lit branch");
-    ExtendedMaterial {
-        base: StandardMaterial {
-            fog_enabled: false,
-            ..base
+pub(super) fn hand_piece(
+    mesh: Option<Handle<Mesh>>,
+    texture: Option<Handle<Image>>,
+    step: u8,
+) -> SceneLayer {
+    let mut piece = SceneLayer::new(
+        LayerKind::Hand {
+            step,
+            glint: false,
+            blended: false,
         },
-        extension: HandProjection::default(),
-    }
-}
-
-pub(super) fn cutout_material(texture: Option<Handle<Image>>) -> HandMaterial {
-    hand_material(StandardMaterial {
-        base_color: Color::WHITE,
-        base_color_texture: texture,
-        unlit: true,
-        alpha_mode: AlphaMode::Mask(0.1),
-        double_sided: true,
-        cull_mode: None,
-        ..default()
-    })
+        mesh,
+    );
+    piece.textures[0] = texture;
+    piece.params[0] = Vec4::ONE;
+    piece.sort_bias = SORT_BIAS * (f32::from(step) + 1.0);
+    piece
 }
 
 use crate::items::kinetic::hit_feedback_amount;
@@ -202,12 +150,7 @@ const MAP_Z_OFFSET: f32 = -0.01;
 
 const MAP_BORDER_PIXELS: f32 = 7.0;
 
-const MAP_LAYER_BIAS: f32 = 8.0;
-
-fn map_layer(mut material: HandMaterial, layer: u8) -> HandMaterial {
-    material.base.depth_bias = f32::from(layer) * MAP_LAYER_BIAS;
-    material
-}
+pub(super) const STEP_BIAS: i32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hand {
@@ -504,14 +447,17 @@ impl HandFrame {
     }
 
     fn using_now(&self, animation: UseAnimation) -> bool {
-        if !self.using {
-            return false;
-        }
+        self.using
+            && self
+                .use_duration(animation)
+                .is_none_or(|duration| self.use_remaining_ticks(duration) > 0.0)
+    }
+
+    fn use_duration(&self, animation: UseAnimation) -> Option<f32> {
         match animation {
-            UseAnimation::Eat | UseAnimation::Drink => {
-                self.use_remaining_ticks(use_duration_ticks(self.item.id)) > 0.0
-            }
-            _ => true,
+            _ if self.item.use_duration > 0 => Some(self.item.use_duration as f32),
+            UseAnimation::Eat | UseAnimation::Drink => Some(use_duration_ticks(self.item.id)),
+            _ => None,
         }
     }
 
@@ -770,7 +716,7 @@ fn arm_with_item(f: &HandFrame) -> Chain {
         return c;
     }
 
-    let animation = use_animation(f.item.id);
+    let animation = f.item.use_animation();
     if f.using_now(animation) {
         if !matches!(
             animation,
@@ -780,7 +726,7 @@ fn arm_with_item(f: &HandFrame) -> Chain {
         }
         match animation {
             UseAnimation::Eat | UseAnimation::Drink => {
-                let duration = use_duration_ticks(f.item.id);
+                let duration = f.use_duration(animation).unwrap_or(DEFAULT_CONSUME_TICKS);
                 apply_eat_transform(&mut c, invert, f.curr_usage_time(duration), duration);
                 apply_item_arm_transform(&mut c, invert, f.inverse_arm_height);
             }
@@ -846,6 +792,15 @@ fn arm_with_item(f: &HandFrame) -> Chain {
         None | Some(SwingKind::None) => {}
         Some(SwingKind::Whack) => swing_arm(&mut c, f.attack, invert),
         Some(SwingKind::Stab) => spear_attack_transform(&mut c, invert, f.attack),
+        Some(SwingKind::Clip(id)) => match super::hand_clips::sample(id, f.attack) {
+            Some((pos, rot)) => {
+                c.translate(invert * pos[0], pos[1], pos[2]);
+                c.rot_x(rot[0]);
+                c.rot_y(invert * rot[1]);
+                c.rot_z(invert * rot[2]);
+            }
+            None => swing_arm(&mut c, f.attack, invert),
+        },
     }
     c
 }
@@ -1094,12 +1049,6 @@ const LEFT_ARM: ArmDef = ArmDef {
     z_rot: -0.1,
 };
 
-const ARM_COLOR: Option<[f32; 4]> = if cfg!(feature = "shader_support") {
-    Some([1.0; 4])
-} else {
-    None
-};
-
 fn arm_box_mesh(slim: bool, part: usize) -> Mesh {
     let def = &player_parts(slim)[part];
     super::skin::box_mesh(
@@ -1109,7 +1058,6 @@ fn arm_box_mesh(slim: bool, part: usize) -> Mesh {
         def.size,
         def.grow,
         super::skin::MODEL_TO_BLOCKS,
-        ARM_COLOR,
     )
 }
 
@@ -1179,10 +1127,9 @@ type NodeQuery<'w, 's> =
     Query<'w, 's, (&'static mut Transform, &'static mut Visibility), With<HandNode>>;
 
 #[derive(Component)]
-struct HandItemNode;
+pub(crate) struct HandPiece;
 
-#[derive(Component)]
-struct HandMapNode;
+type PieceQuery<'w, 's> = Query<'w, 's, &'static mut SceneLayer, With<HandPiece>>;
 
 struct HandEntities {
     pose: Entity,
@@ -1196,9 +1143,23 @@ struct HandEntities {
     map_labels: Entity,
 }
 
+impl HandEntities {
+    fn lit(&self) -> [Entity; 7] {
+        [
+            self.item,
+            self.arm,
+            self.sleeve,
+            self.map_background,
+            self.map_picture,
+            self.map_decorations,
+            self.map_labels,
+        ]
+    }
+}
+
 struct UploadedItem {
     item: HeldItem,
-    branch: u32,
+    branch: u64,
     main_arm_left: bool,
     transform: Option<ItemTransform>,
 }
@@ -1268,14 +1229,8 @@ struct HandAssets {
     slim_arm: [Handle<Mesh>; 2],
     #[cfg(feature = "skins")]
     slim_sleeve: [Handle<Mesh>; 2],
-    base: Handle<HandMaterial>,
-    overlay: Handle<HandMaterial>,
-    map_background: Handle<HandMaterial>,
-    map_checkerboard: Handle<HandMaterial>,
-    map_picture: [Handle<HandMaterial>; 2],
-    decorations: Handle<HandMaterial>,
-    labels: Handle<HandMaterial>,
-    item: [Handle<HandMaterial>; 2],
+    map_background: Option<Handle<Image>>,
+    map_checkerboard: Option<Handle<Image>>,
 }
 
 pub struct HandPlugin;
@@ -1283,11 +1238,6 @@ pub struct HandPlugin;
 impl Plugin for HandPlugin {
     fn build(&self, app: &mut App) {
         use crate::renderer::AppState;
-        embedded_asset!(app, "hand_projection.wgsl");
-        embedded_asset!(app, "hand_glint.wgsl");
-        bevy::shader::load_shader_library!(app, "unlit.wgsl");
-        app.add_plugins(MaterialPlugin::<HandMaterial>::default());
-        crate::renderer::reload::touch_on_reload::<HandMaterial>(app);
         app.add_systems(
             Update,
             setup_hand
@@ -1316,9 +1266,8 @@ fn bind_hand_arms(
     assets: Option<Res<HandAssets>>,
     rig: Option<ResMut<HandRig>>,
     #[cfg(feature = "skins")] mut skins: ResMut<super::skin::SkinTextures>,
-    #[cfg(feature = "skins")] mut materials: ResMut<Assets<HandMaterial>>,
     #[cfg(feature = "skins")] mut images: ResMut<Assets<Image>>,
-    mut meshes: Query<&mut Mesh3d>,
+    mut pieces: PieceQuery,
 ) {
     let (Some(assets), Some(mut rig)) = (assets, rig) else {
         return;
@@ -1358,9 +1307,13 @@ fn bind_hand_arms(
             None => skins.default_skin(skin.default_index, &mut images),
         };
         if let Some(texture) = texture {
-            for handle in [&assets.base, &assets.overlay] {
-                if let Some(mut material) = materials.get_mut(handle) {
-                    material.base.base_color_texture = Some(texture.clone());
+            for node in rig
+                .hands
+                .iter()
+                .flat_map(|hand| [hand.nodes.arm, hand.nodes.sleeve])
+            {
+                if let Ok(mut piece) = pieces.get_mut(node) {
+                    piece.textures[0] = Some(texture.clone());
                 }
             }
         }
@@ -1382,11 +1335,10 @@ fn bind_hand_arms(
     for (hand, state) in [Hand::Main, Hand::Off].into_iter().zip(rig.hands.iter()) {
         let nodes = &state.nodes;
         let side = hand.is_left(main_arm_left) as usize;
-        if let Ok(mut mesh) = meshes.get_mut(nodes.arm) {
-            mesh.0 = arms[side].clone();
-        }
-        if let Ok(mut mesh) = meshes.get_mut(nodes.sleeve) {
-            mesh.0 = sleeves[side].clone();
+        for (node, mesh) in [(nodes.arm, &arms[side]), (nodes.sleeve, &sleeves[side])] {
+            if let Ok(mut piece) = pieces.get_mut(node) {
+                piece.mesh = Some(mesh.clone());
+            }
         }
     }
 }
@@ -1406,7 +1358,6 @@ fn setup_hand(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<HandMaterial>>,
     glint: Option<Res<super::glint::GlintTexture>>,
     mut map_textures: ResMut<crate::renderer::maps::MapTextures>,
 ) {
@@ -1414,9 +1365,6 @@ fn setup_hand(
         return;
     };
 
-    let mut add = |material: HandMaterial| materials.add(material);
-    let base = add(cutout_material(Some(skin.clone())));
-    let overlay = add(cutout_material(Some(skin)));
     let paper = |images: &mut Assets<Image>, name: &str| {
         super::skin::load_texture(images, &format!("textures/map/{name}.png"), "held map")
     };
@@ -1428,40 +1376,18 @@ fn setup_hand(
         slim_arm: [RIGHT_ARM, LEFT_ARM].map(|def| meshes.add(arm_box_mesh(true, def.arm))),
         #[cfg(feature = "skins")]
         slim_sleeve: [RIGHT_ARM, LEFT_ARM].map(|def| meshes.add(arm_box_mesh(true, def.sleeve))),
-        map_background: add(map_layer(
-            cutout_material(paper(&mut images, "map_background")),
-            0,
-        )),
-        map_checkerboard: add(map_layer(
-            cutout_material(paper(&mut images, "map_background_checkerboard")),
-            0,
-        )),
-        map_picture: std::array::from_fn(|_| add(map_layer(cutout_material(None), 1))),
-        decorations: add(map_layer(
-            cutout_material(Some(map_textures.decoration_sheet(&mut images))),
-            2,
-        )),
-        item: std::array::from_fn(|_| add(cutout_material(None))),
-        labels: add(map_layer(
-            hand_material(StandardMaterial {
-                base_color: Color::WHITE,
-                unlit: true,
-                alpha_mode: AlphaMode::Blend,
-                double_sided: true,
-                cull_mode: None,
-                ..default()
-            }),
-            3,
-        )),
-        base,
-        overlay,
+        map_background: paper(&mut images, "map_background"),
+        map_checkerboard: paper(&mut images, "map_background_checkerboard"),
     };
-    let glint_texture = glint.map(|g| g.0.clone());
-    for handle in &assets.item {
-        if let Some(mut material) = materials.get_mut(handle) {
-            material.extension.glint_texture = glint_texture.clone();
-        }
-    }
+    let glint = glint.map(|g| g.0.clone());
+    let mut item_piece = hand_piece(Some(assets.arm[0].clone()), None, 0);
+    item_piece.kind = LayerKind::Hand {
+        step: 0,
+        glint: glint.is_some(),
+        blended: false,
+    };
+    item_piece.textures[1] = glint;
+    let marker_sheet = map_textures.decoration_sheet(&mut images);
     let paper_mesh = meshes.add(map_background_mesh());
     let picture_mesh = meshes.add(map_picture_mesh());
 
@@ -1486,6 +1412,7 @@ fn setup_hand(
     commands.spawn((
         Camera3d::default(),
         Msaa::Off,
+        #[cfg(feature = "builtin_shaders")]
         ClusterConfig::None,
         crate::renderer::systems::no_indirect_drawing(),
         Camera {
@@ -1520,18 +1447,15 @@ fn setup_hand(
                 Name::new(format!("{name}_pose")),
             ))
             .id();
-        let index = hand.index();
         let item = commands
             .spawn((
-                Mesh3d::default(),
-                MeshMaterial3d(assets.item[index].clone()),
+                item_piece.clone(),
                 Transform::default(),
                 Visibility::Inherited,
                 RenderLayers::layer(HAND_LAYER),
                 NoFrustumCulling,
-                NotShadowCaster,
                 HandNode,
-                HandItemNode,
+                HandPiece,
                 Name::new(format!("{name}_item")),
             ))
             .id();
@@ -1540,26 +1464,24 @@ fn setup_hand(
         let side = hand.is_left(false) as usize;
         let arm = commands
             .spawn((
-                Mesh3d(assets.arm[side].clone()),
-                MeshMaterial3d(assets.base.clone()),
+                hand_piece(Some(assets.arm[side].clone()), Some(skin.clone()), 0),
                 Transform::default(),
                 Visibility::Hidden,
                 RenderLayers::layer(HAND_LAYER),
                 NoFrustumCulling,
-                NotShadowCaster,
                 HandNode,
+                HandPiece,
                 Name::new(format!("{name}_arm")),
             ))
             .id();
         let sleeve = commands
             .spawn((
-                Mesh3d(assets.sleeve[side].clone()),
-                MeshMaterial3d(assets.overlay.clone()),
+                hand_piece(Some(assets.sleeve[side].clone()), Some(skin.clone()), 0),
                 Transform::default(),
                 Visibility::Inherited,
                 RenderLayers::layer(HAND_LAYER),
                 NoFrustumCulling,
-                NotShadowCaster,
+                HandPiece,
                 Name::new(format!("{name}_sleeve")),
             ))
             .id();
@@ -1573,18 +1495,16 @@ fn setup_hand(
                 Name::new(format!("{name}_map")),
             ))
             .id();
-        let mut map_piece = |mesh: Handle<Mesh>, material: Handle<HandMaterial>, part: &str| {
+        let mut map_piece = |piece: SceneLayer, part: &str| {
             let entity = commands
                 .spawn((
-                    Mesh3d(mesh),
-                    MeshMaterial3d(material),
+                    piece,
                     Transform::default(),
                     Visibility::Inherited,
                     RenderLayers::layer(HAND_LAYER),
                     NoFrustumCulling,
-                    NotShadowCaster,
                     HandNode,
-                    HandMapNode,
+                    HandPiece,
                     Name::new(format!("{name}_map_{part}")),
                 ))
                 .id();
@@ -1592,25 +1512,22 @@ fn setup_hand(
             entity
         };
         let map_background = map_piece(
-            paper_mesh.clone(),
-            assets.map_background.clone(),
+            hand_piece(Some(paper_mesh.clone()), assets.map_background.clone(), 0),
             "background",
         );
-        let map_picture = map_piece(
-            picture_mesh.clone(),
-            assets.map_picture[index].clone(),
-            "picture",
-        );
+        let map_picture = map_piece(hand_piece(Some(picture_mesh.clone()), None, 1), "picture");
+        let markers = meshes.add(crate::renderer::maps::decoration_mesh(&[]));
         let map_decorations = map_piece(
-            meshes.add(crate::renderer::maps::decoration_mesh(&[])),
-            assets.decorations.clone(),
+            hand_piece(Some(markers), Some(marker_sheet.clone()), 2),
             "decorations",
         );
-        let map_labels = map_piece(
-            meshes.add(label_mesh(&[], None)),
-            assets.labels.clone(),
-            "labels",
-        );
+        let mut labels = hand_piece(Some(meshes.add(label_mesh(&[], None))), None, 3);
+        labels.kind = LayerKind::Hand {
+            step: 3,
+            glint: false,
+            blended: true,
+        };
+        let map_labels = map_piece(labels, "labels");
         commands.entity(pose).add_child(map);
         commands.entity(tilt).add_children(&[pose, arm]);
 
@@ -1635,8 +1552,8 @@ fn light_hand(
     lightmap: &crate::renderer::systems::LightmapState,
     eye: [f64; 3],
     #[cfg(feature = "builtin_shaders")] daylight: Option<&crate::renderer::terrain::Daylight>,
-    assets: &HandAssets,
-    materials: &mut Assets<HandMaterial>,
+    rig: &HandRig,
+    pieces: &mut PieceQuery,
 ) {
     let cell = crate::renderer::lightmap::entity_light(&lightmap.current, eye, false);
 
@@ -1657,22 +1574,12 @@ fn light_hand(
         sum.to_array()
     };
 
-    let want = Color::linear_rgb(lit[0], lit[1], lit[2]);
-    for handle in [
-        &assets.base,
-        &assets.overlay,
-        &assets.map_background,
-        &assets.map_checkerboard,
-        &assets.map_picture[0],
-        &assets.map_picture[1],
-        &assets.decorations,
-        &assets.labels,
-    ] {
-        if materials.get(handle).map(|m| m.base.base_color) == Some(want) {
-            continue;
-        }
-        if let Some(mut material) = materials.get_mut(handle) {
-            material.base.base_color = want;
+    let want = Vec3::from(lit).extend(1.0);
+    for node in rig.hands.iter().flat_map(|hand| hand.nodes.lit()) {
+        if let Ok(mut piece) = pieces.get_mut(node)
+            && piece.params[0] != want
+        {
+            piece.params[0] = want;
         }
     }
 }
@@ -1692,15 +1599,10 @@ fn sync_hands(
     map_textures: Res<crate::renderer::maps::MapTextures>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
-    mut hand_materials: ResMut<Assets<HandMaterial>>,
     lightmap: Res<crate::renderer::systems::LightmapState>,
     #[cfg(feature = "builtin_shaders")] daylight: Option<Res<crate::renderer::terrain::Daylight>>,
     mut nodes: NodeQuery,
-    mut item_nodes: Query<&mut Mesh3d, With<HandItemNode>>,
-    mut map_nodes: Query<
-        (&mut Mesh3d, &mut MeshMaterial3d<HandMaterial>),
-        (With<HandMapNode>, Without<HandItemNode>),
-    >,
+    mut pieces: PieceQuery,
 ) {
     let (camera_view, gui, gui_assets) = view;
     crate::prof_span!("render:sync_hands");
@@ -1712,27 +1614,30 @@ fn sync_hands(
     let sample = &frame_view.local;
     let partial = frame_view.camera_partial;
     let slot = frame_view.hotbar_selected;
-    let spectator = frame_view.gamemode == Gamemode::Spectator;
+    #[cfg(feature = "replay")]
+    let following = crate::replay::play::following();
+    #[cfg(not(feature = "replay"))]
+    let following = false;
+    let spectator = frame_view.gamemode == Gamemode::Spectator && !following;
     let item_used = frame_view.item_used;
     let live_pitch = -frame_view.camera_pitch;
     let live_yaw = wrap_degrees(-frame_view.camera_yaw - 180.0);
-    let eye = frame_view.tick_eye();
+    let eye = if following {
+        let c = frame_view.camera_world;
+        [c.x, c.y, c.z]
+    } else {
+        frame_view.tick_eye()
+    };
 
-    if let Some(hand_assets) = hand_assets.as_deref() {
-        #[cfg(feature = "builtin_shaders")]
-        light_hand(
-            &lightmap,
-            eye,
-            daylight.as_deref(),
-            hand_assets,
-            &mut hand_materials,
-        );
-        #[cfg(not(feature = "builtin_shaders"))]
-        light_hand(&lightmap, eye, hand_assets, &mut hand_materials);
-    }
+    #[cfg(feature = "builtin_shaders")]
+    light_hand(&lightmap, eye, daylight.as_deref(), &rig, &mut pieces);
+    #[cfg(not(feature = "builtin_shaders"))]
+    light_hand(&lightmap, eye, &rig, &mut pieces);
 
     let scoping = sample.is_scoping();
     let view_yaw = wrap_degrees(sample.body_yaw + sample.head_yaw);
+    let plays_swap = [Hand::Main, Hand::Off]
+        .map(|hand| item_assets.plays_swap_animation(held(sample, hand).model_id()));
     advance_ticked_state(
         &mut rig,
         sample,
@@ -1741,6 +1646,7 @@ fn sync_hands(
         item_used,
         frame_view.hands_busy,
         frame_view.item_swap,
+        plays_swap,
     );
     let view_lag_x = rig.x_bob.lag(live_pitch, partial);
     let view_lag_y = rig.y_bob.lag(live_yaw, partial);
@@ -1793,7 +1699,7 @@ fn sync_hands(
             swing: sample
                 .swing_kind
                 .filter(|_| (hand == Hand::Off) == swing_off_hand),
-            inverse_arm_height: item_assets.swap_animation_scale(rig.hands[index].shown.id)
+            inverse_arm_height: item_assets.swap_animation_scale(rig.hands[index].shown.model_id())
                 * rig.hands[index].ramp.inverse_arm_height(partial),
             using: sample.using_item && sample.using_offhand == (hand == Hand::Off),
             ticks_using: sample.ticks_using_item - 1.0,
@@ -1848,15 +1754,13 @@ fn sync_hands(
             write(&mut nodes, map_node, map_transform, true);
             bind_map(
                 &mut rig.hands[index],
-                index,
                 map_id,
                 &map_textures,
                 hand_assets.as_deref(),
                 gui_assets.as_deref(),
                 &mut meshes,
-                &mut hand_materials,
                 &mut nodes,
-                &mut map_nodes,
+                &mut pieces,
             );
             continue;
         }
@@ -1867,6 +1771,7 @@ fn sync_hands(
 
         let use_ = ItemUse {
             owner: item_assets.local_owner(),
+            selected: hand == Hand::Main,
             fishing_cast: item_assets.fishing_cast(
                 crate::client::tracking::local_entity_id(),
                 sample.main_hand.id,
@@ -1875,7 +1780,7 @@ fn sync_hands(
             ..ItemUse::of(&frame.item, frame.using, frame.ticks_using + 1.0)
         };
         let ctx = hand.display_context(frame.main_arm_left).name();
-        let branch = item_assets.branch(frame.item.id, ctx, use_);
+        let branch = item_assets.branch(frame.item.model_id(), ctx, use_);
         let cached = state
             .uploaded
             .as_ref()
@@ -1892,18 +1797,10 @@ fn sync_hands(
                 let gpu = item_assets.get(&key, ctx, use_, &mut meshes, &mut images);
                 let display = gpu.map(|gpu| display_transform(gpu, hand, frame.main_arm_left));
                 if let Some(gpu) = gpu
-                    && let Ok(mut mesh) = item_nodes.get_mut(state.nodes.item)
+                    && let Ok(mut piece) = pieces.get_mut(state.nodes.item)
                 {
-                    mesh.0 = gpu.mesh.clone();
-                    if let Some(assets) = hand_assets.as_deref() {
-                        let handle = &assets.item[index];
-                        let stale = hand_materials.get(handle).is_some_and(|m| {
-                            m.base.base_color_texture.as_ref() != Some(&gpu.texture)
-                        });
-                        if stale && let Some(mut material) = hand_materials.get_mut(handle) {
-                            material.base.base_color_texture = Some(gpu.texture.clone());
-                        }
-                    }
+                    piece.mesh = Some(gpu.mesh.clone());
+                    piece.textures[0] = Some(gpu.texture.clone());
                 }
                 state.uploaded = Some(UploadedItem {
                     item: frame.item.clone(),
@@ -1914,19 +1811,12 @@ fn sync_hands(
                 display
             }
         };
-        if let Some(assets) = hand_assets.as_deref() {
-            let handle = &assets.item[index];
-            let stale = hand_materials.get(handle).and_then(|m| {
-                let glint = frame.item.glint && m.extension.glint_texture.is_some();
-                let want = super::glint::scale(glint, m.base.base_color_texture.as_ref(), &images);
-                (m.extension.glint != want || m.extension.glint_tint != glint_tint)
-                    .then_some((want, glint_tint))
-            });
-            if let Some((want, tint)) = stale
-                && let Some(mut material) = hand_materials.get_mut(handle)
-            {
-                material.extension.glint = want;
-                material.extension.glint_tint = tint;
+        if let Ok(mut piece) = pieces.get_mut(state.nodes.item) {
+            let glint = frame.item.glint && piece.textures[1].is_some();
+            let want = super::glint::scale(glint, piece.textures[0].as_ref(), &images);
+            if piece.params[1] != want || piece.params[2] != glint_tint {
+                piece.params[1] = want;
+                piece.params[2] = glint_tint;
             }
         }
         let Some(display) = display else {
@@ -1957,18 +1847,13 @@ fn sync_hands(
 #[allow(clippy::too_many_arguments)]
 fn bind_map(
     state: &mut HandState,
-    index: usize,
     map_id: i32,
     map_textures: &crate::renderer::maps::MapTextures,
     assets: Option<&HandAssets>,
     gui: Option<&crate::gui::render::GuiAssets>,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<HandMaterial>,
     nodes: &mut NodeQuery,
-    map_nodes: &mut Query<
-        (&mut Mesh3d, &mut MeshMaterial3d<HandMaterial>),
-        (With<HandMapNode>, Without<HandItemNode>),
-    >,
+    pieces: &mut PieceQuery,
 ) {
     let Some(assets) = assets else { return };
     let hands = &state.nodes;
@@ -1980,13 +1865,13 @@ fn bind_map(
     );
     let image = map_textures.image(map_id);
 
-    if let Ok((_, mut material)) = map_nodes.get_mut(background) {
+    if let Ok(mut piece) = pieces.get_mut(background) {
         let want = match image {
             Some(_) => &assets.map_checkerboard,
             None => &assets.map_background,
         };
-        if material.0 != *want {
-            material.0 = want.clone();
+        if piece.textures[0] != *want {
+            piece.textures[0] = want.clone();
         }
     }
 
@@ -2001,8 +1886,8 @@ fn bind_map(
     };
     set_visible(nodes, picture, true);
     if state.map_bound.as_ref() != Some(&image) {
-        if let Some(mut material) = materials.get_mut(&assets.map_picture[index]) {
-            material.base.base_color_texture = Some(image.clone());
+        if let Ok(mut piece) = pieces.get_mut(picture) {
+            piece.textures[0] = Some(image.clone());
         }
         state.map_bound = Some(image);
     }
@@ -2013,8 +1898,8 @@ fn bind_map(
     });
     set_visible(nodes, decorations, !list.is_empty());
     if state.decorations_built != Some((map_id, revision)) {
-        if let Ok((mut mesh, _)) = map_nodes.get_mut(decorations) {
-            mesh.0 = meshes.add(crate::renderer::maps::decoration_mesh(list));
+        if let Ok(mut piece) = pieces.get_mut(decorations) {
+            piece.mesh = Some(meshes.add(crate::renderer::maps::decoration_mesh(list)));
         }
         state.decorations_built = Some((map_id, revision));
     }
@@ -2024,15 +1909,9 @@ fn bind_map(
     if let Some(gui) = gui
         && state.labels_built != Some((map_id, revision))
     {
-        if materials
-            .get(&assets.labels)
-            .is_some_and(|m| m.base.base_color_texture.as_ref() != Some(&gui.image))
-            && let Some(mut material) = materials.get_mut(&assets.labels)
-        {
-            material.base.base_color_texture = Some(gui.image.clone());
-        }
-        if let Ok((mut mesh, _)) = map_nodes.get_mut(labels) {
-            mesh.0 = meshes.add(label_mesh(list, Some(&*gui.atlas)));
+        if let Ok(mut piece) = pieces.get_mut(labels) {
+            piece.textures[0] = Some(gui.image.clone());
+            piece.mesh = Some(meshes.add(label_mesh(list, Some(&*gui.atlas))));
         }
         state.labels_built = Some((map_id, revision));
     }
@@ -2058,12 +1937,15 @@ fn advance_ticked_state(
     item_used: [u32; 2],
     hands_busy: bool,
     item_swap: f32,
+    plays_swap: [bool; 2],
 ) {
     let main_target = item_swap * item_swap * item_swap;
     let tick = sample.age_ticks.floor();
     let steps = match rig.last_tick {
-        Some(last) => ((tick - last).max(0.0) as u32).min(20),
-        None => {
+        Some(last) if tick >= last || cfg!(not(feature = "replay")) => {
+            ((tick - last).max(0.0) as u32).min(20)
+        }
+        _ => {
             for hand in [Hand::Main, Hand::Off] {
                 let state = &mut rig.hands[hand.index()];
                 state.shown = held(sample, hand).clone();
@@ -2095,9 +1977,18 @@ fn advance_ticked_state(
             let next = held(sample, hand);
             let shown_slot = rig.shown_slot;
             let state = &mut rig.hands[hand.index()];
-            let changed = state.shown.id != next.id || (hand == Hand::Main && shown_slot != slot);
+            let changed = plays_swap[hand.index()]
+                && (state.shown.id != next.id
+                    || state.shown.model != next.model
+                    || state.shown.dye != next.dye
+                    || state.shown.custom != next.custom
+                    || state.shown.painting != next.painting
+                    || (hand == Hand::Main && shown_slot != slot));
             if !changed {
                 state.shown = next.clone();
+                if hand == Hand::Main {
+                    rig.shown_slot = slot;
+                }
             }
             let target = if hands_busy || changed {
                 0.0
@@ -2133,11 +2024,7 @@ fn hide(nodes: &mut NodeQuery, hand: &HandEntities) {
 
 fn set_visible(nodes: &mut NodeQuery, entity: Entity, visible: bool) {
     if let Ok((_, mut visibility)) = nodes.get_mut(entity) {
-        let wanted = if visible {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
+        let wanted = crate::entities::shown(visible);
         if *visibility != wanted {
             *visibility = wanted;
         }
@@ -2147,11 +2034,7 @@ fn set_visible(nodes: &mut NodeQuery, entity: Entity, visible: bool) {
 fn write(nodes: &mut NodeQuery, entity: Entity, transform: Transform, visible: bool) {
     if let Ok((mut current, mut visibility)) = nodes.get_mut(entity) {
         *current = transform;
-        let wanted = if visible {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
+        let wanted = crate::entities::shown(visible);
         if *visibility != wanted {
             *visibility = wanted;
         }
@@ -2695,8 +2578,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn hand_item_used_drops_the_equip_ramp() {
+    fn raised_rig() -> HandRig {
         let mut rig = HandRig::new(std::array::from_fn(|_| HandEntities {
             pose: Entity::PLACEHOLDER,
             item: Entity::PLACEHOLDER,
@@ -2715,12 +2597,44 @@ mod tests {
             };
         }
         rig.last_tick = Some(0.0);
+        rig
+    }
+
+    #[test]
+    fn hand_swap_animation_can_be_turned_off_by_the_model() {
+        let sample = AnimSample {
+            age_ticks: 1.0,
+            main_hand: HeldItem {
+                id: "crossbow",
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut rig = raised_rig();
+        advance_ticked_state(&mut rig, &sample, 3, 0.0, [0, 0], false, 1.0, [false, true]);
+        assert_eq!(
+            (
+                rig.hands[0].shown.id,
+                rig.hands[0].ramp.height,
+                rig.shown_slot
+            ),
+            ("crossbow", 1.0, 3)
+        );
+        let mut rig = raised_rig();
+        advance_ticked_state(&mut rig, &sample, 3, 0.0, [0, 0], false, 1.0, [true; 2]);
+        assert_eq!(rig.hands[0].shown.id, "");
+        assert!(rig.hands[0].ramp.height < 1.0);
+    }
+
+    #[test]
+    fn hand_item_used_drops_the_equip_ramp() {
+        let mut rig = raised_rig();
         let sample = AnimSample {
             age_ticks: 1.0,
             ..Default::default()
         };
 
-        advance_ticked_state(&mut rig, &sample, 0, 0.0, [1, 0], false, 1.0);
+        advance_ticked_state(&mut rig, &sample, 0, 0.0, [1, 0], false, 1.0, [true; 2]);
         assert_eq!(rig.hands[0].ramp.height, 0.0);
         assert_eq!(
             rig.hands[0].ramp.old, 1.0,
@@ -2735,7 +2649,7 @@ mod tests {
             age_ticks: 2.0,
             ..Default::default()
         };
-        advance_ticked_state(&mut rig, &sample, 0, 0.0, [1, 0], false, 1.0);
+        advance_ticked_state(&mut rig, &sample, 0, 0.0, [1, 0], false, 1.0, [true; 2]);
         assert!(
             rig.hands[0].ramp.height > 0.0,
             "the ramp must climb back out of view"

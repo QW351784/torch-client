@@ -1,4 +1,5 @@
-use crate::gui::packdrop::{self, Drops, Search};
+use crate::gui::packdrop::{self, Drops};
+use crate::gui::packlist::{self, Search};
 use crate::gui::painter::Painter;
 use crate::gui::widgets::{Button, Slider, TextBox};
 use crate::gui::{GuiState, Screen, ScreenCtx};
@@ -17,24 +18,35 @@ use super::options::{
 };
 use super::widgets::{FOOTER_GAP, WIDGET_HEIGHT};
 
+// en: Shader Packs
 const PACKS_TITLE: Key = Key::of("shaderpacks.title");
+// en: Shader Packs...
 pub(in crate::gui) const SHADER_PACKS: Key = Key::of("shaderpacks.open_button");
 const NONE_ROW: &str = "(none)";
+// en: (none)
 const NONE_ROW_LABEL: Key = Key::of("shaderpacks.none_row");
 #[cfg(not(target_arch = "wasm32"))]
+// en: No packs in the shaders folder
 const NO_PACKS: Key = Key::of("shaderpacks.no_packs");
 #[cfg(target_arch = "wasm32")]
+// en: Drop a pack on the page, or choose one below
 const NO_PACKS: Key = Key::of("shaderpacks.no_packs_web");
 const SETTINGS_ICON: char = '🛠';
 const SETTINGS_ICON_STR: &str = "🛠";
 const SETTINGS_FALLBACK: &str = "...";
 const SETTINGS_GAP: f32 = 2.0;
+// en: Reset
 const RESET: Key = Key::of("shaderpacks.reset");
+// en: Done
 const DONE: Key = Key::of("shaderpacks.done");
+// en: Open Shader Pack Folder
 const OPEN_FOLDER: Key = Key::of("shaderpacks.open_folder");
 const CUSTOM: &str = "Custom";
+// en: Custom
 const CUSTOM_LABEL: Key = Key::of("shaderpacks.custom");
+// en: ON
 const ON: Key = Key::of("shaderpacks.on");
+// en: OFF
 const OFF: Key = Key::of("shaderpacks.off");
 
 const LIST_ROW_H: f32 = 20.0;
@@ -409,7 +421,7 @@ pub fn draw_packs(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared
         &mut packs.search,
     );
 
-    let (list_x, list_y, list_w, full_h) = packdrop::LAYOUT.content_rect(ctx.vw, ctx.vh);
+    let (list_x, list_y, list_w, full_h) = packlist::LAYOUT.content_rect(ctx.vw, ctx.vh);
     let left = (ctx.vw / 2.0 - GRID_LEFT_OFFSET).floor();
 
     let failed: Vec<String> = crate::shaderpack::FAILED
@@ -429,6 +441,7 @@ pub fn draw_packs(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared
             packdrop::failed_message(&failed).map(|m| (m, packdrop::MESSAGE_ERROR))
         }
         (None, Some(loaded)) if !loaded.unmet.is_empty() => Some((
+            // en: %s: runs without %s
             crate::lang::trf!(
                 "shaderpacks.runs_without",
                 loaded.name,
@@ -849,6 +862,7 @@ fn element_widget(
                     .profile(CUSTOM)
                     .map_or_else(|| CUSTOM_LABEL.get().to_owned(), str::to_owned),
             };
+            // en: Profile: %s
             let label = crate::lang::trf!("shaderpacks.profile", named);
             if loaded.props.profiles.is_empty() {
                 return None;

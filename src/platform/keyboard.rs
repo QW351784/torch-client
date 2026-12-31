@@ -367,6 +367,31 @@ pub(crate) fn take_field_key(key: bevy::input::keyboard::KeyCode) -> bool {
     }
 }
 
+pub(crate) fn take_screen_keys() -> FieldKeys {
+    #[cfg(target_arch = "wasm32")]
+    return FieldKeys(web::take_screen_keys());
+    #[cfg(not(target_arch = "wasm32"))]
+    FieldKeys::default()
+}
+
+#[derive(Default)]
+pub(crate) struct FieldKeys(#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] Vec<String>);
+
+impl FieldKeys {
+    pub(crate) fn contains(&self, key: bevy::input::keyboard::KeyCode) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return {
+            let code = format!("{key:?}");
+            self.0.iter().any(|k| *k == code)
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = key;
+            false
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn sync(text: &str, cursor: usize) {
     sync_selection(text, cursor, cursor);
@@ -409,6 +434,7 @@ mod web {
 
     thread_local! {
         static FIELD_KEYS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+        static SCREEN_KEYS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     }
     const FIELD_KEYS_CAP: usize = 32;
 
@@ -418,6 +444,10 @@ mod web {
             keys.clear();
             hit
         })
+    }
+
+    pub(super) fn take_screen_keys() -> Vec<String> {
+        SCREEN_KEYS.with_borrow_mut(std::mem::take)
     }
 
     #[cfg(not(feature = "mobile_ui"))]
@@ -497,45 +527,34 @@ mod web {
 
         let on_keydown = Closure::<dyn FnMut(KeyboardEvent)>::new(|event: KeyboardEvent| {
             if !event.repeat() {
-                FIELD_KEYS.with_borrow_mut(|keys| {
-                    if keys.len() < FIELD_KEYS_CAP {
-                        keys.push(event.code());
-                    }
-                });
+                let code = event.code();
+                for latch in [&FIELD_KEYS, &SCREEN_KEYS] {
+                    latch.with_borrow_mut(|keys| {
+                        if keys.len() < FIELD_KEYS_CAP {
+                            keys.push(code.clone());
+                        }
+                    });
+                }
             }
-            match event.key().as_str() {
-                "Enter" => ENTER.store(true, Ordering::Relaxed),
-                "Backspace" => {
-                    BACKSPACE.store(true, Ordering::Relaxed);
-                    event.prevent_default();
+            let latch = match event.key().as_str() {
+                "Enter" => {
+                    ENTER.store(true, Ordering::Relaxed);
+                    return;
                 }
-                "Escape" => {
-                    ESCAPE.store(true, Ordering::Relaxed);
-                    event.prevent_default();
-                }
-                "ArrowUp" => {
-                    UP.store(true, Ordering::Relaxed);
-                    event.prevent_default();
-                }
-                "ArrowDown" => {
-                    DOWN.store(true, Ordering::Relaxed);
-                    event.prevent_default();
-                }
-                "PageUp" => {
-                    PAGE_UP.store(true, Ordering::Relaxed);
-                    event.prevent_default();
-                }
-                "PageDown" => {
-                    PAGE_DOWN.store(true, Ordering::Relaxed);
-                    event.prevent_default();
-                }
+                "Backspace" => &BACKSPACE,
+                "Escape" => &ESCAPE,
+                "ArrowUp" => &UP,
+                "ArrowDown" => &DOWN,
+                "PageUp" => &PAGE_UP,
+                "PageDown" => &PAGE_DOWN,
                 "Tab" => {
                     TAB_SHIFT.store(event.shift_key(), Ordering::Relaxed);
-                    TAB.store(true, Ordering::Relaxed);
-                    event.prevent_default();
+                    &TAB
                 }
-                _ => {}
-            }
+                _ => return,
+            };
+            latch.store(true, Ordering::Relaxed);
+            event.prevent_default();
         });
         let _ = el.add_event_listener_with_callback("keydown", on_keydown.as_ref().unchecked_ref());
         on_keydown.forget();
@@ -549,6 +568,20 @@ mod web {
             .get_element_by_id("canvas")?
             .dyn_into()
             .ok()
+    }
+
+    pub(super) fn px_per_css() -> f64 {
+        let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
+        let Some(canvas) = canvas().and_then(|c| c.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+        else {
+            return dpr;
+        };
+        let width = canvas.get_bounding_client_rect().width();
+        if width > 0.0 && canvas.width() > 0 {
+            f64::from(canvas.width()) / width
+        } else {
+            dpr
+        }
     }
 
     pub(super) fn show(text: &str, anchor: usize, cursor: usize) {
@@ -570,12 +603,7 @@ mod web {
         if el.value() != text {
             el.set_value(text);
         }
-        let units = |chars: usize| -> u32 {
-            text.chars()
-                .take(chars)
-                .map(|c| c.len_utf16() as u32)
-                .sum::<u32>()
-        };
+        let units = |chars: usize| crate::util::utf16::char_to_units(text, chars) as u32;
         let (a, c) = (units(anchor), units(cursor));
         let dir = if c < a { "backward" } else { "forward" };
         let _ = el.set_selection_range_with_direction(a.min(c), a.max(c), dir);
@@ -626,7 +654,7 @@ mod web {
         if covered > SOFT_MIN_CSS && win.navigator().max_touch_points() > 0 && has_focus() {
             SOFT.store(true, Ordering::Relaxed);
         }
-        (covered * win.device_pixel_ratio()) as f32
+        (covered * px_per_css()) as f32
     }
 
     const SOFT_MIN_CSS: f64 = 120.0;
@@ -653,16 +681,7 @@ mod web {
     pub(super) fn poll() -> Option<(String, usize, usize)> {
         let el = field()?;
         let value = el.value();
-        let to_char = |units: u32| -> usize {
-            let mut seen = 0u32;
-            for (i, c) in value.chars().enumerate() {
-                if seen >= units {
-                    return i;
-                }
-                seen += c.len_utf16() as u32;
-            }
-            value.chars().count()
-        };
+        let to_char = |units: u32| crate::util::utf16::units_to_char(&value, units as usize);
         let start = el.selection_start().ok().flatten().map(to_char);
         let end = el.selection_end().ok().flatten().map(to_char);
         let backward = el
@@ -689,7 +708,7 @@ mod touch {
     use wasm_bindgen::{JsCast, prelude::Closure};
     use web_sys::{HtmlInputElement, TouchEvent};
 
-    use super::web::{canvas, field, has_focus, hide};
+    use super::web::{canvas, field, has_focus, hide, px_per_css};
 
     const ARM_WINDOW_MS: f64 = 250.0;
     const SETTLE_FRAMES: u8 = 3;
@@ -722,9 +741,7 @@ mod touch {
 
     fn on_field(client: (f64, f64)) -> bool {
         let Some(canvas) = canvas() else { return false };
-        let Some(dpr) = web_sys::window().map(|w| w.device_pixel_ratio()) else {
-            return false;
-        };
+        let dpr = px_per_css();
         let bounds = canvas.get_bounding_client_rect();
         let px = ((client.0 - bounds.left()) * dpr) as f32;
         let py = ((client.1 - bounds.top()) * dpr) as f32;
@@ -915,9 +932,8 @@ pub(crate) mod android {
         atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
     };
 
-    use bevy::android::android_activity::AndroidApp;
     use jni::{
-        Env, JValue, JavaVM,
+        Env, JValue,
         errors::Result,
         jni_sig, jni_str,
         objects::{Global, JClass, JObject, JObjectArray, JString},
@@ -1227,23 +1243,13 @@ pub(crate) mod android {
     }
 
     fn read_ime_inset() -> Option<i32> {
-        let app = bevy::android::ANDROID_APP.get()?;
-        let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
-        vm.attach_current_thread(|env| {
-            let bottom = ime_bottom(env, app);
-            if bottom.is_err() {
-                env.exception_clear();
-            }
-            bottom
-        })
-        .ok()
+        crate::platform::java::with_activity(ime_bottom)?.ok()
     }
 
-    fn ime_bottom(env: &mut Env<'_>, app: &AndroidApp) -> Result<i32> {
-        let activity = unsafe { JObject::from_raw(env, app.activity_as_ptr().cast()) };
+    fn ime_bottom(env: &mut Env<'_>, activity: &JObject<'_>) -> Result<i32> {
         let window = env
             .call_method(
-                &activity,
+                activity,
                 jni_str!("getWindow"),
                 jni_sig!("()Landroid/view/Window;"),
                 &[],

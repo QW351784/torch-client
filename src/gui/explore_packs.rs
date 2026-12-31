@@ -20,40 +20,58 @@ use crate::text::{LINE_HEIGHT, Span, WHITE};
 use crate::util::bytes::Bytes;
 
 use super::options::{SCROLLBAR_W, draw_scrollbar, row_visible, scroll_input_in, scroll_masked};
-use super::resourcepacks::{
-    BAR_ROW_W, DESCRIPTION, HEADER_H, ICON, LIST_GAP, LIST_W, PADDING, ROW_H, ROW_W, TEXT_W,
-    entry_text, header, icon_key, plain,
+use super::packlist::{
+    BAR_ROW_W, HEADER_H, ICON, LIST_GAP, LIST_W, PADDING, ROW_H, ROW_W, SEARCH_H, TEXT_W, header,
 };
+use super::resourcepacks::{DESCRIPTION, entry_text, icon_key, plain};
 
+// en: Explore Packs
 pub(in crate::gui) const EXPLORE: Key = Key::of("explore_packs.open");
 const TABS: [Key; 2] = [
+    // en: Installed
     Key::of("explore_packs.tab.installed"),
+    // en: Browse
     Key::of("explore_packs.tab.browse"),
 ];
 const INSTALLED_TAB: usize = 0;
+const KEPT_ICONS: usize = 256;
 const BROWSE_TAB: usize = 1;
 
+// en: Packs Folder
 const PACKS: Key = Key::of("explore_packs.packs_folder");
 const RESULTS: &str = "Modrinth";
+// en: Details
 const DETAILS: Key = Key::of("explore_packs.details");
+// en: Delete
 const DELETE: Key = Key::of("explore_packs.delete");
+// en: Download
 const DOWNLOAD: Key = Key::of("explore_packs.download");
+// en: Downloading...
 const DOWNLOADING: Key = Key::of("explore_packs.downloading");
+// en: Installed
 const INSTALLED: Key = Key::of("explore_packs.installed");
+// en: Failed, Retry
 const RETRY: Key = Key::of("explore_packs.retry");
+// en: Done
 const DONE: Key = Key::of("explore_packs.done");
+// en: Reading the packs folder...
 const SCANNING: Key = Key::of("explore_packs.scanning");
+// en: The packs folder is empty
 const NO_PACKS: Key = Key::of("explore_packs.no_packs");
+// en: Searching...
 const SEARCHING: Key = Key::of("explore_packs.searching");
+// en: No packs found
 const NO_RESULTS: Key = Key::of("explore_packs.no_results");
+// en: Select a pack
 const NOTHING_SELECTED: Key = Key::of("explore_packs.nothing_selected");
+// en: Loading description...
 const LOADING_BODY: Key = Key::of("explore_packs.loading_body");
 
 const BROWSE_LAYOUT: HeaderFooter =
     HeaderFooter::new(FILTER_Y + WIDGET_HEIGHT + 4.0, HeaderFooter::DEFAULT_H);
 const INSTALLED_LAYOUT: HeaderFooter = HeaderFooter::new(TAB_BAR_H + 6.0, HeaderFooter::DEFAULT_H);
 const SEARCH_Y: f32 = TAB_BAR_H + 6.0;
-const FILTER_Y: f32 = SEARCH_Y + packdrop::SEARCH_H + 4.0;
+const FILTER_Y: f32 = SEARCH_Y + SEARCH_H + 4.0;
 const FULL_W: f32 = 2.0 * (LIST_W + LIST_GAP);
 const FILTER_GAP: f32 = 5.0;
 const DETAIL_TEXT_W: f32 = ROW_W - 2.0 * PADDING - SCROLLBAR_W;
@@ -369,6 +387,10 @@ impl State {
         self.sent = Some((self.seen.clone(), query));
         self.generation += 1;
         self.hits.clear();
+        if self.icons.len() > KEPT_ICONS {
+            self.icons.clear();
+            self.bodies.clear();
+        }
         self.total = 0;
         self.error = None;
         self.selected = None;
@@ -513,15 +535,9 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     if st.tab == BROWSE_TAB {
         let x0 = (ctx.vw / 2.0 - FULL_W / 2.0).floor();
-        let search_x = centered_row_x(ctx.vw, packdrop::SEARCH_W);
-        st.search.update(
-            p,
-            ctx,
-            search_x,
-            SEARCH_Y,
-            packdrop::SEARCH_W,
-            packdrop::SEARCH_H,
-        );
+        let search_x = centered_row_x(ctx.vw, LIST_W);
+        st.search
+            .update(p, ctx, search_x, SEARCH_Y, LIST_W, SEARCH_H);
         st.filters.text.clone_from(&st.search.text);
         filter_row(p, ctx, st, x0);
         st.schedule();
@@ -577,6 +593,7 @@ fn filter_row(p: &mut Painter, ctx: &ScreenCtx, st: &mut State, x0: f32) {
     let w = ((FULL_W - 2.0 * FILTER_GAP) / 3.0).floor();
     let f = &mut st.filters;
 
+    // en: Any
     let any = crate::lang::tr!("explore_packs.any");
     let version = if f.any_version {
         any.to_owned()
@@ -595,6 +612,7 @@ fn filter_row(p: &mut Painter, ctx: &ScreenCtx, st: &mut State, x0: f32) {
         f.any_version = !f.any_version;
     }
 
+    // en: Sort: %s
     let sort = crate::lang::trf!("explore_packs.sort", f.sort.label());
     if Button::new(x0 + w + FILTER_GAP, FILTER_Y, w, WIDGET_HEIGHT, &sort).draw(p, ctx) {
         let at = Sort::ALL.iter().position(|s| *s == f.sort).unwrap_or(0);
@@ -606,6 +624,7 @@ fn filter_row(p: &mut Painter, ctx: &ScreenCtx, st: &mut State, x0: f32) {
         .resolution
         .and_then(|i| resolutions.get(i))
         .map_or(any, String::as_str);
+    // en: Resolution: %s
     let label = crate::lang::trf!("explore_packs.resolution", name);
     let resolution = Button {
         active: !resolutions.is_empty(),
@@ -704,7 +723,7 @@ impl ListView {
             p.fill(self.row_x, y, ROW_W, ROW_H, fill);
         }
         if selected {
-            outline(p, self.row_x, y, ROW_W, ROW_H);
+            p.outline(self.row_x, y, ROW_W, ROW_H, SELECTED_OUTLINE);
         }
         self.input.left_click
             && ctx
@@ -821,24 +840,33 @@ fn pack_details(
 fn pack_lines(p: &Painter, pack: &LocalPack) -> Vec<Vec<Span>> {
     use crate::lang::tr;
     let source = if pack.downloaded {
+        // en: Downloaded from Modrinth
         tr!("explore_packs.source.downloaded")
     } else {
+        // en: Added to the folder by hand
         tr!("explore_packs.source.by_hand")
     };
     let compat = match pack.info.compat {
+        // en: Compatible
         Compat::Compatible => tr!("explore_packs.compat.compatible"),
+        // en: Made for an older version
         Compat::TooOld => tr!("explore_packs.compat.too_old"),
+        // en: Made for a newer version
         Compat::TooNew => tr!("explore_packs.compat.too_new"),
+        // en: Broken or incompatible
         Compat::Unknown => tr!("explore_packs.compat.unknown"),
     };
     field_lines(
         p,
         vec![
             (
+                // en: Size
                 tr!("explore_packs.field.size"),
                 Bytes(pack.size).to_string(),
             ),
+            // en: Source
             (tr!("explore_packs.field.source"), source.to_owned()),
+            // en: Compatibility
             (tr!("explore_packs.field.compatibility"), compat.to_owned()),
         ],
     )
@@ -994,10 +1022,14 @@ fn detail(
 fn preview_lines(p: &Painter, hit: &Hit, body: Option<&Result<String, String>>) -> Vec<Vec<Span>> {
     use crate::lang::{tr, trf};
     let mut fields = vec![
+        // en: Author
         (tr!("explore_packs.field.author"), hit.author.clone()),
+        // en: Downloads
         (tr!("explore_packs.field.downloads"), compact(hit.downloads)),
+        // en: Follows
         (tr!("explore_packs.field.follows"), compact(hit.follows)),
         (
+            // en: Updated
             tr!("explore_packs.field.updated"),
             hit.date_modified
                 .get(..10)
@@ -1009,8 +1041,10 @@ fn preview_lines(p: &Painter, hit: &Hit, body: Option<&Result<String, String>>) 
         let range = if first == last {
             first.clone()
         } else {
+            // en: %s to %s
             trf!("explore_packs.version_range", first, last)
         };
+        // en: Versions
         fields.push((tr!("explore_packs.field.versions"), range));
     }
     let tags: Vec<&str> = hit
@@ -1020,11 +1054,13 @@ fn preview_lines(p: &Painter, hit: &Hit, body: Option<&Result<String, String>>) 
         .filter(|c| *c != "minecraft")
         .collect();
     if !tags.is_empty() {
+        // en: Tags
         fields.push((tr!("explore_packs.field.tags"), tags.join(", ")));
     }
 
     let mut lines = field_lines(p, fields);
     lines.push(Vec::new());
+    // en: Could not load the description: %s
     let failed = |e: &String| trf!("explore_packs.body_failed", e);
     let body = body.map(|body| {
         body.as_ref().map_or_else(
@@ -1061,20 +1097,8 @@ fn field_lines(p: &Painter, fields: Vec<(&str, String)>) -> Vec<Vec<Span>> {
 }
 
 fn icon(p: &mut Painter, key: Option<String>, x: f32, y: f32) {
-    let region = key
-        .and_then(|key| crate::gui::ping::icon_slot(&key))
-        .and_then(|slot| p.atlas.server_icon(slot));
-    match region {
-        Some(region) => p.region(region, x, y, ICON, ICON),
-        None => p.sprite("unknown_pack", x, y, ICON, ICON),
-    }
-}
-
-fn outline(p: &mut Painter, x: f32, y: f32, w: f32, h: f32) {
-    p.fill(x, y, w, 1.0, SELECTED_OUTLINE);
-    p.fill(x, y + h - 1.0, w, 1.0, SELECTED_OUTLINE);
-    p.fill(x, y, 1.0, h, SELECTED_OUTLINE);
-    p.fill(x + w - 1.0, y, 1.0, h, SELECTED_OUTLINE);
+    let slot = key.and_then(|key| crate::gui::ping::icon_slot(&key));
+    crate::gui::ping::draw_icon(p, slot, "unknown_pack", x, y);
 }
 
 fn centred(p: &mut Painter, text: &str, left: f32, y: f32) {

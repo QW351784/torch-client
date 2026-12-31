@@ -97,6 +97,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     #[cfg(target_os = "android")]
     rows.push(vec![
         (
+            // en: Export World
             crate::lang::tr!("singleplayer.export.button"),
             !super::transfer::exporting(),
             true,
@@ -192,10 +193,12 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         super::unsupported_tip(p, ctx);
     } else if optimize_hover {
         let tip = match store::measured(&edit.folder) {
+            // en: World size: %s MB
             Some(bytes) => crate::lang::trf!(
                 "singleplayer.size.tip",
                 format!("{:.1}", bytes as f64 / MIB)
             ),
+            // en: Measuring the world...
             None => crate::lang::tr!("singleplayer.size.measuring").to_owned(),
         };
         super::hover_tooltip(p, ctx, &tip);

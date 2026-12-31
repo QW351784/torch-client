@@ -85,6 +85,10 @@ struct Step {
     text: Key,
 }
 
+#[cfg(feature = "mobile_ui")]
+// en: Elsewhere: tap attacks, hold mines, double tap places.
+const ELSEWHERE: Key = Key::of("tutorial.elsewhere");
+
 static STEPS: std::sync::LazyLock<Vec<Step>> = std::sync::LazyLock::new(steps);
 
 fn steps() -> Vec<Step> {
@@ -93,31 +97,37 @@ fn steps() -> Vec<Step> {
         Step {
             place: Place::Home,
             spot: None,
+            // en: A quick tour. Skip leaves it at any point.
             text: const { Key::of("tutorial.welcome") },
         },
         Step {
             place: Place::Title,
             spot: Some(Spot::Credits),
+            // en: Credits: the licence and the project's links.
             text: const { Key::of("tutorial.credits") },
         },
         Step {
             place: Place::Title,
             spot: Some(Spot::EditProfile),
+            // en: Edit Profile sets the name you join with.
             text: const { Key::of("tutorial.edit_profile") },
         },
         Step {
             place: Place::Accounts,
             spot: Some(Spot::Accounts),
+            // en: Add an account, then Select it to play as it.
             text: const { Key::of("tutorial.accounts") },
         },
         Step {
             place: Place::Multiplayer,
             spot: Some(Spot::Version),
+            // en: Picking a version here forces it. Left alone, the client matches each server.
             text: const { Key::of("tutorial.version") },
         },
         Step {
             place: Place::Video,
             spot: Some(Spot::Video),
+            // en: Video Settings: render distance, GUI scale, brightness.
             text: const { Key::of("tutorial.video") },
         },
     ];
@@ -126,20 +136,24 @@ fn steps() -> Vec<Step> {
         Step {
             place: Place::Video,
             spot: Some(Spot::ShaderButton),
+            // en: Shaders: open Shader Packs at the top of Video Settings.
             text: const { Key::of("tutorial.shader_button") },
         },
         Step {
             place: Place::ShaderPacks,
             spot: Some(Spot::ShaderFolder),
             text: if cfg!(target_os = "android") {
+                // en: Put a shader pack zip in this folder. R reads the folder again.
                 const { Key::of("tutorial.shader_folder_android") }
             } else {
+                // en: Put a shader pack zip in this folder, or drop it on the window. R reads the folder again.
                 const { Key::of("tutorial.shader_folder") }
             },
         },
         Step {
             place: Place::ShaderPacks,
             spot: Some(Spot::ShaderList),
+            // en: Tap a pack to turn it on. (none) turns shaders off.
             text: const { Key::of("tutorial.shader_list") },
         },
     ]);
@@ -148,36 +162,42 @@ fn steps() -> Vec<Step> {
         Step {
             place: Place::Editor(Layer::Areas),
             spot: Some(Spot::Tab(Layer::Areas)),
+            // en: The HUD editor. Areas are touch zones.
             text: const { Key::of("tutorial.editor_areas") },
         },
         Step {
             place: Place::Editor(Layer::Areas),
             spot: Some(Spot::LookArea),
+            // en: Look area: only turns the camera.
             text: const { Key::of("tutorial.look_area") },
         },
         Step {
             place: Place::Editor(Layer::Areas),
             spot: Some(Spot::ZoomArea),
+            // en: Zoom: double tap and hold. Triple tap locks it.
             text: const { Key::of("tutorial.zoom_area") },
         },
         Step {
             place: Place::Editor(Layer::Areas),
             spot: None,
-            text: const { Key::of("tutorial.elsewhere") },
+            text: ELSEWHERE,
         },
         Step {
             place: Place::Editor(Layer::Areas),
             spot: Some(Spot::NewArea),
+            // en: Adds an area. Drag to move, drag an edge to resize.
             text: const { Key::of("tutorial.new_area") },
         },
         Step {
             place: Place::Editor(Layer::Controls),
             spot: Some(Spot::Tab(Layer::Controls)),
+            // en: Touch buttons. Drag to move, pinch to resize.
             text: const { Key::of("tutorial.editor_controls") },
         },
         Step {
             place: Place::Editor(Layer::Controls),
             spot: Some(Spot::ChatButton),
+            // en: Chat. Its SWAP button turns chat portrait.
             text: const { Key::of("tutorial.chat_button") },
         },
     ]);
@@ -185,6 +205,7 @@ fn steps() -> Vec<Step> {
     steps.push(Step {
         place: Place::Chat,
         spot: Some(Spot::Swap),
+        // en: SWAP: chat like a messaging app. Tap again to go back.
         text: const { Key::of("tutorial.swap") },
     });
     #[cfg(feature = "hud_editor")]
@@ -192,21 +213,25 @@ fn steps() -> Vec<Step> {
         Step {
             place: Place::Editor(Layer::Extras),
             spot: Some(Spot::Tab(Layer::Extras)),
+            // en: The HUD itself: hotbar, chat, coordinates.
             text: const { Key::of("tutorial.editor_extras") },
         },
         Step {
             place: Place::Editor(Layer::Extras),
             spot: Some(Spot::Reset),
+            // en: Resets only the open tab.
             text: const { Key::of("tutorial.editor_reset") },
         },
         Step {
             place: Place::Editor(Layer::Extras),
             spot: Some(Spot::Done),
+            // en: Saves the layout.
             text: const { Key::of("tutorial.editor_done") },
         },
         Step {
             place: Place::Options,
             spot: Some(Spot::EditHud),
+            // en: Reopen the editor from here.
             text: const { Key::of("tutorial.edit_hud") },
         },
     ]);
@@ -215,16 +240,19 @@ fn steps() -> Vec<Step> {
         Step {
             place: Place::Controls,
             spot: Some(Spot::TouchLayout),
+            // en: Controls, then Edit control layout, changes the touch controls.
             text: const { Key::of("tutorial.touch_layout") },
         },
         Step {
             place: Place::TouchLayout,
             spot: Some(Spot::TouchMovement),
+            // en: Tap Movement until it reads Bedrock D-Pad or Bedrock Joystick for Bedrock Edition's controls.
             text: const { Key::of("tutorial.touch_movement") },
         },
         Step {
             place: Place::BedrockLook,
             spot: None,
+            // en: The Bedrock controls, in Mojang's art. Your own controls come back after this step.
             text: const { Key::of("tutorial.bedrock_look") },
         },
     ]);
@@ -232,11 +260,13 @@ fn steps() -> Vec<Step> {
         Step {
             place: Place::Options,
             spot: Some(Spot::Storage),
+            // en: Resets live in Manage Storage.
             text: const { Key::of("tutorial.storage") },
         },
         Step {
             place: Place::Storage,
             spot: Some(Spot::Restart),
+            // en: Replays this tour.
             text: const { Key::of("tutorial.restart") },
         },
     ]);
@@ -272,6 +302,8 @@ struct Run {
     home: Screen,
     in_game: bool,
     arrived: bool,
+    #[cfg(feature = "mobile_ui")]
+    tap: bool,
 }
 
 impl Run {
@@ -282,8 +314,20 @@ impl Run {
             #[cfg(feature = "mobile_ui")]
             (Place::Chat, _) => self.in_game && swap,
             (_, Some(Spot::ChatButton)) => swap,
+            #[cfg(all(feature = "mobile_ui", feature = "hud_editor"))]
+            (_, Some(Spot::LookArea | Spot::ZoomArea)) => !self.tap,
             _ => true,
         }
+    }
+
+    fn text(&self) -> &'static str {
+        let text = STEPS[self.step].text;
+        #[cfg(feature = "mobile_ui")]
+        if self.tap && text == ELSEWHERE {
+            // en: Elsewhere: tap uses a block or hits a mob. Hold mines, eats, or interacts with a mob.
+            return crate::lang::tr!("tutorial.elsewhere_tap");
+        }
+        text.get()
     }
 
     fn next(&self) -> Option<usize> {
@@ -296,6 +340,7 @@ impl Run {
 }
 
 #[cfg(any(
+    feature = "mobile_ui",
     all(feature = "update_checker", not(target_arch = "wasm32")),
     all(feature = "asset_download", target_arch = "wasm32")
 ))]
@@ -331,6 +376,8 @@ fn start(state: &mut GuiState) {
         home: state.screen,
         in_game: !state.in_menu(),
         arrived: false,
+        #[cfg(feature = "mobile_ui")]
+        tap: state.options.touch_aim == crate::gui::TouchAim::Tap,
     });
     show_off(state);
 }
@@ -421,7 +468,11 @@ fn go(state: &mut GuiState, screen: Screen, home: Screen) {
 }
 
 pub fn begin(state: &mut GuiState, input: &GuiInput) -> Option<GuiInput> {
-    if !state.tutorial.checked && state.screen == Screen::Title {
+    #[cfg(feature = "mobile_ui")]
+    let choosing = crate::gui::touchchoice::owed();
+    #[cfg(not(feature = "mobile_ui"))]
+    let choosing = false;
+    if !state.tutorial.checked && !choosing && state.screen == Screen::Title {
         state.tutorial.checked = true;
         if TUTORIAL.load().is_none_or(|s| s.trim().is_empty()) {
             start(state);
@@ -496,7 +547,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, input: &GuiInput) {
     }
 
     let w = CAPTION_W.min(vw - 2.0 * INSET);
-    let lines = crate::gui::widgets::wrap(p, &[step.text.get()], w - INSET);
+    let lines = crate::gui::widgets::wrap(p, &[run.text()], w - INSET);
     let h = lines.len() as f32 * LINE_H + 3.0 * INSET + BUTTON_H;
     let centred = (((vw - w) / 2.0).floor(), ((vh - h) / 2.0).floor());
     let (x, y) = match target {
@@ -518,6 +569,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, input: &GuiInput) {
     let next_step = run.next();
     let prev_step = run.prev();
     let skip = next_step.is_some()
+        // en: Skip
         && Button::new(x + INSET, by, BUTTON_W, BUTTON_H, tr!("tutorial.skip")).draw(p, &ctx);
     let back = prev_step.is_some()
         && Button::new(
@@ -525,6 +577,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, input: &GuiInput) {
             by,
             BUTTON_W,
             BUTTON_H,
+            // en: Back
             tr!("tutorial.back"),
         )
         .draw(p, &ctx);
@@ -534,8 +587,10 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, input: &GuiInput) {
         BUTTON_W,
         BUTTON_H,
         if next_step.is_some() {
+            // en: Next
             tr!("tutorial.next")
         } else {
+            // en: Done
             tr!("tutorial.done")
         },
     )

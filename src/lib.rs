@@ -33,7 +33,6 @@ mod entities;
 pub mod friends;
 #[cfg(feature = "gamepad")]
 mod gamepad;
-mod generated_items;
 mod gui;
 mod items;
 mod lang;
@@ -65,6 +64,8 @@ pub mod splitscreen;
 mod spyglass_polar_look;
 mod text;
 mod util;
+#[cfg(voice_chat)]
+mod voice_chat;
 
 #[cfg(feature = "alloc_diag")]
 #[global_allocator]
@@ -395,6 +396,7 @@ pub fn start(username: Option<String>, address: Option<String>) -> eyre::Result<
     run(platform::cli::Args {
         username,
         address,
+        profile: None,
         access_token: None,
         pregen: false,
     })
@@ -471,7 +473,10 @@ pub(crate) fn finish_and_exit() -> ! {
         None => step("no AndroidApp to finish"),
     }
     std::thread::sleep(std::time::Duration::from_millis(100));
-    std::process::exit(0);
+    unsafe extern "C" {
+        fn _exit(status: core::ffi::c_int) -> !;
+    }
+    unsafe { _exit(0) }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -543,6 +548,16 @@ fn run(args: platform::cli::Args) -> eyre::Result<()> {
     diag::panic_report::install_panic_hook();
     #[cfg(not(target_arch = "wasm32"))]
     diag::session_log::start();
+    #[cfg(feature = "click_gui")]
+    if let Err(e) = modules::profiles::start(args.profile.as_deref()) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+        #[cfg(target_arch = "wasm32")]
+        log_warn!("profile", "{e}");
+    }
     client::bot::install_exit_signal_handlers();
     install_crypto_provider();
     let cli_account = authenticate(&args);
@@ -630,6 +645,8 @@ fn run(args: platform::cli::Args) -> eyre::Result<()> {
 
     let shared = Arc::new(SharedMutex::default());
     SHARED.set(shared.clone()).ok();
+    #[cfg(feature = "click_gui")]
+    modules::profiles::warn_read_only(&shared);
     CHUNK_Q
         .set(client::worker::spawn_chunk_workers(shared.clone()))
         .ok();
@@ -638,7 +655,7 @@ fn run(args: platform::cli::Args) -> eyre::Result<()> {
     azalea_world::chunk::set_decode_failure_hook(client::worldsync::chunk_decode_failed);
     gui::tooltip::install_chat_lookup();
     #[cfg(feature = "render_lod")]
-    client::lod::cache::install();
+    client::chunk_cache::install();
     #[cfg(feature = "click_gui")]
     crate::modules::fake_player::install();
     #[cfg(feature = "replay")]

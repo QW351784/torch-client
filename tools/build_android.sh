@@ -20,7 +20,7 @@ pin_mismatch() {
 TARGET=aarch64-linux-android
 ABI=arm64-v8a
 PROFILE=android
-MIN_SDK=28
+MIN_SDK="${MIN_SDK:-28}"
 TARGET_SDK=36
 LIB=libtorch_client.so
 APK="dist/$(tools/rs_tool.sh artifact_name name android "$@")"
@@ -132,7 +132,12 @@ STAGE=target/apk
 rm -rf "$STAGE"
 mkdir -p "$STAGE/lib/$ABI" "$STAGE/assets" dist
 
-cp "$SO" "$STAGE/lib/$ABI/$LIB"
+VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
+SYMBOLS="dist/symbols/$(basename "$APK" .apk)-$VERSION.so"
+mkdir -p dist/symbols
+cp "$SO" "$SYMBOLS"
+"$TOOLS/llvm-strip" --strip-all -o "$STAGE/lib/$ABI/$LIB" "$SO"
+echo "==> symbols kept in $SYMBOLS"
 [ "$SINGLEPLAYER" = 1 ] && cp "$TW_SO" "$STAGE/lib/$ABI/libtorch_world.so"
 
 if "$TOOLS/llvm-readelf" -d "$STAGE/lib/$ABI"/*.so | grep -q "libc++_shared.so"; then

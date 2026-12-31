@@ -11,9 +11,10 @@ use azalea_registry::builtin::{BlockKind, EntityKind};
 use azalea_world::World;
 
 use super::feedback::Feedback;
+use super::hands::{self, Hold, Owner};
 use super::hotbar::{Restore, held_or_first};
 use super::kill_aura::Priority;
-use super::lead::{Path, Track, forecast};
+use super::lead::{Path, forecast, in_web, track};
 use super::outline::{Box3, Outline, block_box};
 use super::place::{self, Click, Fired, Want};
 use super::registry::{Id, auto_web as setting, options};
@@ -23,7 +24,7 @@ use super::sent::{
 };
 use super::throws::ThrowRotate;
 use super::turn::SilentTurn;
-use super::{Edge, Phase, Store, delay_ticks, roll, store};
+use super::{Edge, Phase, Store, delay_ticks, roll_range, store};
 use crate::play::interaction::is_using_item;
 use crate::play::placement::replaceable;
 use crate::session::{CameraAim, InteractionHand, SharedMutex};
@@ -72,7 +73,6 @@ struct Run {
     took: u8,
     worked: i64,
     yielding: i64,
-    motion: Vec<Track>,
     outline: Outline,
     feedback: Feedback,
 }
@@ -92,7 +92,6 @@ impl Run {
         took: 0,
         worked: 0,
         yielding: 0,
-        motion: Vec::new(),
         outline: Outline::new(OWNER, false),
         feedback: Feedback::NEW,
     };
@@ -178,9 +177,7 @@ pub fn tick(bot: &Client, shared: &SharedMutex) {
         Phase::Off => return,
         Phase::Stopped => {
             let mut run = std::mem::replace(&mut *RUN.lock().unwrap(), Run::IDLE);
-            if let Some(r) = run.restore {
-                r.put_back(bot);
-            }
+            Restore::end(run.restore, bot);
             run.outline.reset();
             WORKING.store(false, Relaxed);
             shared.lock().unwrap().session.auto_web = None;
@@ -199,15 +196,12 @@ pub fn tick(bot: &Client, shared: &SharedMutex) {
     let working = act(bot, shared, s, run, now);
     WORKING.store(working, Relaxed);
     if working {
+        hands::claim(Owner::Web, now, Hold::Working, 0.0);
         run.worked = now;
     } else {
         run.aim = None;
         run.cell = None;
-        let keep = now - run.worked < SLOT_HOLD
-            && !super::throws::busy()
-            && !super::crystal_aura::busy()
-            && !super::auto_anchor::working()
-            && !super::auto_cart::committed();
+        let keep = now - run.worked < SLOT_HOLD && !hands::taken(Owner::Web, now, 0.0);
         if !keep && !is_using_item() {
             Restore::release(&mut run.restore, bot, now, s.flag(setting::SWAP_BACK));
         }
@@ -237,13 +231,9 @@ fn act(bot: &Client, shared: &SharedMutex, s: &Store, run: &mut Run, now: i64) -
         || is_using_item()
         || crate::play::riding::hands_busy()
         || bot.is_mining()
-        || super::crystal_aura::busy()
-        || super::auto_anchor::working()
-        || super::throws::busy()
-        || super::auto_cart::committed()
+        || hands::taken(Owner::Web, now, 0.0)
         || super::eats(bot, shared)
     {
-        run.motion.clear();
         return false;
     }
     let Ok(selected) = bot.selected_hotbar_slot() else {
@@ -291,6 +281,7 @@ fn act(bot: &Client, shared: &SharedMutex, s: &Store, run: &mut Run, now: i64) -
     let Some(slot) = slot else {
         if s.flag(setting::FEEDBACK) {
             run.feedback
+                // en: AutoWeb: no cobwebs in your hotbar
                 .once(shared, now, crate::lang::tr!("modmsg.auto_web.missing"));
         }
         return false;
@@ -347,8 +338,7 @@ fn act(bot: &Client, shared: &SharedMutex, s: &Store, run: &mut Run, now: i64) -
         return true;
     }
     if run.cell != Some(plan.cell) {
-        let (lo, hi) = s.range(setting::TURN);
-        run.turn = roll(lo, hi);
+        run.turn = roll_range(s.range(setting::TURN));
         run.cell = Some(plan.cell);
     }
     run.aim = (!snap).then(|| point(&plan.click));
@@ -370,6 +360,7 @@ fn act(bot: &Client, shared: &SharedMutex, s: &Store, run: &mut Run, now: i64) -
             })
     };
     if placed {
+        hands::acted(Owner::Web);
         run.next_place = now + delay_ticks(s.range(setting::PLACE_DELAY));
     }
     true
@@ -416,7 +407,6 @@ fn gather(
 
     let mut victims = Vec::new();
     let mut boxes = Vec::new();
-    let mut motion = Vec::new();
     super::nearby::each(bot, |e| {
         let (min, max) = corners(&e.physics.bounding_box);
         let dist = box_distance(eye, min, max);
@@ -430,11 +420,7 @@ fn gather(
             return;
         }
         let feet = [(min[0] + max[0]) * 0.5, min[1], (min[2] + max[2]) * 0.5];
-        let track = match run.motion.iter().find(|t| t.id == e.id) {
-            Some(track) => track.then(feet),
-            None => Track::new(e.id, feet),
-        };
-        motion.push(track);
+        let track = track(e.id, feet);
         let angle =
             cos_toward(forward, eye, centre(min, max)).map_or(0.0, |c| c.acos().to_degrees());
         if angle > half_fov {
@@ -454,7 +440,6 @@ fn gather(
             },
         });
     });
-    run.motion = motion;
     let target = run.target;
     victims.sort_by(|a, b| {
         (target != Some(a.id))
@@ -524,14 +509,7 @@ fn next_web(bot: &Client, search: &Search, victims: &[Victim]) -> Option<Plan> {
             continue;
         }
         let lead = search.lead(&v.body);
-        let paths = if in_web(&w, &v.body) {
-            vec![Path {
-                weight: 1.0,
-                boxes: vec![v.body; lead + WINDOW + 1],
-            }]
-        } else {
-            forecast(&w, v.body, v.speed, v.on_ground, lead + WINDOW)
-        };
+        let paths = forecast(&w, v.body, v.speed, v.on_ground, lead + WINDOW);
         let then = paths[0].boxes[(search.click_in(&v.body).max(0) as usize).min(lead)];
         let boxes: Vec<Box3> = search
             .boxes
@@ -711,16 +689,6 @@ fn columns(min: [f64; 3], max: [f64; 3]) -> Vec<(i32, i32)> {
     let area = |&(x, z): &(i32, i32)| filled(0, x) * filled(2, z);
     out.sort_by(|a, b| area(b).total_cmp(&area(a)));
     out
-}
-
-fn in_web(w: &World, (min, max): &Box3) -> bool {
-    let (low, high) = (
-        (min[1] + OVERLAP).floor() as i32,
-        (max[1] - OVERLAP).floor() as i32,
-    );
-    columns(*min, *max)
-        .into_iter()
-        .any(|(x, z)| (low..=high).any(|y| is_web(w, BlockPos::new(x, y, z))))
 }
 
 pub(super) fn is_web(w: &World, cell: BlockPos) -> bool {

@@ -83,6 +83,7 @@ pub fn draw(p: &mut Painter, _: &Snapshot) {
     let approx = if APPROX.load(Relaxed) { "~" } else { "" };
     let mut panel = TextPanel::new(p, HUD_W);
     panel.text(
+        // en: AutoMine %s%s / %s air
         &crate::lang::trf!("auto_mine.hud.air", approx, air, volume),
         0xFF_FFFF,
     );

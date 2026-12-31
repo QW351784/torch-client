@@ -4,21 +4,21 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use azalea::Client;
 use azalea::block::BlockState;
-use azalea::mining::MineBlockPos;
 use azalea::pathfinder::player_pos_to_block_pos;
 use azalea::pathfinder::world::{is_block_state_passable, is_block_state_standable};
-use azalea_core::hit_result::{BlockHitResult, HitResult};
+use azalea_core::hit_result::BlockHitResult;
 use azalea_core::position::{BlockPos, Vec3};
 use azalea_registry::builtin::BlockKind;
 
 use super::shared::{
     EYE, MAX_STALLS, STALL_TICKS, TRAVEL_PROGRESS, TRAVEL_TICKS, aim_at, breakable, exposes_fluid,
-    inventory_full, present, solid,
+    eye_d2, held_up, inventory_full, present, progressing, solid, world_name,
 };
 use super::{FluidRule, InvFull, ReachMode, draw, hud};
+use crate::modules::chat_math::tell;
 use crate::modules::pathfinder::{self, QuietGoal, QuietOpts, Travel};
 use crate::modules::registry::{Id, auto_mine as setting};
-use crate::modules::{Store, delay_ticks, roll, store};
+use crate::modules::{Store, delay_ticks, roll_range, store};
 use crate::session::{MineIntent, SharedMutex};
 
 pub const MAX_VOLUME: i64 = 1 << 20;
@@ -64,8 +64,9 @@ pub fn define(bot: &Client, shared: &SharedMutex, a: BlockPos, b: BlockPos) {
     let (w, h, d) = (size(min.x, max.x), size(min.y, max.y), size(min.z, max.z));
     let volume = i64::from(w) * i64::from(h) * i64::from(d);
     if w > MAX_SIDE || d > MAX_SIDE || volume > MAX_VOLUME {
-        say(
+        tell(
             shared,
+            // en: AutoMine: that box is %s x %s x %s; the most is %s on a side and %s blocks. Define a smaller one
             &crate::lang::trf!("auto_mine.area.too_big", w, h, d, MAX_SIDE, MAX_VOLUME),
         );
         return;
@@ -76,19 +77,18 @@ pub fn define(bot: &Client, shared: &SharedMutex, a: BlockPos, b: BlockPos) {
     let area = Area {
         min,
         max,
-        world: bot
-            .component::<azalea_world::WorldName>()
-            .ok()
-            .map(|n| n.clone()),
+        world: world_name(bot),
         stairs: stairs(min, max, near),
     };
     let narrow = area.stairs.is_empty();
     let text = if narrow {
+        // en: AutoMine: area %s x %s x %s (%s blocks), too narrow for an exit staircase
         crate::lang::trf!("auto_mine.area.defined.narrow", w, h, d, volume)
     } else {
+        // en: AutoMine: area %s x %s x %s (%s blocks)
         crate::lang::trf!("auto_mine.area.defined", w, h, d, volume)
     };
-    say(shared, &text);
+    tell(shared, &text);
     for (slot, v) in BOUNDS
         .iter()
         .zip([min.x, min.y, min.z, max.x, max.y, max.z])
@@ -232,7 +232,8 @@ impl Run {
 pub fn tick(bot: &Client, shared: &SharedMutex, hit: Option<&BlockHitResult>, s: &Store) -> bool {
     let Some(area) = current() else {
         if !NO_AREA_SAID.swap(true, Relaxed) {
-            say(shared, crate::lang::tr!("auto_mine.area.none"));
+            // en: AutoMine: no area yet; press Define area and click two corners
+            tell(shared, crate::lang::tr!("auto_mine.area.none"));
         }
         draw::clear();
         super::clear(shared);
@@ -251,7 +252,8 @@ pub fn tick(bot: &Client, shared: &SharedMutex, hit: Option<&BlockHitResult>, s:
         stop_run(bot);
         forget();
         super::clear(shared);
-        say(shared, crate::lang::tr!("auto_mine.area.left_world"));
+        // en: AutoMine: left the world the area is in, so it was cleared
+        tell(shared, crate::lang::tr!("auto_mine.area.left_world"));
         return false;
     }
     if s.flag(setting::PROGRESS) {
@@ -286,15 +288,7 @@ pub fn tick(bot: &Client, shared: &SharedMutex, hit: Option<&BlockHitResult>, s:
                     continue;
                 }
                 Next::Travel(spot) => {
-                    pathfinder::goto_quiet(
-                        bot,
-                        QuietGoal::Block(spot),
-                        QuietOpts {
-                            parkour: false,
-                            mining: false,
-                            placing: None,
-                        },
-                    );
+                    pathfinder::goto_quiet(bot, QuietGoal::Block(spot), QuietOpts::WALK);
                     run.stage = Stage::Travel {
                         spot,
                         until: now + TRAVEL_TICKS,
@@ -337,11 +331,7 @@ pub fn tick(bot: &Client, shared: &SharedMutex, hit: Option<&BlockHitResult>, s:
                                 pathfinder::goto_quiet(
                                     bot,
                                     QuietGoal::Block(spot),
-                                    QuietOpts {
-                                        parkour: false,
-                                        mining: false,
-                                        placing: None,
-                                    },
+                                    QuietOpts::WALK,
                                 );
                                 run.stage = Stage::Travel {
                                     spot,
@@ -372,10 +362,7 @@ pub fn tick(bot: &Client, shared: &SharedMutex, hit: Option<&BlockHitResult>, s:
                 intent.aim = Some(aim);
                 intent.turn = turn;
                 attack = hit.is_some_and(|h| h.block_pos == target) && now >= arm_at;
-                let progressing =
-                    bot.component::<MineBlockPos>().ok().and_then(|p| p.0) == Some(target);
-                let blocked = hit.is_none() && matches!(bot.hit_result(), Ok(HitResult::Entity(_)));
-                if progressing || blocked {
+                if progressing(bot, target) || held_up(bot, hit) {
                     run.stage = Stage::Mine {
                         pos: target,
                         aim,
@@ -448,13 +435,12 @@ fn choose(bot: &Client, run: &mut Run, area: &Area, pos: Vec3, now: i64, s: &Sto
                     FluidRule::Stop => return Next::Halt(Halt::Hazard),
                 }
             }
-            let (lo, hi) = s.range(setting::TURN);
             return Next::Mine(Stage::Mine {
                 pos: t,
                 aim,
                 arm_at: now + delay_ticks(s.range(setting::DELAY)),
                 stall_at: now + STALL_TICKS,
-                turn: roll(lo, hi),
+                turn: roll_range(s.range(setting::TURN)),
             });
         }
         if run.search.is_none() {
@@ -648,15 +634,10 @@ fn from_here(
             }
         }
     }
-    let dist = |t: &BlockPos| {
-        let c = [
-            f64::from(t.x) + 0.5,
-            f64::from(t.y) + 0.5,
-            f64::from(t.z) + 0.5,
-        ];
-        (0..3).map(|i| (c[i] - eye[i]).powi(2)).sum::<f64>()
-    };
-    found.sort_by(|a, b| b.y.cmp(&a.y).then(dist(a).total_cmp(&dist(b))));
+    found.sort_by(|a, b| {
+        b.y.cmp(&a.y)
+            .then(eye_d2(*a, eye).total_cmp(&eye_d2(*b, eye)))
+    });
     let world = bot.world().ok()?;
     let world = world.read();
     found.into_iter().find_map(|t| {
@@ -786,11 +767,6 @@ fn stairs(min: BlockPos, max: BlockPos, near: (i32, i32)) -> HashSet<BlockPos> {
         .collect()
 }
 
-fn say(shared: &SharedMutex, text: &str) {
-    let mut st = shared.lock().unwrap();
-    crate::modules::chat_math::show_local(&mut st.session, text);
-}
-
 fn stop(
     bot: &Client,
     shared: &SharedMutex,
@@ -801,12 +777,16 @@ fn stop(
     store().set_enabled(Id::AutoMine, false);
     let text = match why {
         Halt::Done => match (skipped == 0, unloaded > 0) {
+            // en: AutoMine: area cleared
             (true, false) => crate::lang::tr!("auto_mine.area.cleared").to_string(),
+            // en: AutoMine: area cleared, %s layer pairs were partly unloaded
             (true, true) => crate::lang::trf!("auto_mine.area.cleared.unloaded", unloaded),
             (false, false) => {
+                // en: AutoMine: area done; %s blocks left (%s out of reach)
                 crate::lang::trf!("auto_mine.area.done", skipped, unreachable)
             }
             (false, true) => {
+                // en: AutoMine: area done; %s blocks left (%s out of reach), %s layer pairs were partly unloaded
                 crate::lang::trf!(
                     "auto_mine.area.done.unloaded",
                     skipped,
@@ -815,15 +795,19 @@ fn stop(
                 )
             }
         },
+        // en: AutoMine: stopped, there is a fluid behind the next block
         Halt::Hazard => crate::lang::tr!("auto_mine.area.hazard").to_string(),
+        // en: AutoMine: stopped, blocks are not breaking
         Halt::Stalled => crate::lang::tr!("auto_mine.area.stalled").to_string(),
+        // en: AutoMine: stopped, the inventory is full
         Halt::Full => crate::lang::tr!("auto_mine.area.full").to_string(),
+        // en: AutoMine: stopped, the area is not loaded; go closer and switch AutoMine back on
         Halt::NotLoaded => crate::lang::tr!("auto_mine.area.not_loaded").to_string(),
+        // en: AutoMine starts from the top, go to the top of the area you want to mine
         Halt::NoRoute => crate::lang::tr!("auto_mine.area.no_route").to_string(),
     };
-    let mut st = shared.lock().unwrap();
-    st.session.auto_mine = None;
-    crate::modules::chat_math::show_local(&mut st.session, &text);
+    super::clear(shared);
+    tell(shared, &text);
     false
 }
 

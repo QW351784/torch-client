@@ -24,6 +24,7 @@ use azalea_registry::tags::blocks as tags;
 use crate::audio::random_f32;
 use crate::blocks::{sound_types, state_is_air};
 use crate::client::tracking::{self, EntityAttributes};
+use crate::play::geyser::state_at;
 use crate::session::{InteractionHand, SharedMutex, SideMutex};
 use crate::util::level_events::{Bus, play};
 
@@ -151,10 +152,6 @@ impl Me {
 fn play_block(event: &str, pos: BlockPos, volume: f32, pitch: f32) {
     let at = crate::util::block_centre([pos.x, pos.y, pos.z]).to_array();
     play(event, Bus::Blocks, at, volume, pitch);
-}
-
-fn state_at(world: &World, pos: BlockPos) -> BlockState {
-    world.get_block_state(pos).unwrap_or_default()
 }
 
 fn wobble() -> f32 {
@@ -834,8 +831,8 @@ pub(crate) fn item_used_on(
     axe_declines: bool,
 ) {
     let may_build = matches!(
-        bot.component::<GameMode>().map(|gm| *gm),
-        Ok(GameMode::Survival | GameMode::Creative)
+        crate::play::interaction::game_mode(bot),
+        Some(GameMode::Survival | GameMode::Creative)
     );
     if !may_build || bot.is_mining() {
         return;
@@ -855,7 +852,7 @@ pub(crate) fn item_used_on(
         }
         return;
     }
-    let id = item.to_str().trim_start_matches("minecraft:");
+    let id = crate::util::identifier::item_path(item);
     let kind = state.as_block_kind();
     let above = state_at(&world, hit.block_pos.up(1));
     let event = if item == ItemKind::Shears {
@@ -967,7 +964,7 @@ pub(crate) fn goat_horn(bot: &Client, hand: InteractionHand) {
 pub(crate) fn dye_sheep(bot: &Client, entity: azalea::ecs::entity::Entity, item: ItemKind) {
     use azalea_core::entity_id::MinecraftEntityId;
 
-    let id = item.to_str().trim_start_matches("minecraft:");
+    let id = crate::util::identifier::item_path(item);
     let Some(dye) = id.strip_suffix("_dye") else {
         return;
     };
@@ -992,7 +989,7 @@ pub(crate) fn dye_sheep(bot: &Client, entity: azalea::ecs::entity::Entity, item:
     };
     let Some((pos, id)) = target else { return };
     let wool = tracking::meta_index_18().lock().unwrap().get(&id).copied();
-    let wool = wool.map_or(0, crate::entities::feed::sheep_wool_color);
+    let wool = wool.map_or(0, crate::entities::animation::sheep_wool_color);
     if usize::from(wool) != colour {
         play(
             "item.dye.use",

@@ -1,4 +1,5 @@
 use super::*;
+use crate::modules::name_protect::{self, Place};
 use crate::renderer::{HumanoidAnim, PendingSection};
 
 #[derive(Default)]
@@ -11,6 +12,7 @@ pub struct SessionState {
     pub player_pos: [f64; 3],
     pub status: Option<std::sync::Arc<str>>,
     pub level_loading: Option<LevelLoading>,
+    pub level_ready: bool,
     pub player_section_ready: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub current_address: Option<String>,
     pub pack_address: Option<String>,
@@ -32,6 +34,7 @@ pub struct SessionState {
     pub hotbar: std::sync::Arc<[SlotStack]>,
     pub armor: crate::renderer::Armor,
     pub armor_stacks: std::sync::Arc<[SlotStack]>,
+    pub extra_hud: crate::modules::extra_hud::widgets::Readout,
     pub head: crate::renderer::HeldItem,
     pub carried: SlotStack,
     pub creative_cursor: Option<CreativeAnswer>,
@@ -111,7 +114,7 @@ pub struct SessionState {
     pub test_instance_status: Vec<TestInstanceStatus>,
     pub op_level: u8,
     pub sign_editor_open: Option<SignEditRequest>,
-    pub sign_update: Option<SignUpdateRequest>,
+    pub sign_updates: Vec<SignUpdateRequest>,
     pub sign_edit_open_pos: Option<azalea_core::position::BlockPos>,
     pub book_open: Option<InteractionHand>,
     pub book_edit_open: Option<BookEditRequest>,
@@ -137,8 +140,10 @@ pub struct SessionState {
     pub server_info: ServerInfo,
     pub server_packs: crate::client::server_packs::ServerPacks,
     pub targeted_block: Option<TargetedBlock>,
+    pub crosshair_block: Option<super::CrosshairBlock>,
     pub targeted_entity: bool,
     pub crosshair_entity: Option<i32>,
+    pub crosshair_entity_type: Option<&'static str>,
     pub aim_target: Option<i32>,
     pub auto_mine: Option<MineIntent>,
     pub auto_mace: Option<CameraAim>,
@@ -149,11 +154,15 @@ pub struct SessionState {
     pub auto_web: Option<CameraAim>,
     pub auto_wind_charge: Option<CameraAim>,
     pub pearl_catch: Option<CameraAim>,
+    pub auto_potion: Option<CameraAim>,
     pub escape_web: Option<CameraAim>,
+    pub auto_clutch: Option<CameraAim>,
     pub route_look: Option<CameraAim>,
     pub ore_miner_look: Option<CameraAim>,
     pub builder_look: Option<CameraAim>,
     pub farmer_look: Option<CameraAim>,
+    pub villager_roller: Option<CameraAim>,
+    pub auto_breed: Option<CameraAim>,
     pub attack_strength: f32,
     pub attack_delay: f32,
     pub item_swap: f32,
@@ -167,6 +176,14 @@ pub struct SessionState {
     pub use_held: bool,
     pub attack_clicked: bool,
     pub use_clicked: bool,
+    pub use_pressed: bool,
+    pub script_attack: bool,
+    #[cfg(feature = "mobile_ui")]
+    pub tap_held: Option<TapHold>,
+    #[cfg(feature = "mobile_ui")]
+    pub tap_started: Option<TapHold>,
+    #[cfg(feature = "mobile_ui")]
+    pub tap_clicked: Option<TapRay>,
     pub pick_clicked: bool,
     pub pick_include_data: bool,
     pub chat_incoming: Vec<ChatEntry>,
@@ -200,7 +217,7 @@ pub struct SessionState {
     pub boss_bars: std::sync::Arc<Vec<crate::client::bossbar::BossBar>>,
     pub esp: std::sync::Arc<crate::modules::esp::EspFrame>,
     pub custom_completions: Vec<String>,
-    pub entities: std::sync::Arc<Vec<crate::entities::feed::EntityAnim>>,
+    pub entities: std::sync::Arc<Vec<crate::entities::animation::EntityAnim>>,
     pub day_clock: WorldClock,
     pub end_clock: crate::renderer::endflash::EndClock,
     pub env: Option<crate::renderer::environment::BiomeLayer>,
@@ -222,6 +239,17 @@ pub struct SessionState {
 }
 
 impl SessionState {
+    #[cfg(any(
+        feature = "click_gui",
+        seed_lod,
+        all(feature = "render_lod", not(target_arch = "wasm32"))
+    ))]
+    pub fn server_key(&self) -> Option<String> {
+        self.current_address
+            .as_ref()
+            .map(|a| a.trim().to_lowercase())
+    }
+
     pub fn chunk_pos(&self) -> (i32, i32) {
         let p = self.player_pos;
         (
@@ -230,15 +258,31 @@ impl SessionState {
         )
     }
 
+    pub(crate) fn drop_meshes(&mut self) {
+        self.clear_chunks = true;
+        self.pending_chunks.clear();
+        self.pending_edits.clear();
+        self.meshed_columns.cleared();
+        self.unloaded_chunks.clear();
+    }
+
     pub fn clear_clicks(&mut self) {
         self.attack_held = false;
         self.use_held = false;
         self.attack_clicked = false;
         self.use_clicked = false;
+        self.use_pressed = false;
+        self.script_attack = false;
+        #[cfg(feature = "mobile_ui")]
+        {
+            self.tap_held = None;
+            self.tap_started = None;
+            self.tap_clicked = None;
+        }
     }
 
     pub fn set_action_bar(&mut self, spans: Vec<crate::text::Span>) {
-        self.action_bar = Some((spans, false));
+        self.action_bar = Some((name_protect::protect(Place::Screen, spans), false));
     }
 
     pub fn set_now_playing(&mut self, spans: Vec<crate::text::Span>) {
@@ -246,12 +290,12 @@ impl SessionState {
     }
 
     pub fn set_title(&mut self, spans: Vec<crate::text::Span>) {
-        self.title_text = Some(spans);
+        self.title_text = Some(name_protect::protect(Place::Screen, spans));
         self.titles_clear = None;
     }
 
     pub fn set_subtitle(&mut self, spans: Vec<crate::text::Span>) {
-        self.subtitle_text = Some(spans);
+        self.subtitle_text = Some(name_protect::protect(Place::Screen, spans));
     }
 
     pub fn set_title_times(&mut self, fade_in: i32, stay: i32, fade_out: i32) {
@@ -379,7 +423,7 @@ pub struct Spectate {
 #[derive(Clone)]
 pub enum SpectateTarget {
     Player(Box<HumanoidAnim>),
-    Entity(Box<crate::entities::feed::EntityAnim>),
+    Entity(Box<crate::entities::animation::EntityAnim>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -595,6 +639,7 @@ impl ColumnMarkers {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub fn take_keys(&mut self) -> Vec<(i32, i32)> {
         #[cfg(lua_mods)]
         let keys = {
@@ -618,6 +663,7 @@ impl ColumnMarkers {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub fn retain_chunks(
         &mut self,
         queue: &mut std::collections::VecDeque<PendingSection>,

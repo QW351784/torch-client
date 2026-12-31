@@ -201,8 +201,10 @@ fn pitch40_may_start(bot: &Client, shared: &SharedMutex) -> bool {
         return true;
     };
     let why = if y < f64::from(s.num(setting::PITCH40_UPPER)) {
+        // en: ElytraFly: Pitch40 needs you above its upper bound to start
         crate::lang::tr!("modmsg.elytra_fly.pitch40_upper")
     } else if y - 40.0 < f64::from(s.num(setting::PITCH40_LOWER)) {
+        // en: ElytraFly: Pitch40 needs you at least 40 blocks above its lower bound to start
         crate::lang::tr!("modmsg.elytra_fly.pitch40_lower")
     } else {
         return true;

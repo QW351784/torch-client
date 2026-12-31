@@ -50,6 +50,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
                 IMPORT_PROMPT.store(DISMISSED);
                 Ok(line)
             }
+            // en: Import failed: %s
             Err(e) => Err(trf!("options_screen.import_failed", e.long())),
         });
     }
@@ -73,16 +74,21 @@ fn draw_offer(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         .iter()
         .map(|part| part.caption())
         .collect();
+    // en: Missing: %s\n \nLocal HTML files cannot download these. Import them from a Torch assets file (.mcasset) instead.\n \nGet one from the Discord/Matrix server, or from a friend who plays at torchclient.com/play. They can make one in Manage Storage with Export Assets.\n \nThis prompt shows once. Manage Storage can bring it back.
     let message = trf!("title.import_prompt.message", missing.join(", "));
     let buttons = [
+        // en: Import file
         tr!("title.import_prompt.import").to_owned(),
+        // en: Open Socials
         tr!("title.import_prompt.socials").to_owned(),
+        // en: Not now
         tr!("title.import_prompt.not_now").to_owned(),
     ];
     let failed = match &state.asset_import.outcome {
         Some(Err(line)) => Some(line.as_str()),
         _ => None,
     };
+    // en: Some assets did not download
     let title = tr!("title.import_prompt.title");
     match draw_box(p, ctx, title, &message, failed, &buttons, LINK_BUTTON_WIDTH) {
         Some(0) => crate::platform::upload::choose_assets(),
@@ -102,12 +108,15 @@ fn draw_imported(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, line: &
     let reload = assets::needs_restart();
     let buttons = if reload {
         vec![
+            // en: Reload
             tr!("title.import_prompt.reload").to_owned(),
+            // en: Later
             tr!("title.import_prompt.later").to_owned(),
         ]
     } else {
         vec![label!("gui.done").to_owned()]
     };
+    // en: Assets imported
     let title = tr!("title.import_prompt.imported");
     match draw_box(p, ctx, title, line, None, &buttons, LINK_BUTTON_WIDTH) {
         Some(0) if reload => assets::keep_and_reload(),

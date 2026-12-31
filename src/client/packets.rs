@@ -1,5 +1,6 @@
 use azalea::local_player::WorldHolder;
 use azalea_protocol::common::bitset::BitSet;
+use azalea_protocol::packets::common::CommonPlayerSpawnInfo;
 use azalea_protocol::packets::game::ClientboundGamePacket;
 use azalea_protocol::packets::game::c_add_entity::unpack_degrees;
 use azalea_protocol::packets::game::c_block_entity_data::ClientboundBlockEntityData;
@@ -12,25 +13,40 @@ use crate::blockentities;
 use crate::client::tick::{held_item_patterned, item_id};
 use crate::client::tracking::{
     GAME_TIME, LOCAL_ANIM_ID, LOCAL_VEHICLE_ID, add_entity_data, anim_states, apply_map_patch,
-    entity_anims, equipment, head_yaws, mark_meta_dirty, meta_index_18, on_grounds, on_living_anim,
-    overworld_clock, passengers, record_velocity,
+    entity_anims, equipment, head_yaws, mark_meta_dirty, meta_index_18, on_living_anim,
+    overworld_clock, passengers, record_velocity, set_on_ground,
 };
 use crate::client::{viewwindow, worldsync};
-use crate::entities::feed::EntityAnim;
+use crate::entities::animation::EntityAnim;
 use crate::lighting::ServerLight;
 use crate::lighting::data_layer::{DataLayer, SIZE as LAYER_SIZE};
 use crate::play::commands;
-use crate::play::entity_feed::{METADATA_INDEX_18, entity_event};
+use crate::play::entity_collect::{METADATA_INDEX_18, entity_event};
 use crate::renderer::HumanoidAnim;
 use crate::renderer::environment;
 use crate::session::{
-    MapDecoration, MapUpdate, SharedMutex, WaypointInfo, WaypointKey, WaypointPos,
+    ChatEntry, ChatTag, MapDecoration, MapUpdate, SessionState, SharedMutex, WaypointInfo,
+    WaypointKey, WaypointPos,
 };
+use crate::util::identifier::item_path;
 
 thread_local! {
     static LAST_BLOCK_UPDATE: std::cell::Cell<
         Option<(azalea::BlockPos, azalea::block::BlockState)>,
     > = const { std::cell::Cell::new(None) };
+}
+
+fn new_local_player(session: &mut SessionState, common: &CommonPlayerSpawnInfo) {
+    let info = &mut session.server_info;
+    info.dimension = Some(common.dimension.to_string());
+    info.hashed_seed = Some(common.seed);
+    info.flat = Some(common.is_flat);
+    session.health_epoch = session.health_epoch.wrapping_add(1);
+    session.last_set_health = None;
+    session.remote_breaking.clear();
+    session.item_pickups.clear();
+    session.item_activation = None;
+    session.last_death.clone_from(&common.last_death_location);
 }
 
 pub(crate) fn handle_packet(
@@ -43,8 +59,12 @@ pub(crate) fn handle_packet(
     crate::modules::sound_esp::packet(packet);
     #[cfg(fight_log)]
     crate::modules::fight_log::packet(world, packet);
+    crate::modules::reader::packet(world, packet);
+    crate::modules::auto_clutch::packet(packet);
     crate::modules::new_chunks::packet(world, packet);
     crate::modules::coord_logger::packet(shared, packet);
+    #[cfg(voice_chat)]
+    crate::voice_chat::packet(packet);
     #[cfg(lua_mods)]
     if let ClientboundGamePacket::TagQuery(p) = packet {
         crate::modules::script::tag_query(p);
@@ -59,6 +79,7 @@ pub(crate) fn handle_packet(
         crate::client::tracking::LOCAL_ENTITY_ID
             .store(p.player_id.0, std::sync::atomic::Ordering::Relaxed);
         crate::client::tracking::set_camera_entity(None);
+        LOCAL_VEHICLE_ID.store(-1, std::sync::atomic::Ordering::Relaxed);
         let mut s = shared.lock().unwrap();
         s.session.hardcore = p.hardcore;
         s.session.show_death_screen = p.show_death_screen;
@@ -74,39 +95,22 @@ pub(crate) fn handle_packet(
         info.enforces_secure_chat = Some(p.enforces_secure_chat);
         info.online_mode = Some(p.online_mode);
         info.reduced_debug_info = Some(p.reduced_debug_info);
-        info.dimension = Some(p.common.dimension.to_string());
-        info.hashed_seed = Some(p.common.seed);
-        info.flat = Some(p.common.is_flat);
-        s.session.health_epoch = s.session.health_epoch.wrapping_add(1);
-        s.session.last_set_health = None;
+        new_local_player(&mut s.session, &p.common);
         s.session.chat_ack_pending = 0;
         s.session.chat_ack_last = None;
-        s.session.remote_breaking.clear();
-        s.session.item_pickups.clear();
-        s.session.item_activation = None;
-        s.session
-            .last_death
-            .clone_from(&p.common.last_death_location);
         drop(s);
         crate::play::tracking_emitter::reset();
         unsecure_server_warning(shared, p.enforces_secure_chat);
         crate::client::tick::request_attack_ticker_reset();
     }
+    crate::play::inventory_bridge::log_server_answer(packet);
     if let ClientboundGamePacket::Respawn(p) = packet {
         crate::client::tracking::set_camera_entity(None);
+        LOCAL_VEHICLE_ID.store(-1, std::sync::atomic::Ordering::Relaxed);
         let mut s = shared.lock().unwrap();
-        s.session
-            .last_death
-            .clone_from(&p.common.last_death_location);
-        s.session.server_info.dimension = Some(p.common.dimension.to_string());
-        s.session.server_info.hashed_seed = Some(p.common.seed);
-        s.session.server_info.flat = Some(p.common.is_flat);
-        s.session.health_epoch = s.session.health_epoch.wrapping_add(1);
+        new_local_player(&mut s.session, &p.common);
+        s.session.horse = None;
         s.session.death_cause = None;
-        s.session.remote_breaking.clear();
-        s.session.item_pickups.clear();
-        s.session.item_activation = None;
-        s.session.last_set_health = None;
         drop(s);
         crate::play::tracking_emitter::reset();
         if let Some(anim) = anim_states().lock().unwrap().get_mut(&LOCAL_ANIM_ID) {
@@ -144,6 +148,15 @@ pub(crate) fn handle_packet(
     }
     if matches!(packet, ClientboundGamePacket::PlayerPosition(_)) {
         crate::modules::elytra_fly::note_teleport();
+        crate::modules::spear_kill::note_teleport();
+        crate::modules::god_reach::note_teleport();
+        crate::modules::kill_aura::note_teleport();
+    }
+    if matches!(
+        packet,
+        ClientboundGamePacket::PlayerPosition(_) | ClientboundGamePacket::MoveVehicle(_)
+    ) {
+        crate::modules::extra_hud::widgets::note_teleport();
     }
     if let ClientboundGamePacket::PlayerPosition(p) = packet
         && !p.relative.x
@@ -178,6 +191,7 @@ pub(crate) fn handle_packet(
     level_lifecycle(world, shared, packet);
     crate::modules::gamemode_notifier::packet(shared, packet);
     crate::modules::logout_spots::packet(packet);
+    crate::modules::locator_esp::packet(packet);
     crate::client::tablist::packet(shared, packet);
     crate::client::bossbar::packet(shared, packet);
     crate::client::sky_flash::packet(shared, packet);
@@ -268,12 +282,10 @@ fn demo_event(shared: &SharedMutex, param: f32) {
     };
     let mut s = shared.lock().unwrap();
     for line in lines {
-        s.session.chat_incoming.push(crate::session::ChatEntry {
-            spans: vec![crate::text::Span::colored(line, 0xFF_FFFF)],
-            events: None,
-            tag: crate::session::ChatTag::System,
-            original: None,
-        });
+        s.session.chat_incoming.push(ChatEntry::client(
+            ChatTag::System,
+            vec![crate::text::Span::colored(line, 0xFF_FFFF)],
+        ));
     }
 }
 
@@ -440,19 +452,25 @@ fn block_item_state(stack: &azalea_inventory::ItemStack) -> Option<u32> {
             let _ = block.set_property(name, value);
         }
     }
-    crate::play::entity_feed::block_state_id(block.as_block_state())
+    crate::play::entity_collect::block_state_id(block.as_block_state())
 }
 
 fn enchantment_id(world: &WorldHolder, clue: i16) -> Option<Box<str>> {
-    use azalea_core::data_registry::DataRegistryWithKey;
-    use azalea_registry::DataRegistry;
-
     if clue < 0 {
         return None;
     }
+    registry_path::<azalea_registry::data::Enchantment>(world, clue as u32)
+}
+
+pub(crate) fn registry_path<R: azalea_registry::DataRegistry>(
+    world: &WorldHolder,
+    id: u32,
+) -> Option<Box<str>> {
+    use azalea_core::data_registry::DataRegistryWithKey;
+
     let world = world.shared.read();
-    let enchantment = azalea_registry::data::Enchantment::new_raw(clue as u32);
-    let key = enchantment.key_owned(&world.registries)?;
+    let entry = R::new_raw(id);
+    let key = entry.key_owned(&world.registries)?;
     Some(Box::from(
         azalea_registry::DataRegistryKey::into_ident(key).path(),
     ))
@@ -491,7 +509,7 @@ fn merchant_offers(
             let mut cost_a = stack(&azalea_inventory::ItemStack::Present(
                 o.base_cost_a.clone().into_item_stack(),
             ));
-            let max_stack = crate::generated_items::item(cost_a.item).map_or(64, |d| d.max_stack);
+            let max_stack = crate::items::generated::item(cost_a.item).map_or(64, |d| d.max_stack);
             cost_a.count = charged.clamp(1, max_stack.max(1) as i32) as u8;
             let mut base_cost_a = cost_a.clone();
             base_cost_a.count = base.clamp(1, 255) as u8;
@@ -536,8 +554,7 @@ fn stonecutter_recipes(
             let azalea_registry::HolderSet::Direct { contents } = &entry.input.allowed else {
                 return None;
             };
-            let mut input: Vec<Box<str>> =
-                contents.iter().map(|k| item_kind_id(k).into()).collect();
+            let mut input: Vec<Box<str>> = contents.iter().map(|k| item_path(*k).into()).collect();
             input.sort_unstable();
             let result = slot_display_stack(&entry.recipe.option_display, registries)?;
             Some(crate::session::StonecutterRecipe {
@@ -546,10 +563,6 @@ fn stonecutter_recipes(
             })
         })
         .collect()
-}
-
-fn item_kind_id(kind: &azalea_registry::builtin::ItemKind) -> &'static str {
-    kind.to_str().trim_start_matches("minecraft:")
 }
 
 fn slot_display_stack(
@@ -561,7 +574,7 @@ fn slot_display_stack(
 
     match display {
         D::Item(i) => {
-            let item = item_kind_id(&i.item);
+            let item = item_path(i.item);
             (!item.is_empty()).then(|| crate::session::SlotStack {
                 item,
                 count: 1,
@@ -723,8 +736,13 @@ fn animations(packet: &ClientboundGamePacket) {
         ClientboundGamePacket::SwingAnimation(p) => {
             use azalea_protocol::packets::game::s_interact::InteractionHand;
             let off_hand = p.hand == InteractionHand::OffHand;
+            let ours = p.entity_id.0 == crate::client::tracking::local_entity_id();
             let held = crate::util::wire_before_26_3()
                 .then(|| {
+                    if ours {
+                        let held = crate::client::tracking::local_swing().lock().unwrap();
+                        return Some(held[usize::from(off_hand)]);
+                    }
                     equipment()
                         .lock()
                         .unwrap()
@@ -734,11 +752,7 @@ fn animations(packet: &ClientboundGamePacket) {
                 .flatten();
             let animation =
                 held.unwrap_or_else(|| crate::entities::living::SwingAnimation::from(&p.animation));
-            let id = if p.entity_id.0 == crate::client::tracking::local_entity_id() {
-                LOCAL_ANIM_ID
-            } else {
-                p.entity_id.0
-            };
+            let id = if ours { LOCAL_ANIM_ID } else { p.entity_id.0 };
             anim_states()
                 .lock()
                 .unwrap()
@@ -788,6 +802,9 @@ fn animations(packet: &ClientboundGamePacket) {
         }
         ClientboundGamePacket::EntityEvent(p) if p.event_id == entity_event::ARROW_POOF => {
             crate::play::arrow_particles::poof(p.entity_id.0);
+        }
+        ClientboundGamePacket::EntityEvent(p) if p.event_id == entity_event::IN_LOVE_HEARTS => {
+            crate::modules::auto_breed::hearts(p.entity_id.0);
         }
         ClientboundGamePacket::EntityEvent(p) => {
             if let Some(anim) = entity_anims().lock().unwrap().get_mut(&p.entity_id.0) {
@@ -917,7 +934,13 @@ fn entity_state(shared: &SharedMutex, packet: &ClientboundGamePacket) {
         ClientboundGamePacket::AddEntity(p) => {
             crate::play::riding::forget_removed_vehicle(Some(p.id.0));
             mark_meta_dirty(p.id.0);
-            crate::client::tracking::entity_added(p.id.0, p.position);
+            crate::client::tracking::entity_added(
+                p.id.0,
+                p.entity_type,
+                p.position,
+                unpack_degrees(p.y_rot),
+                unpack_degrees(p.x_rot),
+            );
             use azalea_registry::builtin::EntityKind;
             {
                 let mut cushions = CUSHIONS.lock().unwrap();
@@ -934,6 +957,9 @@ fn entity_state(shared: &SharedMutex, packet: &ClientboundGamePacket) {
                     | EntityKind::GlowItemFrame
                     | EntityKind::Painting
                     | EntityKind::FishingBobber
+                    | EntityKind::Arrow
+                    | EntityKind::SpectralArrow
+                    | EntityKind::Trident
             ) {
                 add_entity_data().lock().unwrap().insert(p.id.0, p.data);
             }
@@ -968,6 +994,9 @@ fn entity_state(shared: &SharedMutex, packet: &ClientboundGamePacket) {
         }
         ClientboundGamePacket::SetEntityData(p) => {
             use azalea::entity::EntityDataValue;
+            if crate::client::tracking::display_data(p.id.0, &p.packed_items.0) {
+                return;
+            }
             mark_meta_dirty(p.id.0);
             if p.packed_items
                 .0
@@ -990,17 +1019,11 @@ fn entity_state(shared: &SharedMutex, packet: &ClientboundGamePacket) {
             }
         }
         ClientboundGamePacket::MoveEntityPos(p) => {
-            on_grounds()
-                .lock()
-                .unwrap()
-                .insert(p.entity_id.0, p.properties.on_ground());
+            set_on_ground(p.entity_id.0, p.properties.on_ground());
             crate::client::tracking::move_entity(p.entity_id.0, Some(&p.delta), None);
         }
         ClientboundGamePacket::MoveEntityPosRot(p) => {
-            on_grounds()
-                .lock()
-                .unwrap()
-                .insert(p.entity_id.0, p.properties.on_ground());
+            set_on_ground(p.entity_id.0, p.properties.on_ground());
             let rotation = (
                 unpack_degrees(p.look_direction.y_rot),
                 unpack_degrees(p.look_direction.x_rot),
@@ -1008,10 +1031,7 @@ fn entity_state(shared: &SharedMutex, packet: &ClientboundGamePacket) {
             crate::client::tracking::move_entity(p.entity_id.0, Some(&p.delta), Some(rotation));
         }
         ClientboundGamePacket::MoveEntityRot(p) => {
-            on_grounds()
-                .lock()
-                .unwrap()
-                .insert(p.entity_id.0, p.on_ground);
+            set_on_ground(p.entity_id.0, p.on_ground);
             let rotation = (
                 unpack_degrees(p.look_direction.y_rot),
                 unpack_degrees(p.look_direction.x_rot),
@@ -1019,7 +1039,7 @@ fn entity_state(shared: &SharedMutex, packet: &ClientboundGamePacket) {
             crate::client::tracking::move_entity(p.entity_id.0, None, Some(rotation));
         }
         ClientboundGamePacket::TeleportEntity(p) => {
-            on_grounds().lock().unwrap().insert(p.id.0, p.on_ground);
+            set_on_ground(p.id.0, p.on_ground);
             crate::play::riding::note_vehicle_teleport(p);
             crate::play::riding::note_removed_vehicle_teleport(p);
             crate::client::tracking::teleport_entity(p.id.0, &p.change, &p.relative);
@@ -1027,9 +1047,12 @@ fn entity_state(shared: &SharedMutex, packet: &ClientboundGamePacket) {
         ClientboundGamePacket::RemoveEntities(p) => {
             let ids: Vec<i32> = p.entity_ids.iter().map(|id| id.0).collect();
             crate::play::riding::note_removed(&ids);
+            if crate::client::tracking::local_vehicle_id().is_some_and(|id| ids.contains(&id)) {
+                LOCAL_VEHICLE_ID.store(-1, Ordering::Relaxed);
+            }
         }
         ClientboundGamePacket::EntityPositionSync(p) => {
-            on_grounds().lock().unwrap().insert(p.id.0, p.on_ground);
+            set_on_ground(p.id.0, p.on_ground);
             crate::client::tracking::sync_entity(
                 p.id.0,
                 &p.position,
@@ -1120,7 +1143,6 @@ fn session_state(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbound
                 .reduced_debug_info = Some(on);
         }
         ClientboundGamePacket::OpenSignEditor(p) => {
-            use crate::blockentities::feed::{BlockEntityData, SignFace};
             use crate::session::SignEditKind;
             let world_block = world
                 .shared
@@ -1131,8 +1153,9 @@ fn session_state(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbound
                 .get()
                 .filter(|(pos, _)| *pos == p.pos)
                 .map(|(_, state)| crate::blocks::block_name(state));
-            let mut s = shared.lock().unwrap();
             let key = [p.pos.x, p.pos.y, p.pos.z];
+            let sign = blockentities::feed::sign_at(key);
+            let mut s = shared.lock().unwrap();
             let entry = s.session.block_entities.get(&key);
             let Some((kind, wood)) = entry
                 .and_then(|info| SignEditKind::from_block(&info.state.block))
@@ -1146,23 +1169,43 @@ fn session_state(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbound
                 );
                 return;
             };
-            let face = entry
-                .and_then(|info| match &*info.data {
-                    BlockEntityData::Sign(sign) => Some(if p.is_front_text {
-                        sign.front.clone()
+            let face = sign
+                .map(|sign| {
+                    if p.is_front_text {
+                        sign.front
                     } else {
-                        sign.back.clone()
-                    }),
-                    _ => None,
+                        sign.back
+                    }
                 })
-                .unwrap_or_else(SignFace::default);
-            s.session.sign_editor_open = Some(crate::session::SignEditRequest {
+                .unwrap_or_default();
+            let in_world = world_block
+                .as_deref()
+                .and_then(SignEditKind::from_block)
+                .is_some();
+            let blank = in_world
+                && s.session.container_id == 0
+                && face.replies.iter().all(|line| line.trim().is_empty());
+            let req = crate::session::SignEditRequest {
                 pos: p.pos,
                 front: p.is_front_text,
                 kind,
                 wood,
                 face,
-            });
+                blank,
+                #[cfg(lua_mods)]
+                offered: false,
+            };
+            #[cfg(lua_mods)]
+            let mods_first = crate::modules::script::wants_signs();
+            #[cfg(not(lua_mods))]
+            let mods_first = false;
+            let session = &mut s.session;
+            if !crate::modules::builder::answer_sign(session, p.pos)
+                && !crate::modules::sign_writer::opened(session, p.pos)
+                && (mods_first || !crate::modules::auto_sign::answer(session, &req))
+            {
+                session.sign_editor_open = Some(req);
+            }
         }
         ClientboundGamePacket::OpenBook(p) => {
             shared.lock().unwrap().session.book_open = Some(hand(p.hand));
@@ -1267,6 +1310,7 @@ fn session_state(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbound
             }
         }
         ClientboundGamePacket::SetEquipment(p) => {
+            use crate::entities::render::humanoid::armor::Look;
             use azalea_inventory::components::{BannerPatterns, EquipmentSlot};
             mark_meta_dirty(p.entity_id.0);
             let patterned = p.slots.slots.iter().any(|(_, s)| {
@@ -1279,6 +1323,7 @@ fn session_state(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbound
                 })
             });
             let (mut main_hand, mut off_hand, mut head) = (None, None, None);
+            let mut looks = [Look::default(); 4];
             let mut trims: [Option<&'static str>; 4] = [None; 4];
             let mut worn = [crate::util::combat::Worn::default(); 4];
             let mut stacks: [Option<crate::session::SlotStack>; 4] = Default::default();
@@ -1288,9 +1333,9 @@ fn session_state(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbound
                 let registries = guard.as_deref().map(|w| &w.registries);
                 let item =
                     |stack: &azalea_inventory::ItemStack| held_item_patterned(stack, registries);
-                let trim = |stack: &azalea_inventory::ItemStack| {
-                    item_id(stack).and_then(|id| {
-                        crate::entities::render::humanoid::trim::resolve(stack, id, registries)
+                let trim = |stack: &azalea_inventory::ItemStack, look: Look| {
+                    look.asset().and_then(|asset| {
+                        crate::entities::render::humanoid::trim::resolve(stack, asset, registries)
                     })
                 };
                 use azalea_inventory::components::EquipmentSlotGroup as Group;
@@ -1314,22 +1359,26 @@ fn session_state(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbound
                         }
                         EquipmentSlot::Head => {
                             head = Some(item(stack));
-                            trims[0] = trim(stack);
+                            looks[0] = Look::of(stack, *slot);
+                            trims[0] = trim(stack, looks[0]);
                             worn[0] = wear(stack, Group::Head);
                             stacks[0] = gui(stack);
                         }
                         EquipmentSlot::Chest => {
-                            trims[1] = trim(stack);
+                            looks[1] = Look::of(stack, *slot);
+                            trims[1] = trim(stack, looks[1]);
                             worn[1] = wear(stack, Group::Chest);
                             stacks[1] = gui(stack);
                         }
                         EquipmentSlot::Legs => {
-                            trims[2] = trim(stack);
+                            looks[2] = Look::of(stack, *slot);
+                            trims[2] = trim(stack, looks[2]);
                             worn[2] = wear(stack, Group::Legs);
                             stacks[2] = gui(stack);
                         }
                         EquipmentSlot::Feet => {
-                            trims[3] = trim(stack);
+                            looks[3] = Look::of(stack, *slot);
+                            trims[3] = trim(stack, looks[3]);
                             worn[3] = wear(stack, Group::Feet);
                             stacks[3] = gui(stack);
                         }
@@ -1373,30 +1422,35 @@ fn session_state(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbound
                     }
                     EquipmentSlot::Head => {
                         entry.head = head.take().unwrap_or_default();
+                        entry.armor_look[0] = looks[0];
                         entry.armor_foil[0] = foil(stack);
                         entry.armor_trim[0] = trims[0];
                         entry.worn[0] = worn[0];
                     }
                     EquipmentSlot::Chest => {
                         entry.chestplate = item_id(stack);
+                        entry.armor_look[1] = looks[1];
                         entry.armor_foil[1] = foil(stack);
                         entry.armor_trim[1] = trims[1];
                         entry.worn[1] = worn[1];
                     }
                     EquipmentSlot::Legs => {
                         entry.leggings = item_id(stack);
+                        entry.armor_look[2] = looks[2];
                         entry.armor_foil[2] = foil(stack);
                         entry.armor_trim[2] = trims[2];
                         entry.worn[2] = worn[2];
                     }
                     EquipmentSlot::Feet => {
                         entry.boots = item_id(stack);
+                        entry.armor_look[3] = looks[3];
                         entry.armor_foil[3] = foil(stack);
                         entry.armor_trim[3] = trims[3];
                         entry.worn[3] = worn[3];
                     }
                     EquipmentSlot::Body => {
                         entry.body_armor = item_id(stack);
+                        entry.body_look = Look::of(stack, *slot);
                         entry.body_block = block_item_state(stack);
                     }
                     EquipmentSlot::Saddle => {
@@ -1421,6 +1475,13 @@ fn session_state(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbound
                     }
                 }
             }
+            let swing = entry.swing;
+            drop(map);
+            crate::client::tracking::on_living_anim(
+                p.entity_id.0,
+                |anim| anim.follow_held_swing(swing),
+                |anim| anim.follow_held_swing(swing),
+            );
         }
         ClientboundGamePacket::ChangeDifficulty(p) => {
             crate::client::tracking::DIFFICULTY
@@ -1576,35 +1637,19 @@ fn session_state(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbound
 
 #[cfg(feature = "audio")]
 fn local_hurt(world: &WorldHolder, shared: &SharedMutex, id: u32) {
-    use azalea_core::data_registry::DataRegistryWithKey;
-    use azalea_registry::DataRegistry;
-
-    let path = {
-        let world = world.shared.read();
-        azalea_registry::data::DamageKind::new_raw(id)
-            .key_owned(&world.registries)
-            .map(|key| Box::<str>::from(azalea_registry::DataRegistryKey::into_ident(key).path()))
-    };
+    let path = registry_path::<azalea_registry::data::DamageKind>(world, id);
     let at = shared.lock().unwrap().session.player_pos;
     crate::play::player_sounds::hurt(path.as_deref(), at);
 }
 
 #[cfg_attr(not(feature = "audio"), allow(unused_variables))]
 fn jukebox_event(world: &WorldHolder, shared: &SharedMutex, id: u32, pos: [i32; 3], data: u32) {
-    use azalea_core::data_registry::DataRegistryWithKey;
-    use azalea_registry::DataRegistry;
-
     if id == 1011 {
         #[cfg(feature = "audio")]
         crate::audio::jukebox_stop(pos);
         return;
     }
-    let path = {
-        let world = world.shared.read();
-        let song = azalea_registry::data::JukeboxSong::new_raw(data);
-        song.key_owned(&world.registries)
-            .map(|key| Box::<str>::from(azalea_registry::DataRegistryKey::into_ident(key).path()))
-    };
+    let path = registry_path::<azalea_registry::data::JukeboxSong>(world, data);
     let Some(song) = path.and_then(|path| crate::util::datapack::entry("jukebox_song", &path))
     else {
         return;
@@ -1703,7 +1748,7 @@ fn level_lifecycle(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbou
     match packet {
         ClientboundGamePacket::ForgetLevelChunk(p) => {
             #[cfg(feature = "render_lod")]
-            if crate::client::lod::cache::is_cached(p.pos.x, p.pos.z) {
+            if crate::client::chunk_cache::is_cached(p.pos.x, p.pos.z) {
                 return;
             }
             worldsync::forget_chunk(world, shared, p.pos.x, p.pos.z);
@@ -1723,6 +1768,12 @@ fn level_lifecycle(world: &WorldHolder, shared: &SharedMutex, packet: &Clientbou
             #[cfg(feature = "audio")]
             crate::audio::level_login();
             crate::client::worker::reset_biome_table();
+            {
+                let level = world.shared.read();
+                crate::items::dispatch::refresh_trims(&level.registries);
+                crate::items::dispatch::refresh_paintings(&level.registries);
+                crate::items::kinetic::refresh_quick_charge(&level.registries);
+            }
             #[cfg(feature = "audio")]
             crate::audio::publish_synced(&world.shared.read().registries);
             #[cfg(feature = "seed_cracker")]

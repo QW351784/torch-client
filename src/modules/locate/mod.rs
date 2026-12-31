@@ -194,11 +194,17 @@ impl Target {
     fn label(self) -> &'static str {
         use crate::lang::tr;
         match self {
+            // en: Buried treasure
             Target::BuriedTreasure => tr!("commands.locate.name.buried_treasure"),
+            // en: Mansion
             Target::Mansion => tr!("commands.locate.name.mansion"),
+            // en: Monument
             Target::Monument => tr!("commands.locate.name.monument"),
+            // en: Stronghold
             Target::Stronghold => tr!("commands.locate.name.stronghold"),
+            // en: Fortress
             Target::NetherFortress => tr!("commands.locate.name.nether_fortress"),
+            // en: End city
             Target::EndCity => tr!("commands.locate.name.end_city"),
         }
     }
@@ -252,7 +258,7 @@ pub fn seed_mismatch(seed: i64) -> bool {
 pub fn disconnected() {
     set_session_seed(None);
     eyes::cancel();
-    engine::cancel();
+    engine::disconnected();
 }
 
 pub fn tick(bot: &Client, shared: &SharedMutex) {
@@ -290,8 +296,10 @@ fn run(bot: &Client, shared: &SharedMutex, r: Request) {
         Request::Cancel => {
             let any = eyes::cancel() | engine::cancel();
             if any {
+                // en: Locate canceled
                 say(shared, YELLOW, crate::lang::tr!("commands.locate.canceled"));
             } else {
+                // en: Nothing is being located
                 say(shared, GRAY, crate::lang::tr!("commands.locate.nothing"));
             }
         }
@@ -307,7 +315,9 @@ fn find(bot: &Client, shared: &SharedMutex, t: Target) {
         && dimension::current() != want
     {
         let text = match want {
+            // en: You need to be in the nether to locate a nether fortress.
             Dimension::Nether => crate::lang::tr!("commands.locate.need_nether"),
+            // en: You need to be in the end to locate an end city.
             _ => crate::lang::tr!("commands.locate.need_end"),
         };
         return say(shared, RED, text);
@@ -319,6 +329,7 @@ fn find(bot: &Client, shared: &SharedMutex, t: Target) {
                 return say(
                     shared,
                     RED,
+                    // en: Couldn't find the %s marker on the held map
                     crate::lang::trf!("commands.locate.no_marker", t.label()),
                 );
             }
@@ -328,8 +339,10 @@ fn find(bot: &Client, shared: &SharedMutex, t: Target) {
     match t {
         Target::BuriedTreasure | Target::Mansion => {
             let text = if t == Target::BuriedTreasure {
+                // en: You need to hold a buried treasure map.
                 crate::lang::tr!("commands.locate.need_treasure_map")
             } else {
+                // en: You need to hold a woodland mansion map.
                 crate::lang::tr!("commands.locate.need_mansion_map")
             };
             say(shared, RED, text);
@@ -339,6 +352,7 @@ fn find(bot: &Client, shared: &SharedMutex, t: Target) {
             say(
                 shared,
                 WHITE,
+                // en: Please throw the first Eye of Ender
                 crate::lang::tr!("commands.locate.throw_first"),
             );
         }
@@ -388,6 +402,7 @@ fn lodestone(bot: &Client, shared: &SharedMutex) {
         return say(
             shared,
             RED,
+            // en: You need to hold a lodestone compass.
             crate::lang::tr!("commands.locate.need_compass"),
         );
     };
@@ -395,6 +410,7 @@ fn lodestone(bot: &Client, shared: &SharedMutex) {
         return say(
             shared,
             RED,
+            // en: This compass is not linked to a lodestone.
             crate::lang::tr!("commands.locate.not_lodestone"),
         );
     };
@@ -402,12 +418,14 @@ fn lodestone(bot: &Client, shared: &SharedMutex) {
         return say(
             shared,
             RED,
+            // en: Couldn't get the lodestone's target.
             crate::lang::tr!("commands.locate.no_lodestone_target"),
         );
     };
     let p = target.pos;
     located(
         shared,
+        // en: Lodestone
         crate::lang::tr!("commands.locate.name.lodestone"),
         [p.x, p.y, p.z],
         true,
@@ -417,6 +435,7 @@ fn lodestone(bot: &Client, shared: &SharedMutex) {
         say(
             shared,
             GRAY,
+            // en: It is in %s.
             crate::lang::trf!("commands.locate.in_dimension", target.dimension),
         );
     }
@@ -443,12 +462,15 @@ fn scan(bot: &Client, shared: &SharedMutex, t: Target) {
     };
     let Some(near) = found.iter().min_by_key(|f| d2(f.x, f.y, f.z)) else {
         let text = match t {
+            // en: No monument found. Try holding an ocean monument map.
             Target::Monument => crate::lang::tr!("commands.locate.no_monument"),
+            // en: No stronghold found nearby. Eyes of Ender in the hotbar locate one from afar.
             Target::Stronghold => crate::lang::tr!("commands.locate.no_stronghold"),
             _ => {
                 return say(
                     shared,
                     RED,
+                    // en: No %s found in the loaded chunks.
                     crate::lang::trf!("commands.locate.none_loaded", t.label()),
                 );
             }
@@ -459,6 +481,7 @@ fn scan(bot: &Client, shared: &SharedMutex, t: Target) {
         say(
             shared,
             YELLOW,
+            // en: Only %s block(s) found. This search might be a false positive.
             crate::lang::trf!("commands.locate.few_blocks", found.len()),
         );
     }
@@ -468,6 +491,7 @@ fn scan(bot: &Client, shared: &SharedMutex, t: Target) {
 pub(super) fn located(shared: &SharedMutex, what: &str, at: [i32; 3], y_known: bool) {
     located_with(
         shared,
+        // en: %s located at\s
         crate::lang::trf!("commands.locate.located", what),
         at,
         y_known,
@@ -489,6 +513,7 @@ fn located_with(
     };
     let coords = format!("[{}, {y}, {}]", at[0], at[2]);
     let line = format!("{}goto {} {y} {}", super::commands::prefix(), at[0], at[2]);
+    // en: Click, then press Enter to walk there with %s
     let hover = crate::lang::trf!("commands.locate.hover", line);
     let events = vec![SpanEvent {
         click: Some(Click::SuggestCommand(line)),

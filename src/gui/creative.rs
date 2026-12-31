@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-use crate::generated_items::{CREATIVE_TABS, TabRow, item};
 use crate::gui::container::LABEL_COLOR;
 use crate::gui::painter::Painter;
 use crate::gui::render::EditKey;
@@ -10,6 +9,7 @@ use crate::gui::slots::{self, Drag, Layout, MenuModel, Mode, SlotClick, SlotStat
 use crate::gui::tooltip::label;
 use crate::gui::widgets::TextBox;
 use crate::gui::{ScreenCtx, Snapshot};
+use crate::items::generated::{CREATIVE_TABS, TabRow, item};
 use crate::items::potions;
 use crate::session::{GAME_MASTER_LEVEL, InvAction, SlotStack};
 
@@ -657,6 +657,7 @@ fn list_stack(it: &ListItem, count: u8) -> SlotStack {
             stew_effects: it.stew_effects(),
             ominous_amplifier: it.ominous_amplifier(),
             painting_variant: it.painting_variant().map(Box::from),
+            painting: it.painting_variant().map(std::sync::Arc::from),
             instrument: it.instrument().map(Box::from),
             ..Default::default()
         }
@@ -723,6 +724,7 @@ pub fn draw(
             .edits
             .retain(|e| !matches!(e, EditKey::Char(c) if c.is_ascii_digit()));
         digitless = masked;
+        st.search.push_keyboard();
         &digitless
     } else {
         ctx.input
@@ -764,6 +766,7 @@ pub fn draw(
         p.text_plain(info.title, left + 8.0, top + SEARCH_Y, LABEL_COLOR, false);
     }
     if st.tab == TAB_SEARCH {
+        // en: Search…
         let hint = crate::lang::tr!("gui.creative.search_hint");
         if st.search.placeholder != hint {
             st.search.placeholder = hint.to_owned();
@@ -933,7 +936,11 @@ pub fn draw(
         IMAGE_W + 2.0 * margin,
         IMAGE_H + 2.0 * margin,
     ) && !on_tab;
-    if outside && !consumed && !slot_state.clicks_held() {
+    if outside
+        && !consumed
+        && !slot_state.clicks_held()
+        && crate::modules::inventory_tweaks::may_drop(cursor.item)
+    {
         for right in [false, true] {
             let released = if right {
                 ctx.input.right_release
@@ -1129,6 +1136,7 @@ fn draw_item_grid(
         let use_ = crate::items::dispatch::ItemUse {
             owner: p.owner_at(x, y),
             block_state: it.block_state(),
+            painting: it.painting_variant(),
             ..Default::default()
         };
         p.item_icon_for(&it.model_key(), it.base_id(), use_, x, y, glint);
@@ -1424,12 +1432,15 @@ fn slot_click(
     out: &mut Vec<InvAction>,
     items_tab: bool,
 ) {
-    let clicks = slots::resolve_slot_clicks(
+    let mut clicks = slots::resolve_slot_clicks(
         ctx.input,
         cursor.is_empty(),
         true,
         !snap.slot(slot).is_empty(),
     );
+    if !crate::modules::inventory_tweaks::may_drop(snap.slot(slot).item) {
+        clicks.retain(|c| !matches!(c, SlotClick::Throw { .. }));
+    }
     if clicks.is_empty() {
         return;
     }

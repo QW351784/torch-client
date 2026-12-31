@@ -41,6 +41,11 @@ impl Rect {
     pub fn size(&self) -> Vec2 {
         Vec2::new(self.w, self.h)
     }
+
+    #[cfg(feature = "mobile_ui")]
+    pub fn center(&self) -> Vec2 {
+        Vec2::new(self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
 }
 
 macro_rules! elements {
@@ -75,54 +80,97 @@ macro_rules! elements {
 }
 
 elements! {
+    // en: Boss bars
     BossBars = "boss_bars", Key::of("hud_editor.element.boss_bars"), Base;
+    // en: Effects
     Effects = "effects", Key::of("hud_editor.element.effects"), Base;
+    // en: Hotbar
     Hotbar = "hotbar", Key::of("hud_editor.element.hotbar"), Base;
+    // en: Chat
     Chat = "chat", Key::of("hud_editor.element.chat"), Base;
+    // en: Scoreboard
     Sidebar = "sidebar", Key::of("hud_editor.element.sidebar"), Base;
+    // en: FPS
     Fps = "fps", Key::of("hud_editor.element.fps"), Extras;
+    // en: TPS
     Tps = "tps", Key::of("hud_editor.element.tps"), Extras;
+    // en: Coordinates
     Coords = "coords", Key::of("hud_editor.element.coords"), Extras;
+    // en: Direction
     Direction = "direction", Key::of("hud_editor.element.direction"), Extras;
+    // en: Gamemode
     Gamemode = "gamemode", Key::of("hud_editor.element.gamemode"), Extras;
+    // en: Flying
     Flying = "flying", Key::of("hud_editor.element.flying"), Extras;
+    // en: Status
     Status = "status", Key::of("hud_editor.element.status"), Extras;
+    // en: RAM
     Ram = "ram", Key::of("hud_editor.element.ram"), Extras;
+    // en: Freecam
     Freecam = "freecam", Key::of("hud_editor.element.freecam"), Extras;
+    // en: Movement
     Pad = "pad", Key::of("hud_editor.element.pad"), Controls;
+    // en: Use button
     UseButton = "use_button", Key::of("hud_editor.element.use_button"), Controls;
+    // en: Jump button
     JumpButton = "jump_button", Key::of("hud_editor.element.jump_button"), Controls;
+    // en: Attack button
     AttackButton = "attack_button", Key::of("hud_editor.element.attack_button"), Controls;
+    // en: Chat button
     ChatButton = "chat_button", Key::of("hud_editor.element.chat_button"), Controls;
+    // en: Modules button
     ModButton = "mod_button", Key::of("hud_editor.element.mod_button"), Controls;
+    // en: Debug (F3)
     Debug = "debug", Key::of("hud_editor.element.debug"), Debug;
+    // en: Mod panel
     ModPanel0 = "mod_panel_0", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel1 = "mod_panel_1", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel2 = "mod_panel_2", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel3 = "mod_panel_3", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel4 = "mod_panel_4", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel5 = "mod_panel_5", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel6 = "mod_panel_6", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel7 = "mod_panel_7", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel8 = "mod_panel_8", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel9 = "mod_panel_9", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel10 = "mod_panel_10", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel11 = "mod_panel_11", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel12 = "mod_panel_12", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel13 = "mod_panel_13", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel14 = "mod_panel_14", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel15 = "mod_panel_15", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel16 = "mod_panel_16", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel17 = "mod_panel_17", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel18 = "mod_panel_18", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
     ModPanel19 = "mod_panel_19", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
+    ModPanel20 = "mod_panel_20", Key::of("hud_editor.element.mod_panel"), Extras;
+    // en: Mod panel
+    ModPanel21 = "mod_panel_21", Key::of("hud_editor.element.mod_panel"), Extras;
 }
 
-// 17 built-in module panels plus three slots reserved for Lua mod panels and
-// touch buttons, preserving the Lua capacity of 3 panels/touch buttons.
-pub const MOD_PANELS: usize = 20;
+pub const MOD_PANELS: usize = 22;
 const _: () =
-    assert!(ElementId::ModPanel19 as usize + 1 == ElementId::ModPanel0 as usize + MOD_PANELS);
+    assert!(ElementId::ModPanel21 as usize + 1 == ElementId::ModPanel0 as usize + MOD_PANELS);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct ModPanel {
@@ -136,6 +184,15 @@ pub struct ModPanel {
 
 static MOD_PANEL_DEFS: Mutex<[Option<ModPanel>; MOD_PANELS]> = Mutex::new([None; MOD_PANELS]);
 static MOD_PANEL_GEN: AtomicU32 = AtomicU32::new(1);
+
+#[cfg(feature = "hud_editor")]
+static RELOAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(all(feature = "hud_editor", feature = "click_gui"))]
+pub(crate) fn reload() {
+    RELOAD.store(true, Relaxed);
+    MOD_PANEL_GEN.fetch_add(1, Relaxed);
+}
 
 #[cfg_attr(not(lua_mods), allow(dead_code))]
 pub const LUA_FIRST: usize = crate::modules::hud_panels::COUNT;
@@ -189,11 +246,16 @@ impl Layer {
 
     pub fn label(self) -> &'static str {
         match self {
+            // en: Base game
             Layer::Base => crate::lang::tr!("hud_editor.layer.base"),
+            // en: Extras
             Layer::Extras => crate::lang::tr!("hud_editor.layer.extras"),
             #[cfg(feature = "mobile_ui")]
+            // en: Areas
             Layer::Areas => crate::lang::tr!("hud_editor.layer.areas"),
+            // en: Controls
             Layer::Controls => crate::lang::tr!("hud_editor.layer.controls"),
+            // en: Debug
             Layer::Debug => crate::lang::tr!("hud_editor.layer.debug"),
         }
     }
@@ -457,6 +519,11 @@ impl Anchor {
         Anchor::ALL[r * 3 + c]
     }
 
+    pub fn placed(rect: Rect, vw: f32, vh: f32) -> (Anchor, Vec2) {
+        let anchor = Anchor::nearest(rect, vw, vh);
+        (anchor, anchor.offset_for(vw, vh, rect.size(), rect.pos()))
+    }
+
     fn key(self) -> &'static str {
         match self {
             Anchor::TopLeft => "top_left",
@@ -552,8 +619,11 @@ impl Home {
 
     pub fn label(self) -> &'static str {
         match self {
+            // en: Stack upwards (left)
             Home::Left => crate::lang::tr!("hud_editor.home.left"),
+            // en: Stack upwards (right)
             Home::Right => crate::lang::tr!("hud_editor.home.right"),
+            // en: Stack upwards (corner)
             Home::Corner => crate::lang::tr!("hud_editor.home.corner"),
         }
     }
@@ -657,8 +727,7 @@ impl Area {
     }
 
     pub fn place(&mut self, r: Rect, vw: f32, vh: f32) {
-        self.anchor = Anchor::nearest(r, vw, vh);
-        self.offset = self.anchor.offset_for(vw, vh, r.size(), r.pos());
+        (self.anchor, self.offset) = Anchor::placed(r, vw, vh);
         self.size = r.size();
     }
 
@@ -672,6 +741,17 @@ impl Area {
             size.y,
         )
     }
+}
+
+#[cfg(feature = "mobile_ui")]
+pub fn untouched(area: &Area) -> bool {
+    let before = Area {
+        anchor: Anchor::BottomRight,
+        offset: Vec2::ZERO,
+        size: Vec2::new(128.0, 180.0),
+        zoom: false,
+    };
+    *area == before || default_areas().contains(area)
 }
 
 #[cfg(feature = "mobile_ui")]
@@ -736,6 +816,10 @@ impl HudLayout {
         let generation = MOD_PANEL_GEN.load(Relaxed);
         if generation == self.mod_gen {
             return;
+        }
+        #[cfg(feature = "hud_editor")]
+        if RELOAD.swap(false, Relaxed) {
+            *self = HudLayout::load();
         }
         self.mod_gen = generation;
         for i in 0..MOD_PANELS {
@@ -1000,8 +1084,7 @@ impl HudLayout {
         };
         for id in self.members(stack).iter().copied() {
             if let Some(r) = rects[id.index()] {
-                let anchor = Anchor::nearest(r, vw, vh);
-                let offset = anchor.offset_for(vw, vh, r.size(), r.pos());
+                let (anchor, offset) = Anchor::placed(r, vw, vh);
                 self.get_mut(id).place = Place::Free {
                     anchor,
                     offset,
@@ -1025,10 +1108,10 @@ impl HudLayout {
         for id in self.members(stack).iter().copied() {
             self.get_mut(id).place = match rects[id.index()] {
                 Some(r) => {
-                    let anchor = Anchor::nearest(r, vw, vh);
+                    let (anchor, offset) = Anchor::placed(r, vw, vh);
                     Place::Free {
                         anchor,
-                        offset: anchor.offset_for(vw, vh, r.size(), r.pos()),
+                        offset,
                         scale,
                     }
                 }
@@ -1437,6 +1520,20 @@ pub struct Slot {
     pub align: usize,
 }
 
+impl Slot {
+    fn free(place: (Anchor, Vec2, f32), natural: Vec2, vw: f32, vh: f32, device: f32) -> Slot {
+        let (anchor, offset, scale) = place;
+        let s = snap_scale(scale, device);
+        let pos = place_box(anchor, offset, natural * s, vw, vh, device);
+        Slot {
+            x: pos.x,
+            y: pos.y,
+            scale: s,
+            align: anchor.col(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Line,
@@ -1563,15 +1660,8 @@ impl<'a> Hud<'a> {
                 Place::Fixed => fixed_at(id).map(|(anchor, offset)| (anchor, offset, 1.0)),
                 Place::Stacked { .. } => None,
             };
-            if let Some((anchor, offset, scale)) = free {
-                let s = snap_scale(scale, device);
-                let pos = place_box(anchor, offset, r.size() * s, vw, vh, device);
-                slots[id.index()] = Some(Slot {
-                    x: pos.x,
-                    y: pos.y,
-                    scale: s,
-                    align: anchor.col(),
-                });
+            if let Some(place) = free {
+                slots[id.index()] = Some(Slot::free(place, r.size(), vw, vh, device));
             }
         }
         slots
@@ -1641,7 +1731,7 @@ impl<'a> Hud<'a> {
     }
 
     fn free_slot(&self, id: ElementId, natural: Rect, vw: f32, vh: f32) -> Option<Slot> {
-        let (anchor, offset, scale) = match self.layout.get(id).place {
+        let place = match self.layout.get(id).place {
             Place::Free {
                 anchor,
                 offset,
@@ -1650,21 +1740,7 @@ impl<'a> Hud<'a> {
             Place::Fixed => id.default_free(vw, vh)?,
             Place::Stacked { .. } => return None,
         };
-        let s = snap_scale(scale, self.device_scale);
-        let pos = place_box(
-            anchor,
-            offset,
-            natural.size() * s,
-            vw,
-            vh,
-            self.device_scale,
-        );
-        Some(Slot {
-            x: pos.x,
-            y: pos.y,
-            scale: s,
-            align: anchor.col(),
-        })
+        Some(Slot::free(place, natural.size(), vw, vh, self.device_scale))
     }
 
     #[allow(clippy::too_many_arguments, reason = "one element's whole placement")]

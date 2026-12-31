@@ -52,6 +52,7 @@ fn cycle_slot(slot: &Slot, forward: bool) -> Slot {
 
 fn slot_label(slot: &Slot) -> String {
     if slot.is_empty() {
+        // en: Empty
         tr!("radial.editor_empty").to_owned()
     } else {
         slot.caption().to_owned()
@@ -59,6 +60,7 @@ fn slot_label(slot: &Slot) -> String {
 }
 
 pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
+    // en: Radial Menu Editor
     draw_title(p, ctx, tr!("radial.editor_title"));
     let mut store = STORE.lock().unwrap();
     if state.radial_page >= store.radial.pages.len() {
@@ -91,6 +93,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     let pages = store.radial.pages.len();
     let (x, y) = cell(0.0, Y_ROW_0);
+    // en: Previous Page
     let prev = Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, tr!("radial.page.prev"));
     if pages > 1 && prev.draw(p, list_ctx) {
         let next = store.radial.next_page(page_index, false);
@@ -98,6 +101,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         changed = true;
     }
     let (x, y) = cell(1.0, Y_ROW_0);
+    // en: Next Page
     let next = Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, tr!("radial.page.next"));
     if pages > 1 && next.draw(p, list_ctx) {
         let at = store.radial.next_page(page_index, true);
@@ -112,6 +116,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         y,
         w: COLUMN_W,
         h: WIDGET_HEIGHT,
+        // en: Add Page
         label: tr!("gamepad.radial_add_page"),
         active: pages < crate::gamepad::radial::MAX_PAGES,
     };
@@ -125,6 +130,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         y,
         w: COLUMN_W,
         h: WIDGET_HEIGHT,
+        // en: Delete Page
         label: tr!("gamepad.radial_delete_page"),
         active: pages > 1,
     };
@@ -135,6 +141,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let page_index = state.radial_page;
 
     let (x, y) = cell(0.0, Y_ROW_2);
+    // en: Reset Page
     let reset = Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, tr!("gamepad.radial_reset_page"));
     if reset.draw(p, list_ctx) {
         store.radial.reset_page(page_index);
@@ -143,6 +150,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let (x, y) = cell(1.0, Y_ROW_2);
     p.rounded_rect(x, y, COLUMN_W, WIDGET_HEIGHT, 2.0, 0x60000000);
     p.text_centered(
+        // en: Page %s of %s
         &trf!("radial.editor_page_count", page_index + 1, store.radial.pages.len()),
         x + COLUMN_W / 2.0,
         y + 10.0,
@@ -151,6 +159,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     );
 
     p.text_centered(
+        // en: Left click cycles the action · right click clears
         tr!("radial.editor_hint"),
         ctx.vw / 2.0,
         top + Y_HEADER + HEADER_H - LINE_HEIGHT - ROW_INSET,

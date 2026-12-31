@@ -24,6 +24,8 @@ mod voice;
 pub mod devices;
 #[cfg(not(target_arch = "wasm32"))]
 mod engine;
+#[cfg(voice_chat)]
+mod live;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod store;
 
@@ -34,13 +36,15 @@ pub use web::devices;
 #[cfg(target_arch = "wasm32")]
 use web::engine;
 #[cfg(target_arch = "wasm32")]
-pub(crate) use web::{compact, store};
+pub(crate) use web::{compact, full, store};
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub(crate) use attributes::{clear_synced, publish_synced};
 pub use category::SoundCategory;
+#[cfg(voice_chat)]
+pub(crate) use live::Live;
 pub use music::{
     MusicFrequency, NowPlaying, jukebox_start, jukebox_stop, now_playing, play_music_track,
     set_minutes_between_songs, set_music_frequency, set_track_off, track_is_off,
@@ -125,7 +129,8 @@ impl Listener {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn init(index_id: &str) {
-    if ready() {
+    if installed() {
+        engine::reload();
         return;
     }
     if !store::installed(index_id) {
@@ -141,21 +146,33 @@ pub fn init(index_id: &str) {
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn init_from_archive() {
-    if ready() {
-        return;
+    if running_set().is_none()
+        && let Some(sounds) = store::Sounds::from_archive()
+    {
+        adopt(sounds);
     }
-    match store::Sounds::from_archive() {
-        Some(sounds) => adopt(sounds),
-        None => crate::log_info!(
-            "audio",
-            "the asset archive holds no sounds; the client will be silent"
-        ),
-    }
+    crate::platform::executor::spawn(async {
+        match full::load().await {
+            Some(sounds) => adopt(sounds),
+            None if running_set().is_none() => {
+                crate::log_info!(
+                    "audio",
+                    "no sound set is installed; the client will be silent"
+                );
+            }
+            None => {}
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn running_set() -> Option<subset::Set> {
+    engine::running()
 }
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn adopt(sounds: store::Sounds) {
-    if ready() {
+    if running_set().is_some_and(|set| set == subset::Set::Full || set == sounds.set()) {
         return;
     }
     INSTALLED.store(true, Ordering::Relaxed);
@@ -219,10 +236,6 @@ pub(crate) fn replace_defs(text: String) {
     engine::replace_defs(text);
 }
 
-pub fn ready() -> bool {
-    DEFS.read().is_some()
-}
-
 pub fn installed() -> bool {
     INSTALLED.load(Ordering::Relaxed)
 }
@@ -280,7 +293,7 @@ pub fn stop(category: Option<SoundCategory>, name: Option<&str>) {
     engine::stop(category, event.flatten());
 }
 
-fn bus_gain(category: SoundCategory) -> f32 {
+pub(crate) fn bus_gain(category: SoundCategory) -> f32 {
     let master = gain(SoundCategory::Master);
     if category == SoundCategory::Master {
         master
@@ -738,7 +751,7 @@ fn submit(
         event: name,
         category,
         volume: instance_volume.clamp(0.0, 1.0) * bus * attenuation,
-        pitch: (pitch * entry.pitch).clamp(0.5, 2.0),
+        pitch: voice::rate(pitch, entry.pitch),
         relative,
         stream: entry.stream,
     });
@@ -970,6 +983,22 @@ fn linear_attenuation(offset: [f32; 3], max: f32) -> (f32, [f32; 3]) {
         gain,
         [offset[0] * scale, offset[1] * scale, offset[2] * scale],
     )
+}
+
+#[cfg(voice_chat)]
+pub(crate) fn set_live(live: Option<Arc<dyn Live>>) {
+    live::want(live);
+    engine::wake();
+}
+
+#[cfg(voice_chat)]
+pub(crate) fn ear_gains(at: [f64; 3], range: f32) -> [f32; 2] {
+    let Some(offset) = relative(at) else {
+        return [0.0; 2];
+    };
+    let (gain, pan) = linear_attenuation(offset, range);
+    let side = 0.25 * pan[0] / voice::PAN_RADIUS;
+    [gain * (0.75 - side), gain * (0.75 + side)]
 }
 
 fn with_rng<R>(f: impl FnOnce(&mut crate::util::javarandom::JavaRandom) -> R) -> Option<R> {

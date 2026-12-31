@@ -42,6 +42,7 @@ impl Crop {
 
     pub(super) fn label(self) -> &'static str {
         match self {
+            // en: sugar cane
             Crop::SugarCane => crate::lang::tr!("farmer.crop.sugar_cane"),
         }
     }

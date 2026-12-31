@@ -42,6 +42,7 @@ pub(crate) struct InstalledProgram {
     pub(crate) fragment_tests: Vec<(compile::AlphaTest, Module)>,
     pub(crate) alpha_override: Option<Option<compile::AlphaTest>>,
     pub(crate) blend: compile::Blend,
+    pub(crate) viewport: Option<compile::PassViewport>,
     pub(crate) fragment_linear: Option<Module>,
     pub(crate) compute: Option<Module>,
     pub(crate) compute_used: Option<Vec<u32>>,
@@ -133,6 +134,7 @@ fn install(pack: &str, generation: u32, direct: bool, frame: Frame) -> Installed
                 .collect(),
             alpha_override: p.alpha_override,
             blend: p.blend,
+            viewport: p.viewport,
             fragment_linear: p.fragment_linear.map(|f| add(&p.name, "linear.fsh", f)),
             name: p.name,
             kind: p.kind,
@@ -318,6 +320,7 @@ pub(crate) fn sync_pack_vertices(
             .and_then(super::native::NativePack::vertices)
     });
     crate::renderer::packvertex::set_player_shadow(live.is_some_and(|v| v.player_shadow));
+    crate::renderer::packvertex::set_draws_distant(live.is_some_and(|v| v.distant));
     let wanted = live.and_then(|v| v.block_ids);
     let remesh = match (published.as_ref(), wanted) {
         (None, None) => return,

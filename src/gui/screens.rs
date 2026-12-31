@@ -55,6 +55,7 @@ pub fn draw(
                 s.session.hotbar_pop.map(|pop| f32::from(pop) - partial)
             },
             armor: s.session.armor_stacks.clone(),
+            extra_hud: s.session.extra_hud.clone(),
             carried: s.session.carried.clone(),
             creative_cursor: s.session.creative_cursor.take(),
             saved_hotbars: s.session.saved_hotbars.clone(),
@@ -131,6 +132,7 @@ pub fn draw(
             sidebar: s.session.sidebar.clone(),
             boss_bars: s.session.boss_bars.clone(),
             tab_list: if state.tab_list_held
+                || s.session.gamemode == crate::session::Gamemode::Spectator
                 || (cfg!(feature = "mobile_ui") && state.screen == Screen::Pause)
             {
                 s.session.tab_list.clone()
@@ -227,7 +229,11 @@ pub fn draw(
         state.ghost.fill(menu, &display, &snap.menu_slots);
     }
 
-    let chat_incoming = std::mem::take(&mut snap.chat_incoming);
+    let mut chat_incoming = std::mem::take(&mut snap.chat_incoming);
+    crate::modules::better_chat::mark_mentions(&mut chat_incoming);
+    chat_incoming
+        .iter_mut()
+        .for_each(crate::modules::name_protect::chat);
     let chat_error = snap.chat_error.take();
 
     let in_menu = state.in_menu();
@@ -281,7 +287,7 @@ pub fn draw(
             &mut state.hearts,
             &mut elements,
         );
-        hud::draw_nametags(p, &ctx, &state.hud.nametags);
+        hud::draw_nametags(p, &state.hud.nametags);
         hud::draw_world_labels(p, &state.hud.world_labels);
         let show_fps = state.hud.debug.is_none();
         let no_sidebar;
@@ -303,7 +309,9 @@ pub fn draw(
         crate::modules::hud_panels::draw(p, ctx.vw, ctx.vh, &snap, &mut elements);
         #[cfg(feature = "replay")]
         {
-            crate::gui::replays::draw_timeline(p, &ctx);
+            if !state.screen.is_replay_controls() {
+                crate::gui::replays::draw_timeline(p, &ctx);
+            }
             crate::gui::replays::draw_recording(p, &ctx);
         }
         elements.draw(p, ctx.vw, ctx.vh, ElementId::BossBars, |p| {
@@ -372,10 +380,12 @@ pub fn draw(
                 )
             };
         }
-        if placed {
-            elements.draw(p, ctx.vw, ctx.vh, ElementId::Chat, |p| draw_chat!(p));
-        } else {
-            draw_chat!(p);
+        {
+            if placed {
+                elements.draw(p, ctx.vw, ctx.vh, ElementId::Chat, |p| draw_chat!(p));
+            } else {
+                draw_chat!(p);
+            }
         }
     }
     if in_menu && editing {
@@ -431,11 +441,17 @@ pub fn draw(
             ctx.vw,
             ctx.vh,
             ElementId::Debug,
+            // en: Debug (F3), off
             crate::lang::tr!("gui.screens.debug_ghost"),
             |p| {
                 hud::draw_debug(p, &ctx, &state.hud, &hud::DebugInfo::default());
             },
         );
+    }
+
+    #[cfg(feature = "click_gui")]
+    if !in_menu {
+        crate::modules::radial_menu::draw(p, ctx.vw, ctx.vh, state.clickgui.look(), ctx.input.time);
     }
 
     focus::begin(
@@ -472,21 +488,26 @@ pub fn draw(
         Some(masked) => tweaks_ctx.with_input(masked),
         None => tweaks_ctx.with_input(tweaks_ctx.input),
     };
-    let hovered: Option<SlotStack> = match state.screen {
-        Screen::None | Screen::Chat => None,
-        Screen::Inventory => draw_inventory(p, state, &ctx, &snap, &mut actions),
-        Screen::Creative => creative::draw(
-            p,
-            &mut state.creative,
-            state.options.always_show_op_items,
-            &mut state.slots,
-            &state.puppet,
-            &ctx,
-            &snap,
-            &state.keybinds,
-            &mut actions,
-        ),
-        Screen::Container(kind) => container::draw(p, state, &ctx, &snap, kind, &mut actions),
+    let mut hovered: Option<SlotStack> = None;
+    match state.screen {
+        Screen::None | Screen::Chat => {}
+        Screen::Inventory => hovered = draw_inventory(p, state, &ctx, &snap, &mut actions),
+        Screen::Creative => {
+            hovered = creative::draw(
+                p,
+                &mut state.creative,
+                state.options.always_show_op_items,
+                &mut state.slots,
+                &state.puppet,
+                &ctx,
+                &snap,
+                &state.keybinds,
+                &mut actions,
+            );
+        }
+        Screen::Container(kind) => {
+            hovered = container::draw(p, state, &ctx, &snap, kind, &mut actions)
+        }
         Screen::Pause => {
             dim_background(p, ctx.vw, ctx.vh);
             pause::draw(p, state, &ctx);
@@ -500,7 +521,6 @@ pub fn draw(
                 #[cfg(feature = "skins")]
                 faces,
             );
-            None
         }
         Screen::Options
         | Screen::VideoSettings
@@ -511,23 +531,24 @@ pub fn draw(
         | Screen::ManageStorage => {
             backdrop(p, state, &ctx);
             draw_options_page(p, state, &ctx);
-            None
         }
         #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
         Screen::ExportAssets => {
             backdrop(p, state, &ctx);
             crate::gui::assetexport::draw(p, state, &ctx);
-            None
+        }
+        #[cfg(feature = "render_lod")]
+        Screen::LodOptions => {
+            backdrop(p, state, &ctx);
+            options::draw_lod(p, state, &ctx, shared);
         }
         Screen::ExportLog => {
             backdrop(p, state, &ctx);
             crate::gui::logexport::draw(p, state, &ctx);
-            None
         }
         Screen::Networking => {
             backdrop(p, state, &ctx);
             crate::gui::networking::draw(p, state, &ctx);
-            None
         }
         #[cfg(feature = "benchmark_feature")]
         Screen::Benchmark => {
@@ -535,19 +556,21 @@ pub fn draw(
                 backdrop(p, state, &ctx);
             }
             crate::gui::benchmark::draw(p, state, &ctx);
-            None
         }
         #[cfg(feature = "gamepad")]
         Screen::GamepadSettings => {
             backdrop(p, state, &ctx);
             crate::gui::gamepad_menu::draw(p, state, &ctx);
-            None
+        }
+        #[cfg(all(feature = "mobile_ui", target_os = "android"))]
+        Screen::GyroSettings => {
+            backdrop(p, state, &ctx);
+            crate::gui::gyro_menu::draw(p, state, &ctx);
         }
         #[cfg(feature = "gamepad")]
         Screen::RadialMenuEditor => {
             backdrop(p, state, &ctx);
             crate::gui::radial_menu::draw(p, state, &ctx);
-            None
         }
         #[cfg(feature = "mobile_ui")]
         Screen::TouchLayout => {
@@ -555,7 +578,6 @@ pub fn draw(
                 crate::gui::menu::background(p, ctx.vw, ctx.vh);
             }
             options::draw_touch_layout(p, state, &ctx);
-            None
         }
         #[cfg(feature = "audio")]
         Screen::AudioSettings => {
@@ -563,25 +585,21 @@ pub fn draw(
             options::wheel_begin(state.options.wheel_cycles_settings);
             options::draw_audio(p, state, &ctx);
             options::wheel_end();
-            None
         }
         #[cfg(feature = "audio")]
         Screen::Music => {
             backdrop(p, state, &ctx);
             options::draw_music_page(p, state, &ctx);
-            None
         }
         #[cfg(resource_packs)]
         Screen::ResourcePacks => {
             crate::gui::menu::dirt_background(p, ctx.vw, ctx.vh);
             crate::gui::resourcepacks::draw(p, state, &ctx, shared);
-            None
         }
         #[cfg(explore_modrinth)]
         Screen::ExplorePacks => {
             crate::gui::menu::dirt_background(p, ctx.vw, ctx.vh);
             crate::gui::explore_packs::draw(p, state, &ctx);
-            None
         }
         #[cfg(feature = "shader_support")]
         Screen::ShaderPacks | Screen::ShaderOptions => {
@@ -590,121 +608,106 @@ pub fn draw(
                 Screen::ShaderPacks => crate::gui::shaderpacks::draw_packs(p, state, &ctx, shared),
                 _ => crate::gui::shaderpacks::draw_options(p, state, &ctx),
             }
-            None
         }
         Screen::Title => {
             title::draw(p, state, &ctx);
-            None
         }
         #[cfg(feature = "asset_download")]
         Screen::AssetDownload => {
             crate::gui::assetdownload::draw(p, state, &ctx);
-            None
         }
         #[cfg(self_update)]
         Screen::SelfUpdate => {
             backdrop(p, state, &ctx);
             crate::gui::selfupdate::draw(p, state, &ctx);
-            None
         }
         #[cfg(all(feature = "update_checker", not(target_arch = "wasm32")))]
         Screen::UpdateCheck => {
             backdrop(p, state, &ctx);
             crate::gui::updatecheck::draw(p, state, &ctx);
-            None
+        }
+        #[cfg(feature = "mobile_ui")]
+        Screen::TouchChoice => {
+            backdrop(p, state, &ctx);
+            crate::gui::touchchoice::draw(p, state, &ctx);
         }
         #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
         Screen::AssetImport => {
             backdrop(p, state, &ctx);
             crate::gui::assetimport::draw(p, state, &ctx);
-            None
         }
         Screen::Multiplayer => {
             multiplayer::draw(p, state, &ctx);
-            None
         }
         Screen::ManageServer => {
             multiplayer::draw_manage(p, state, &ctx);
-            None
         }
         Screen::DirectConnect => {
             multiplayer::draw_direct(p, state, &ctx);
-            None
         }
         #[cfg(feature = "replay")]
         Screen::Replays => {
             crate::gui::replays::draw(p, state, &ctx);
-            None
+        }
+        #[cfg(feature = "replay")]
+        Screen::ReplayControls => {
+            crate::gui::replays::draw_controls(p, state, &ctx);
         }
         #[cfg(singleplayer)]
         Screen::SelectWorld => {
             crate::gui::worlds::select::draw(p, state, &ctx);
-            None
         }
         #[cfg(all(singleplayer, target_arch = "wasm32"))]
         Screen::WorldLibraryInstall => {
             crate::gui::worlds::install::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::WorldDataPrompt => {
             crate::gui::worlds::install::draw_data_prompt(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::CreateWorld => {
             crate::gui::worlds::create::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::EditWorld => {
             crate::gui::worlds::edit::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::WorldGameRules => {
             crate::gui::worlds::gamerules::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::WorldExperiments => {
             crate::gui::worlds::experiments::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::WorldDataPacks => {
             crate::gui::worlds::datapacks::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::WorldFlat => {
             crate::gui::worlds::flat::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::WorldBuffet => {
             crate::gui::worlds::buffet::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::WorldOptimize => {
             crate::gui::worlds::optimize::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::WorldBackupConfirm => {
             crate::gui::worlds::backup_confirm::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::MultiplayerOptions => {
             crate::gui::worlds::lan::draw(p, state, &ctx);
-            None
         }
         #[cfg(singleplayer)]
         Screen::InWorldGameRules => {
             crate::gui::worlds::gamerules::draw_in_world(p, state, &ctx, shared, snap.op_level);
-            None
         }
         Screen::WorldOptions => {
             crate::gui::world_options::draw(
@@ -716,78 +719,65 @@ pub fn draw(
                 snap.hardcore,
                 snap.gamemode,
             );
-            None
         }
         #[cfg(singleplayer)]
         Screen::SavingLevel => {
             crate::gui::worlds::session::draw_saving(p, &ctx);
-            None
         }
         #[cfg(any(feature = "eagler", target_arch = "wasm32"))]
         Screen::CustomProxy => {
             multiplayer::draw_custom_proxy(p, state, &ctx);
-            None
         }
         Screen::Accounts => {
             profile::draw(p, state, &ctx);
-            None
         }
         Screen::EditProfile => {
             profile::draw_edit(p, state, &ctx);
-            None
         }
         #[cfg(feature = "online_mode")]
         Screen::AddAccount => {
             profile::draw_add(p, state, &ctx);
-            None
         }
         #[cfg(feature = "online_mode")]
         Screen::MicrosoftLogin => {
             profile::draw_microsoft(p, state, &ctx);
-            None
         }
         #[cfg(feature = "online_mode")]
         Screen::BanNotice => {
             if let Some(next) = crate::gui::bannotice::draw(p, &ctx) {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::Credits => {
             backdrop(p, state, &ctx);
             if let Some(next) = crate::gui::credits::draw(p, &ctx, state.credits_parent) {
                 state.nav = Some(next);
             }
-            None
         }
         #[cfg(feature = "asset_download")]
         Screen::Language => {
             crate::gui::language::draw(p, state, &ctx);
-            None
         }
         Screen::Disconnected => {
             if let Some(next) = crate::gui::disconnected::draw(p, state, &ctx) {
                 state.nav = Some(next);
             }
-            None
         }
         #[cfg(feature = "click_gui")]
         Screen::ClickGui => {
             if state.clickgui_over_menu() {
                 crate::gui::menu::background(p, ctx.vw, ctx.vh);
             }
-            crate::gui::clickgui::draw(p, &mut state.clickgui, &ctx);
+            crate::gui::clickgui::draw(p, &mut state.clickgui, &state.keybinds, &ctx);
             if state.clickgui.take_close() {
                 state.nav = Some(state.clickgui_parent);
             }
-            None
         }
         #[cfg(lua_mods)]
         Screen::LuaList => {
             dim_background(p, ctx.vw, ctx.vh);
             let look = state.clickgui.look();
             crate::gui::lua_list::draw(p, &mut state.lua_list, look, &ctx);
-            None
         }
         #[cfg(feature = "hud_editor")]
         Screen::HudEditor => {
@@ -796,52 +786,43 @@ pub fn draw(
             {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::Sleep => {
             sleep::draw(p, &ctx, shared);
-            None
         }
         Screen::Death => {
             if let Some(next) = crate::gui::death::draw(p, &mut state.death, &ctx, shared) {
                 state.disconnect = true;
                 state.nav = Some(next);
             }
-            None
         }
         Screen::SignedChatPrompt => {
             dim_background(p, ctx.vw, ctx.vh);
             if let Some(next) = crate::gui::signedchat::draw(p, &ctx, shared) {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::ServerPackPrompt => {
             dim_background(p, ctx.vw, ctx.vh);
             if let Some(next) = crate::gui::serverpack::draw(p, &ctx, shared, state) {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::WinGame => {
             if let Some(next) = crate::gui::winscreen::draw(p, &mut state.win, &ctx, shared) {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::CodeOfConduct => {
             crate::gui::configphase::draw_code_of_conduct(p, state, &ctx);
-            None
         }
         Screen::Reconfiguring => {
             crate::gui::configphase::draw_reconfig(p, state, &ctx);
-            None
         }
         Screen::LevelLoading => {
             if let Some(next) = crate::gui::level_loading::draw(p, state, &ctx) {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::GameModeSwitcher => {
             let select_key = state
@@ -849,7 +830,6 @@ pub fn draw(
                 .bound(crate::gui::keybinds::Action::SwitchGameMode)
                 .display_name();
             crate::gui::gamemode_switcher::draw(p, &mut state.gamemode_switcher, &ctx, select_key);
-            None
         }
         Screen::Advancements => {
             if let Some(next) =
@@ -857,7 +837,13 @@ pub fn draw(
             {
                 state.nav = Some(next);
             }
-            None
+        }
+        #[cfg(voice_chat)]
+        Screen::VoiceChat => {
+            dim_background(p, ctx.vw, ctx.vh);
+            if crate::gui::voice_chat::draw(p, &mut state.options, &ctx) {
+                state.nav = Some(Screen::None);
+            }
         }
         Screen::Statistics => {
             dim_background(p, ctx.vw, ctx.vh);
@@ -866,7 +852,6 @@ pub fn draw(
             {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::Dialog => {
             backdrop(p, state, &ctx);
@@ -880,7 +865,6 @@ pub fn draw(
             } else if let Some(next) = out.nav {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::CommandBlock => {
             dim_background(p, ctx.vw, ctx.vh);
@@ -889,7 +873,6 @@ pub fn draw(
             {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::StructureBlock
         | Screen::JigsawBlock
@@ -909,35 +892,30 @@ pub fn draw(
             if let Some(next) = next {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::SignEdit => {
             dim_background(p, ctx.vw, ctx.vh);
             if let Some(next) = sign_edit::draw(p, &mut state.sign_edit, &ctx, shared) {
                 state.nav = Some(next);
             }
-            None
         }
         Screen::BookView => {
             let advanced = state.advanced_tooltips;
             if let Some(out) = book::draw_view(p, &mut state.book, &ctx, shared, advanced) {
                 apply_book_out(out, state, shared);
             }
-            None
         }
         Screen::BookEdit => {
             if let Some(out) = book::draw_edit(p, &mut state.book, &ctx) {
                 apply_book_out(out, state, shared);
             }
-            None
         }
         Screen::BookSign => {
             if let Some(out) = book::draw_sign(p, &mut state.book, &ctx) {
                 apply_book_out(out, state, shared);
             }
-            None
         }
-    };
+    }
     crate::modules::inventory_tweaks::draw(p, state.screen, &tweaks_ctx, shared);
     #[cfg(feature = "ui_utils")]
     crate::modules::ui_utils::draw(p, state, &raw_ctx, shared);
@@ -1089,7 +1067,7 @@ fn local_stack(stack: &SlotStack) -> SlotStack {
     if stack.raw.is_some() {
         return stack.clone();
     }
-    let max_damage = crate::generated_items::item(stack.item)
+    let max_damage = crate::items::generated::item(stack.item)
         .map(|d| d.max_damage)
         .unwrap_or(0);
     SlotStack {
@@ -1102,6 +1080,7 @@ fn local_stack(stack: &SlotStack) -> SlotStack {
             stew_effects: stack.extra.stew_effects.clone(),
             ominous_amplifier: stack.extra.ominous_amplifier,
             painting_variant: stack.extra.painting_variant.clone(),
+            painting: stack.extra.painting.clone(),
             instrument: stack.extra.instrument.clone(),
             ..Default::default()
         }
@@ -1576,6 +1555,12 @@ fn draw_debug_element(
     info: &hud::HudInfo,
     d: &hud::DebugInfo,
 ) {
+    if d.page == hud::DebugPage::Location && !hud.editing() {
+        if hud.shown(ElementId::Debug) {
+            crate::gui::debug_location::draw(p, ctx, info.yaw, d.location.as_deref());
+        }
+        return;
+    }
     hud.draw(p, ctx.vw, ctx.vh, ElementId::Debug, |p| {
         hud::draw_debug(p, ctx, info, d)
     });
@@ -1783,12 +1768,10 @@ pub(crate) fn draw_effects_panel(
         if max_text_w > 0.0 {
             compact = name_px > max_text_w;
             if compact {
-                let room = max_text_w - p.atlas.font.width_str("...");
-                let mut clipped = p
+                let clipped = p
                     .atlas
                     .font
-                    .trim_to_width(&[Span::colored(name.as_str(), 0xFFFFFF)], room);
-                clipped.push(Span::colored("...", 0xFFFFFF));
+                    .clip_text(&[Span::colored(name.as_str(), 0xFFFFFF)], max_text_w);
                 p.text(&clipped, text_x.floor(), text_y.floor(), false);
             } else {
                 p.text_plain(&name, text_x.floor(), text_y.floor(), 0xFFFFFF, false);

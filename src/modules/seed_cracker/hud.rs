@@ -75,6 +75,7 @@ pub fn reset() {
 fn status(v: &View) -> (String, u32, f32) {
     if v.off {
         return (
+            // en: Off on this server
             crate::lang::tr!("seed_cracker.hud.off").to_string(),
             RED,
             0.0,
@@ -85,6 +86,7 @@ fn status(v: &View) -> (String, u32, f32) {
     match stage {
         Stage::Done => {
             return (
+                // en: Seed found
                 crate::lang::tr!("seed_cracker.hud.found").to_string(),
                 GREEN,
                 1.0,
@@ -92,6 +94,7 @@ fn status(v: &View) -> (String, u32, f32) {
         }
         Stage::LiftLow | Stage::LiftHigh | Stage::Pillars => {
             return (
+                // en: Searching %s%%
                 crate::lang::trf!("seed_cracker.hud.searching", pct),
                 YELLOW,
                 v.progress,
@@ -99,6 +102,7 @@ fn status(v: &View) -> (String, u32, f32) {
         }
         Stage::WorldByHash | Stage::WorldByDecorators => {
             return (
+                // en: Finding the exact seed %s%%
                 crate::lang::trf!("seed_cracker.hud.exact", pct),
                 YELLOW,
                 v.progress,
@@ -106,6 +110,7 @@ fn status(v: &View) -> (String, u32, f32) {
         }
         Stage::Bedrock => {
             return (
+                // en: Matching bedrock %s%%
                 crate::lang::trf!("seed_cracker.hud.bedrock_search", pct),
                 YELLOW,
                 v.progress,
@@ -115,6 +120,7 @@ fn status(v: &View) -> (String, u32, f32) {
     }
     if v.structure_seeds == Some(0) || v.world_seeds == Some(0) {
         return (
+            // en: Finds disagree
             crate::lang::tr!("seed_cracker.hud.disagree").to_string(),
             RED,
             0.0,
@@ -122,6 +128,7 @@ fn status(v: &View) -> (String, u32, f32) {
     }
     if v.structure_seeds.is_some() && v.hashed && v.world_seeds.is_none() {
         return (
+            // en: Waiting
             crate::lang::tr!("seed_cracker.hud.waiting").to_string(),
             GRAY,
             0.0,
@@ -142,6 +149,7 @@ fn status(v: &View) -> (String, u32, f32) {
     let lifting = v.structure_seeds.is_none() && !v.pillars;
     if !lifting || v.liftable >= LIFT_COUNT {
         return (
+            // en: Collecting %s/%s bits
             crate::lang::trf!(
                 "seed_cracker.hud.collecting",
                 format_args!("{have:.0}"),
@@ -154,8 +162,12 @@ fn status(v: &View) -> (String, u32, f32) {
     let key = v.liftable as f32 / LIFT_COUNT as f32;
     let missing = LIFT_COUNT - v.liftable;
     let text = if have >= want {
+        // en: Need %s more key find
+        // en: Need %s more key finds
+        // en: Need %s more key finds
         crate::lang::trn!("seed_cracker.hud.need_key", missing)
     } else {
+        // en: Collecting %s/%s bits, key %s/%s
         crate::lang::trf!(
             "seed_cracker.hud.collecting_key",
             format_args!("{have:.0}"),
@@ -173,8 +185,10 @@ pub fn draw(p: &mut Painter, _snap: &Snapshot) {
     }
     let Ok(slot) = VIEW.lock() else { return };
     let mut panel = TextPanel::new(p, W);
+    // en: Seed Cracker
     panel.text(crate::lang::tr!("seed_cracker.title"), AQUA);
     let Some(v) = slot.as_ref() else {
+        // en: Starting
         panel.text(crate::lang::tr!("seed_cracker.hud.starting"), GRAY);
         return;
     };
@@ -184,10 +198,12 @@ pub fn draw(p: &mut Painter, _snap: &Snapshot) {
     panel.bar(share, if rgb == WHITE { AQUA } else { rgb });
 
     if let Some(seed) = v.world_seed {
+        // en: Seed %s
         panel.text(&crate::lang::trf!("seed_cracker.hud.seed", seed), GREEN);
     }
 
     if v.conflict {
+        // en: Bedrock and structures disagree, see chat
         panel.text(crate::lang::tr!("seed_cracker.hud.conflict"), RED);
     } else if let Some(text) = hint_text(v.bedrock, v.cells) {
         panel.text(&text, WHITE);
@@ -206,10 +222,12 @@ pub fn draw(p: &mut Painter, _snap: &Snapshot) {
     };
     shown.extend(extra);
     if !shown.is_empty() {
+        // en: Best finds:
         panel.text(crate::lang::tr!("seed_cracker.hud.best"), WHITE);
         for h in shown {
             let rgb = if h.rank == 0 { YELLOW } else { GRAY };
             panel.text(
+                // en: %s ~%s bits
                 &crate::lang::trf!(
                     "seed_cracker.hud.hint",
                     super::finder_label(h.finder),

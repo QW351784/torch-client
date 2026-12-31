@@ -89,6 +89,7 @@ fn begin() {
         }
         Err(e) => {
             crate::log_error!("replay", "could not start a recording: {e}");
+            // en: The replay could not be saved: %s
             *lock(&LAST) = Some(crate::lang::trf!("replay.record_failed", e));
         }
     }
@@ -374,10 +375,12 @@ fn writer(mut encoder: Box<dyn format::Encoder>, rx: std::sync::mpsc::Receiver<M
 fn saved(name: &str, size: u64) {
     let mb = format!("{:.1}", size as f64 / (1024.0 * 1024.0));
     crate::log_info!("replay", "saved {name}, {mb} MB");
+    // en: Saved replay %1$s (%2$s MB)
     *lock(&LAST) = Some(crate::lang::trf!("replay.saved", name, mb));
 }
 
 fn failed(e: &str) {
     crate::log_error!("replay", "saving the recording failed: {e}");
+    // en: The replay could not be saved: %s
     *lock(&LAST) = Some(crate::lang::trf!("replay.record_failed", e));
 }

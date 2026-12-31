@@ -39,6 +39,7 @@ pub(super) fn export(folder: &str) {
                     crate::log_info!("worlds", "exported {folder} to {place}");
                     toast(
                         SystemId::WorldBackup,
+                        // en: World exported
                         crate::lang::tr!("singleplayer.export.done"),
                         &place,
                     )
@@ -47,6 +48,7 @@ pub(super) fn export(folder: &str) {
                     crate::log_warn!("worlds", "could not export {folder}: {e}");
                     toast(
                         SystemId::WorldAccessFailure,
+                        // en: Could not export the world
                         crate::lang::tr!("singleplayer.export.failed"),
                         &e,
                     )
@@ -93,6 +95,7 @@ fn import_all(picked: Vec<PathBuf>) {
                 IMPORTED.store(true, Ordering::Relaxed);
                 toast(
                     SystemId::WorldBackup,
+                    // en: World imported
                     crate::lang::tr!("singleplayer.import.done"),
                     &world.settings.name,
                 )
@@ -101,6 +104,7 @@ fn import_all(picked: Vec<PathBuf>) {
                 crate::log_warn!("worlds", "could not import {file}: {e}");
                 toast(
                     SystemId::WorldAccessFailure,
+                    // en: Could not import %s
                     &crate::lang::trf!("singleplayer.import.failed", file),
                     &e,
                 )

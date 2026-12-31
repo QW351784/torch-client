@@ -14,6 +14,7 @@ use bevy::input::mouse::MouseButton;
 
 use super::auto_web::{corners, is_web};
 use super::feedback::Feedback;
+use super::hands::{self, Owner};
 use super::hotbar::{Restore, held_or_first};
 use super::outline::Box3;
 use super::place::{Fired, Want, bucket};
@@ -21,7 +22,7 @@ use super::registry::{Id, escape_web as setting, options};
 use super::scaffold::aim::WorldCells;
 use super::sent::Look;
 use super::throws::{self, Aimer, Armed};
-use super::turn::walk_keys;
+use super::turn::{put_look, walk_keys};
 use super::{Edge, Phase, Store, delay_ticks, store};
 use crate::gui::keybinds::Bound;
 use crate::play::interaction::is_using_item;
@@ -79,11 +80,61 @@ struct Job {
 }
 
 #[derive(Clone, Copy)]
-struct Poured {
+pub(super) struct Poured {
     cell: BlockPos,
     at: i64,
     seen: bool,
     scoop_at: i64,
+}
+
+impl Poured {
+    pub fn new(cell: BlockPos, now: i64) -> Poured {
+        Poured {
+            cell,
+            at: now,
+            seen: false,
+            scoop_at: now,
+        }
+    }
+
+    pub fn age(&self, now: i64) -> i64 {
+        now - self.at
+    }
+
+    pub fn find(&mut self, bot: &Client) -> Option<(bool, Option<Look>)> {
+        let (Ok(eye), Ok(world)) = (bot.eye_position(), bot.world()) else {
+            return None;
+        };
+        let w = world.read();
+        let source = w
+            .get_block_state(self.cell)
+            .map(FluidState::from)
+            .is_some_and(|f| f.kind == FluidKind::Water && f.is_source());
+        self.seen |= source;
+        let aim = if source {
+            bucket::drain_candidates(&w, [eye.x, eye.y, eye.z], REACH, self.cell)
+                .first()
+                .map(|click| click.look)
+        } else {
+            None
+        };
+        Some((source, aim))
+    }
+
+    pub fn expected(&self, now: i64) -> bool {
+        !self.seen && self.age(now) < ARRIVE_TICKS
+    }
+
+    pub fn scoop(&mut self, bot: &Client, shared: &SharedMutex, now: i64) {
+        if now >= self.scoop_at && bucket::fire_drain(bot, self.cell, REACH) == Fired::Placed {
+            crate::play::interaction::swing_hand(
+                bot,
+                shared,
+                crate::session::InteractionHand::Main,
+            );
+            self.scoop_at = now + RETRY_TICKS;
+        }
+    }
 }
 
 pub fn enabled() -> bool {
@@ -131,9 +182,7 @@ pub fn tick(bot: &Client, shared: &SharedMutex) {
         Phase::Off => return,
         Phase::Stopped => {
             let run = std::mem::replace(&mut *RUN.lock().unwrap(), Run::IDLE);
-            if let Some(r) = run.restore {
-                r.put_back(bot);
-            }
+            Restore::end(run.restore, bot);
             BUSY.store(false, Relaxed);
             LOOK_OUT.store(false, Relaxed);
             shared.lock().unwrap().session.escape_web = None;
@@ -159,10 +208,7 @@ pub fn tick(bot: &Client, shared: &SharedMutex) {
     let camera = throws::camera_look(shared);
     if pressed
         && run.job.is_none()
-        && !super::auto_wind_charge::busy()
-        && !super::pearl_catch::busy()
-        && !super::elytra_swap::busy()
-        && !super::auto_mace::swinging()
+        && !hands::taken(Owner::EscapeWeb, now, hands::ANY)
         && wanted(bot, shared, s, run, now)
     {
         run.aimer.start(s.range(setting::TURN));
@@ -189,15 +235,13 @@ pub fn tick(bot: &Client, shared: &SharedMutex) {
     if run.job.is_none() && now >= run.back_at && !is_using_item() {
         Restore::release(&mut run.restore, bot, now, s.flag(setting::SWAP_BACK));
     }
-    BUSY.store(run.job.is_some() || run.restore.is_some(), Relaxed);
+    let busy = run.job.is_some() || run.restore.is_some();
+    throws::hold_hand(&BUSY, Owner::EscapeWeb, busy, now);
 
     let aim = run
         .aimer
         .camera_to(bot, camera, s.choice(setting::ROTATE), run.want, now);
-    if aim.is_some() || LOOK_OUT.load(Relaxed) {
-        LOOK_OUT.store(aim.is_some(), Relaxed);
-        shared.lock().unwrap().session.escape_web = aim;
-    }
+    put_look(shared, &LOOK_OUT, aim, |s| &mut s.escape_web);
 }
 
 fn wanted(bot: &Client, shared: &SharedMutex, s: &Store, run: &mut Run, now: i64) -> bool {
@@ -208,8 +252,10 @@ fn wanted(bot: &Client, shared: &SharedMutex, s: &Store, run: &mut Run, now: i64
         .world()
         .is_ok_and(|world| !webs(&world.read(), &body).is_empty());
     let why = if !webbed {
+        // en: EscapeWeb: you are not in a cobweb
         crate::lang::tr!("modmsg.escape_web.free")
     } else if current() == Dimension::Nether {
+        // en: EscapeWeb: water does not last in the Nether
         crate::lang::tr!("modmsg.escape_web.nether")
     } else if bot
         .selected_hotbar_slot()
@@ -217,6 +263,7 @@ fn wanted(bot: &Client, shared: &SharedMutex, s: &Store, run: &mut Run, now: i64
         .and_then(|held| water_slot(shared, held))
         .is_none()
     {
+        // en: EscapeWeb: no water bucket in your hotbar
         crate::lang::tr!("modmsg.escape_web.missing")
     } else {
         return true;
@@ -278,6 +325,7 @@ fn fill(
     let Some((look, cell)) = plan else {
         if s.flag(setting::FEEDBACK) {
             run.feedback
+                // en: EscapeWeb: no room for water next to the cobweb
                 .event(shared, now, crate::lang::tr!("modmsg.escape_web.blocked"));
         }
         return false;
@@ -308,12 +356,7 @@ fn fill(
         && bucket::fire_pour(bot, &Want { cell, state: None }, REACH) == Fired::Placed
     {
         crate::play::interaction::swing_hand(bot, shared, crate::session::InteractionHand::Main);
-        job.poured = Some(Poured {
-            cell,
-            at: now,
-            seen: false,
-            scoop_at: now,
-        });
+        job.poured = Some(Poured::new(cell, now));
     }
     true
 }
@@ -327,30 +370,15 @@ fn scoop(
     mut poured: Poured,
     now: i64,
 ) -> bool {
-    let (Some(body), Ok(eye), Ok(world)) = (body(bot), bot.eye_position(), bot.world()) else {
+    let (Some(body), Ok(world), Some((source, aim))) = (body(bot), bot.world(), poured.find(bot))
+    else {
         return false;
     };
-    let cell = poured.cell;
-    let (source, webbed, aim) = {
-        let w = world.read();
-        let source = w
-            .get_block_state(cell)
-            .map(FluidState::from)
-            .is_some_and(|f| f.kind == FluidKind::Water && f.is_source());
-        let aim = if source {
-            bucket::drain_candidates(&w, [eye.x, eye.y, eye.z], REACH, cell)
-                .first()
-                .map(|click| click.look)
-        } else {
-            None
-        };
-        (source, !webs(&w, &body).is_empty(), aim)
-    };
-    let waited = now - poured.at;
+    let webbed = !webs(&world.read(), &body).is_empty();
+    let waited = poured.age(now);
     if !source {
-        return !poured.seen && waited < ARRIVE_TICKS;
+        return poured.expected(now);
     }
-    poured.seen = true;
     job.poured = Some(poured);
     let flowed = !webbed || waited >= FLOW_TICKS;
     if !s.flag(setting::RESCOOP) {
@@ -359,14 +387,14 @@ fn scoop(
     if waited >= SCOOP_TICKS {
         if s.flag(setting::FEEDBACK) {
             run.feedback
+                // en: EscapeWeb: could not reach the water to scoop it
                 .event(shared, now, crate::lang::tr!("modmsg.escape_web.left"));
         }
         return false;
     }
     run.want = aim;
-    if flowed && now >= poured.scoop_at && bucket::fire_drain(bot, cell, REACH) == Fired::Placed {
-        crate::play::interaction::swing_hand(bot, shared, crate::session::InteractionHand::Main);
-        poured.scoop_at = now + RETRY_TICKS;
+    if flowed {
+        poured.scoop(bot, shared, now);
         job.poured = Some(poured);
     }
     true

@@ -40,6 +40,7 @@ fn known_link_name(kind: KnownLinkKind) -> &'static str {
 
 pub(crate) fn update_tags(tags: &TagMap) {
     crate::client::recipes::set_item_tags(tags);
+    crate::client::block_tags::set(tags);
     let Some(entries) = tags.get(&azalea_registry::identifier::Identifier::new("dialog")) else {
         return;
     };
@@ -94,10 +95,18 @@ fn relay_config_packets(
                 shared.lock().unwrap().session.server_links = links(&p.links);
             }
             ClientboundConfigPacket::UpdateTags(p) => update_tags(&p.tags),
-            ClientboundConfigPacket::CustomPayload(p) => brand(shared, &p.identifier, &p.data),
+            ClientboundConfigPacket::CustomPayload(p) => {
+                #[cfg(voice_chat)]
+                crate::voice_chat::config_payload(&p.identifier.to_string(), &p.data);
+                brand(shared, &p.identifier, &p.data);
+            }
             ClientboundConfigPacket::UpdateEnabledFeatures(p) => {
                 crate::client::tracking::MINECART_IMPROVEMENTS.store(
                     has_minecart_improvements(&p.features),
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                crate::client::tracking::VANILLA_FEATURES.store(
+                    has_feature(&p.features, "minecraft:vanilla"),
                     std::sync::atomic::Ordering::Relaxed,
                 );
             }
@@ -122,7 +131,11 @@ pub(crate) fn brand(
 }
 
 fn has_minecart_improvements(features: &[azalea_registry::identifier::Identifier]) -> bool {
-    let flag = azalea_registry::identifier::Identifier::new("minecraft:minecart_improvements");
+    has_feature(features, "minecraft:minecart_improvements")
+}
+
+fn has_feature(features: &[azalea_registry::identifier::Identifier], flag: &str) -> bool {
+    let flag = azalea_registry::identifier::Identifier::new(flag);
     features.iter().any(|f| *f == flag)
 }
 
@@ -160,7 +173,6 @@ fn send_dialog_submits(
             }
             dialog::Submit::Custom { id, payload } => {
                 let id = azalea_registry::identifier::Identifier::new(id);
-                let payload = nbt(payload);
                 if in_config {
                     use azalea_protocol::packets::config::s_custom_click_action::ServerboundCustomClickAction;
                     commands.trigger(azalea::packet::config::SendConfigPacketEvent::new(
@@ -179,20 +191,11 @@ fn send_dialog_submits(
     }
 }
 
-fn nbt(payload: Option<simdnbt::owned::NbtTag>) -> simdnbt::owned::Nbt {
-    match payload {
-        Some(simdnbt::owned::NbtTag::Compound(compound)) => {
-            simdnbt::owned::Nbt::new(simdnbt::Mutf8String::from(""), compound)
-        }
-        _ => simdnbt::owned::Nbt::None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use azalea_registry::identifier::Identifier;
 
-    use super::has_minecart_improvements;
+    use super::{has_feature, has_minecart_improvements};
 
     #[test]
     fn minecart_flag_is_found_with_or_without_namespace() {
@@ -208,5 +211,10 @@ mod tests {
         assert!(!has_minecart_improvements(&[Identifier::new(
             "other:minecart_improvements"
         )]));
+        assert!(has_feature(&[vanilla], "minecraft:vanilla"));
+        assert!(!has_feature(
+            &[Identifier::new("minecart_improvements")],
+            "minecraft:vanilla"
+        ));
     }
 }

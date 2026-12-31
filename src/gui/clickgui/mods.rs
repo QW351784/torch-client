@@ -1,10 +1,10 @@
 use super::kit::Tone;
 use super::{
-    BIND_H, BindTarget, ClickGuiState, Focus, INDENT, KeyOwner, Look, Overlay, PILL_H, PILL_W,
-    TAB_MODS, TIP_LINE, Tab, Ui, Window, kit,
+    BIND_H, BindTarget, ClickGuiState, ERROR, Focus, INDENT, KeyOwner, Look, Overlay, PENDING,
+    PILL_H, PILL_W, TAB_MODS, TIP_LINE, Tab, Ui, Window, kit,
 };
 use crate::gui::painter::Painter;
-use crate::lang::{tr, trf, trn};
+use crate::lang::{Key, tr, trf, trn};
 use crate::modules::registry::{self, COUNT, ModuleIx, SETTING_COUNT};
 use crate::modules::script::{self, Verdict};
 
@@ -12,9 +12,6 @@ pub(crate) fn tab_is_up(state: &crate::gui::GuiState) -> bool {
     state.screen == crate::gui::Screen::ClickGui && state.clickgui.tab == Tab::Mods
 }
 
-pub(super) const PENDING: u32 = crate::text::YELLOW;
-
-pub(super) const ERROR: u32 = crate::text::RED;
 pub(super) const OK: u32 = crate::text::GREEN;
 
 pub(super) const CARD_PAD: f32 = 5.0;
@@ -58,6 +55,8 @@ enum Act {
 }
 
 pub(super) const MODS_W: f32 = 330.0;
+// en: Any mod that is on can send chat and commands to the server as you.
+pub(super) const CHAT_NOTE: Key = Key::of("clickgui.mods.chat_note");
 const TILE_MIN_W: f32 = 100.0;
 const TILE_H: f32 = 2.0 * CARD_PAD + 3.0 * TIP_LINE;
 const TILE_GAP: f32 = 4.0;
@@ -83,6 +82,8 @@ impl ClickGuiState {
         if matches!(&self.owner, KeyOwner::Capture(BindTarget::Module(id)) if row(*id)) {
             self.owner = KeyOwner::None;
         }
+        #[cfg(not(feature = "module_panel"))]
+        self.strips.forget(COUNT);
         self.release_slots(slot);
         if matches!(&self.overlay, Some(Overlay::Picker(p)) if p.list.inline) {
             self.overlay = None;
@@ -115,14 +116,18 @@ impl ClickGuiState {
         let busy = script::busy();
         let profile = crate::modules::store().profile();
         let (reload, style) = if busy {
+            // en: Reloading...
             (tr!("clickgui.mods.reloading"), Tone::Idle)
         } else {
+            // en: Reload mods
             (tr!("clickgui.mods.reload"), Tone::Primary)
         };
+        // en: Explore mods
         let explore = tr!("clickgui.mods.explore");
         #[cfg(not(target_arch = "wasm32"))]
         let buttons = [
             (reload, style, Act::Reload),
+            // en: Open mods folder
             (tr!("clickgui.mods.open_folder"), Tone::Plain, Act::Folder),
             (explore, Tone::Plain, Act::Explore),
         ];
@@ -150,6 +155,7 @@ impl ClickGuiState {
             }
         }
         cy += if row { bh } else { n * bh + (n - 1.0) * 3.0 } + 3.0;
+        // en: New mod
         let new = tr!("clickgui.mods.new");
         let nw = (p.atlas.font.width_str(new) + 16.0).floor();
         let dw = iw - nw - 4.0;
@@ -164,6 +170,7 @@ impl ClickGuiState {
             cy,
             dw,
             bh,
+            // en: Drop mods to upload
             tr!("clickgui.mods.drop_native"),
             Tone::Idle,
             active,
@@ -176,6 +183,7 @@ impl ClickGuiState {
             cy,
             dw,
             bh,
+            // en: Add mods in Open mods folder
             tr!("clickgui.mods.drop_android"),
             Tone::Idle,
             active,
@@ -188,6 +196,7 @@ impl ClickGuiState {
             cy,
             dw,
             bh,
+            // en: Choose or drop mods
             tr!("clickgui.mods.drop_web"),
             Tone::Plain,
             active,
@@ -217,9 +226,13 @@ impl ClickGuiState {
             let off = mods.iter().filter(|m| m.disabled).count();
             let n = mods.len();
             let line = match (off > 0, failed > 0) {
+                // en: Installed: %s
                 (false, false) => trf!("clickgui.mods.installed", n),
+                // en: Installed: %s, %s disabled
                 (true, false) => trf!("clickgui.mods.installed_disabled", n, off),
+                // en: Installed: %s, %s failed
                 (false, true) => trf!("clickgui.mods.installed_failed", n, failed),
+                // en: Installed: %s, %s disabled, %s failed
                 (true, true) => trf!("clickgui.mods.installed_disabled_failed", n, off, failed),
             };
             self.label(p, &line, ix, cy, iw, look.text_dim());
@@ -235,6 +248,7 @@ impl ClickGuiState {
                     ix + CARD_PAD,
                     cy,
                     iw - 2.0 * CARD_PAD,
+                    // en: No mods yet.
                     tr!("clickgui.mods.empty"),
                     look.text(),
                 );
@@ -243,6 +257,7 @@ impl ClickGuiState {
                     ix + CARD_PAD,
                     cy,
                     iw - 2.0 * CARD_PAD,
+                    // en: Drop a .lua file, a mod folder or a .zip on this window, or put it in the mods folder and press Reload mods.
                     tr!("clickgui.mods.empty_help"),
                     look.text_dim(),
                 );
@@ -328,6 +343,7 @@ impl ClickGuiState {
                     _ if m.disabled => {
                         self.label(
                             p,
+                            // en: Disabled
                             tr!("clickgui.mods.disabled"),
                             cx,
                             cy,
@@ -337,6 +353,9 @@ impl ClickGuiState {
                         cy += TIP_LINE;
                     }
                     None => {
+                        // en: Loaded, %s module
+                        // en: Loaded, %s modules
+                        // en: Loaded, %s modules
                         let line = trn!("clickgui.mods.loaded", m.modules.len());
                         self.label(p, &line, cx, cy, cw, OK);
                         cy += TIP_LINE;
@@ -370,12 +389,14 @@ impl ClickGuiState {
                                 cx,
                                 cy,
                                 cw,
+                                // en: Dimmed modules are hidden in this mode; the tag is the mode they need.
                                 tr!("clickgui.mods.hidden_note"),
                                 look.text_dim(),
                             );
                         }
                     }
                     Some(e) => {
+                        // en: Failed to load
                         self.label(p, tr!("clickgui.mods.failed"), cx, cy, cw, ERROR);
                         cy += TIP_LINE;
                         let e = e.split("\nstack traceback").next().unwrap_or(e);
@@ -384,6 +405,7 @@ impl ClickGuiState {
                 }
                 if let Some(e) = &m.last_error {
                     cy += 3.0;
+                    // en: Switched off by an error
                     self.label(p, tr!("clickgui.mods.switched_off"), cx, cy, cw, ERROR);
                     cy += TIP_LINE;
                     cy = self.paragraph(p, cx, cy, cw, e, look.text());
@@ -392,8 +414,10 @@ impl ClickGuiState {
                 for g in &m.perms {
                     cy += 3.0;
                     let line = if g.granted {
+                        // en: %s: allowed
                         trf!("clickgui.mods.perm_allowed", g.perm)
                     } else {
+                        // en: %1$s: blocked. The mod cannot use %1$s until you allow it.
                         trf!("clickgui.mods.perm_blocked", g.perm)
                     };
                     let ink = if g.granted { OK } else { PENDING };
@@ -420,6 +444,7 @@ impl ClickGuiState {
 
                 cy += 4.0;
                 if self.mod_uninstall.as_deref() == Some(m.id.as_str()) {
+                    // en: Delete %s? This removes the mod and its saved settings.
                     let q = trf!("clickgui.mods.delete_question", name);
                     cy = self.paragraph(p, cx, cy, cw, &q, PENDING);
                     cy += 2.0;
@@ -432,6 +457,7 @@ impl ClickGuiState {
                         cy,
                         half,
                         bh,
+                        // en: Delete
                         tr!("clickgui.mods.delete"),
                         style,
                         active,
@@ -439,6 +465,7 @@ impl ClickGuiState {
                     {
                         act = Some(Act::Uninstall(m.id.clone()));
                     }
+                    // en: Cancel
                     let cancel = tr!("clickgui.cancel");
                     if self.button(
                         p,
@@ -454,6 +481,7 @@ impl ClickGuiState {
                         act = Some(Act::AskUninstall(None));
                     }
                 } else {
+                    // en: Reset data
                     let reset = tr!("clickgui.mods.reset_data");
                     let rw = (p.atlas.font.width_str(reset) + 12.0).floor();
                     if self.button(p, ui, cx + cw - rw, cy, rw, bh, reset, Tone::Plain, active)
@@ -462,6 +490,7 @@ impl ClickGuiState {
                         act = Some(Act::Reset(m.id.clone()));
                     }
                     if m.shape == script::Shape::File {
+                        // en: Edit
                         let edit = tr!("clickgui.mods.edit");
                         let ew = (p.atlas.font.width_str(edit) + 16.0).floor();
                         let ex = cx + cw - rw - 4.0 - ew;
@@ -469,6 +498,7 @@ impl ClickGuiState {
                             act = Some(Act::Author(Some(m.file.clone())));
                         }
                     }
+                    // en: Delete
                     let delete = tr!("clickgui.mods.delete");
                     let uw = (p.atlas.font.width_str(delete) + 12.0).floor();
                     if self.button(p, ui, cx, cy, uw, bh, delete, Tone::Plain, active) && !busy {
@@ -555,16 +585,23 @@ impl ClickGuiState {
         p.rounded_rect(x, y, w, TILE_H, look.radius, fill);
         self.scratch.clear();
         let (status, colour) = if m.disabled {
+            // en: Disabled
             (tr!("clickgui.mods.disabled"), look.text_dim())
         } else if m.error.is_some() {
+            // en: Failed to load
             (tr!("clickgui.mods.failed"), ERROR)
         } else if m.last_error.is_some() {
+            // en: Error, see details
             (tr!("clickgui.mods.error_details"), ERROR)
         } else if let Some(g) = m.perms.iter().find(|g| !g.granted) {
             self.scratch
+                // en: Needs %s: click
                 .push_str(&trf!("clickgui.mods.needs_perm", g.perm));
             ("", PENDING)
         } else {
+            // en: %s module
+            // en: %s modules
+            // en: %s modules
             let line = trn!("clickgui.mods.modules", m.modules.len());
             self.scratch.push_str(&line);
             ("", OK)
@@ -630,6 +667,9 @@ impl ClickGuiState {
         let (cx, cw, mut cy) = card(p, look, ix, top, iw, self.drop_card_h, PENDING);
 
         let installs = self.mod_drop.iter().filter(|c| c.installs()).count();
+        // en: Install %s mod?
+        // en: Install %s mods?
+        // en: Install %s mods?
         let question = trn!("clickgui.mods.install_question", installs);
         self.label(p, &question, cx, cy, cw, PENDING);
         cy += TIP_LINE + 3.0;
@@ -649,8 +689,10 @@ impl ClickGuiState {
             );
             cy += TIP_LINE;
             let (line, colour) = match &c.verdict {
+                // en: %s: new
                 Verdict::New => (trf!("clickgui.mods.verdict_new", c.file), OK),
                 Verdict::Replaces(old) => (
+                    // en: %s: replaces %s
                     trf!("clickgui.mods.verdict_replaces", c.file, old.join(", ")),
                     PENDING,
                 ),
@@ -672,6 +714,9 @@ impl ClickGuiState {
             cy += 3.0;
         }
         self.mod_drop = drop;
+        if installs > 0 {
+            cy = self.paragraph(p, cx, cy, cw, CHAT_NOTE.get(), look.text_dim());
+        }
 
         cy += 2.0;
         let half = ((cw - 4.0) * 0.5).floor();
@@ -687,6 +732,7 @@ impl ClickGuiState {
             cy,
             half,
             bh,
+            // en: Install
             tr!("clickgui.mods.install"),
             style,
             active,
@@ -694,6 +740,7 @@ impl ClickGuiState {
         {
             *act = Some(Act::Install);
         }
+        // en: Cancel
         let cancel = tr!("clickgui.cancel");
         if self.button(
             p,
@@ -727,6 +774,7 @@ impl ClickGuiState {
         };
         let bh = BIND_H - 1.0;
         let cy = self.paragraph(p, ix, cy, iw, &note, ERROR);
+        // en: Dismiss
         let dismiss = crate::lang::tr!("clickgui.dismiss");
         let dw = (p.atlas.font.width_str(dismiss) + 12.0).floor();
         if self.button(
@@ -757,46 +805,13 @@ impl ClickGuiState {
     ) -> f32 {
         let ink = self.look.text_dim();
         if let Some(author) = author {
+            // en: By %s
             y = self.paragraph(p, x, y, w, &trf!("clickgui.mods.by", author), ink);
         }
         if let Some(source) = source {
+            // en: Source: %s
             y = self.paragraph(p, x, y, w, &trf!("clickgui.mods.source", source), ink);
         }
         y
-    }
-
-    #[allow(clippy::too_many_arguments, reason = "one widget, flat arguments")]
-    pub(super) fn paragraph(
-        &mut self,
-        p: &mut Painter,
-        x: f32,
-        y: f32,
-        w: f32,
-        text: &str,
-        argb: u32,
-    ) -> f32 {
-        self.wrap(p, text, w);
-        for (i, &(a, b)) in self.tip_lines.iter().enumerate() {
-            self.label(p, &text[a..b], x, y + i as f32 * TIP_LINE, w, argb);
-        }
-        y + self.tip_lines.len().max(1) as f32 * TIP_LINE
-    }
-
-    #[allow(clippy::too_many_arguments, reason = "one widget, flat arguments")]
-    pub(super) fn button(
-        &mut self,
-        p: &mut Painter,
-        ui: &Ui,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        text: &str,
-        style: Tone,
-        active: bool,
-    ) -> bool {
-        let lit = self.lit(ui, x, y, w, h, active);
-        kit::paint_button(p, self.look, x, y, w, h, text, style, lit);
-        self.press(ui, x, y, w, h, active)
     }
 }

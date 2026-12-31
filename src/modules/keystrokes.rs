@@ -1,200 +1,199 @@
-//! Keystrokes HUD: WASD, Space and mouse buttons with clicks per second.
-//! Straight port of the native Keystrokes mod present in Horizon.
+use std::collections::VecDeque;
+use std::sync::{Mutex, PoisonError};
 
-use std::sync::Mutex;
-
+use super::edge::{Edge, Phase};
 use super::registry::{Id, keystrokes as setting};
 use super::store;
 use crate::gui::Snapshot;
+use crate::gui::keybinds::{Action, Bound, KeyBinds};
 use crate::gui::painter::Painter;
-use bevy::input::ButtonInput;
-use bevy::input::keyboard::KeyCode;
-use bevy::input::mouse::MouseButton;
+use crate::session::{MOVE_BACK, MOVE_FORWARD, MOVE_JUMP, MOVE_LEFT, MOVE_RIGHT};
 
-pub const WIDTH: f32 = 76.0;
-pub const HEIGHT: f32 = 72.0;
-
-const KEY: f32 = 24.0;
+const KEY_W: f32 = 24.0;
+const KEY_H: f32 = 16.0;
+const JUMP_H: f32 = 12.0;
+const BUTTON_H: f32 = 22.0;
 const GAP: f32 = 2.0;
-const ROW: f32 = 16.0;
-const SPACE_ROW: f32 = 12.0;
-const MOUSE_ROW: f32 = 22.0;
 
-const BG_UP: u32 = 0x7000_0000;
-const BG_DOWN: u32 = 0xE6FF_FFFF;
-const FG_UP: u32 = 0xFF_FFFF;
-const FG_DOWN: u32 = 0x10_1010;
+pub const WIDTH: f32 = KEY_W * 3.0 + GAP * 2.0;
+pub const HEIGHT: f32 = KEY_H * 2.0 + JUMP_H + BUTTON_H + GAP * 3.0;
+
+const BUTTON_W: f32 = (WIDTH - GAP) / 2.0;
+const JUMP_Y: f32 = (KEY_H + GAP) * 2.0;
+const BUTTON_Y: f32 = JUMP_Y + JUMP_H + GAP;
+
+const BOXES: [(Action, [f32; 4]); 7] = [
+    (Action::Forward, [KEY_W + GAP, 0.0, KEY_W, KEY_H]),
+    (Action::Left, [0.0, KEY_H + GAP, KEY_W, KEY_H]),
+    (Action::Back, [KEY_W + GAP, KEY_H + GAP, KEY_W, KEY_H]),
+    (
+        Action::Right,
+        [(KEY_W + GAP) * 2.0, KEY_H + GAP, KEY_W, KEY_H],
+    ),
+    (Action::Jump, [0.0, JUMP_Y, WIDTH, JUMP_H]),
+    (Action::Attack, [0.0, BUTTON_Y, BUTTON_W, BUTTON_H]),
+    (Action::Use, [BUTTON_W + GAP, BUTTON_Y, BUTTON_W, BUTTON_H]),
+];
+const ATTACK: usize = 5;
 
 #[derive(Default)]
+struct Clicks(VecDeque<u64>);
+
+impl Clicks {
+    const WINDOW_MS: u64 = 1000;
+
+    fn press(&mut self, now: u64) {
+        self.0.push_back(now);
+        while self
+            .0
+            .front()
+            .is_some_and(|&at| now - at >= Self::WINDOW_MS)
+        {
+            self.0.pop_front();
+        }
+    }
+
+    fn count(&self, now: u64) -> usize {
+        self.0
+            .iter()
+            .filter(|&&at| now.saturating_sub(at) < Self::WINDOW_MS)
+            .count()
+    }
+}
+
 struct State {
-    w: bool,
-    a: bool,
-    s: bool,
-    d: bool,
-    space: bool,
-    left: bool,
-    right: bool,
-    left_clicks: Vec<f32>,
-    right_clicks: Vec<f32>,
+    held: [bool; 7],
+    bound: [Bound; 7],
+    clicks: [Clicks; 2],
 }
 
 impl State {
-    fn prune(&mut self, now: f32) {
-        self.left_clicks.retain(|t| now - *t < 1.0);
-        self.right_clicks.retain(|t| now - *t < 1.0);
+    const fn new() -> State {
+        State {
+            held: [false; 7],
+            bound: [Bound::Unbound; 7],
+            clicks: [Clicks(VecDeque::new()), Clicks(VecDeque::new())],
+        }
+    }
+}
+
+static STATE: Mutex<State> = Mutex::new(State::new());
+static EDGE: Edge = Edge::new(Id::Keystrokes);
+
+pub(crate) fn update(binds: &KeyBinds, walk: u8, held: [bool; 2], pressed: [bool; 2]) {
+    let phase = EDGE.poll(store());
+    if phase == Phase::Off {
+        return;
+    }
+    let mut st = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    if phase != Phase::Running {
+        *st = State::new();
+    }
+    if phase == Phase::Stopped {
+        return;
+    }
+    let down = |bit: u8| walk & bit != 0;
+    st.held = [
+        down(MOVE_FORWARD),
+        down(MOVE_LEFT),
+        down(MOVE_BACK),
+        down(MOVE_RIGHT),
+        down(MOVE_JUMP),
+        held[0],
+        held[1],
+    ];
+    st.bound = BOXES.map(|(action, _)| binds.bound(action));
+    let now = crate::platform::time::epoch_ms();
+    for (clicks, pressed) in st.clicks.iter_mut().zip(pressed) {
+        if pressed {
+            clicks.press(now);
+        }
     }
 }
 
-static STATE: Mutex<Option<State>> = Mutex::new(None);
+/// Attack and use clicks in the last second, for the extra HUD CPS widget.
+pub fn click_rates() -> (usize, usize) {
+    let now = crate::platform::time::epoch_ms();
+    let st = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    (st.clicks[0].count(now), st.clicks[1].count(now))
+}
 
-/// Record the current frame's keyboard and mouse state for the HUD panel.
-/// Clicks only count while playing with no screen open, as Horizon's CPS widgets do.
-pub fn update(
-    keys: &ButtonInput<KeyCode>,
-    buttons: &ButtonInput<MouseButton>,
-    now: f32,
-    playing: bool,
-) {
-    let mut guard = STATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let st = guard.get_or_insert_with(State::default);
-    st.w = keys.pressed(KeyCode::KeyW);
-    st.a = keys.pressed(KeyCode::KeyA);
-    st.s = keys.pressed(KeyCode::KeyS);
-    st.d = keys.pressed(KeyCode::KeyD);
-    st.space = keys.pressed(KeyCode::Space);
-    st.left = buttons.pressed(MouseButton::Left);
-    st.right = buttons.pressed(MouseButton::Right);
-    if playing {
-        if buttons.just_pressed(MouseButton::Left) {
-            st.left_clicks.push(now);
-        }
-        if buttons.just_pressed(MouseButton::Right) {
-            st.right_clicks.push(now);
-        }
+fn fit(name: &str, max: f32, width: impl Fn(&str) -> f32) -> String {
+    if width(name) <= max {
+        return name.to_owned();
     }
-    st.prune(now);
-}
-
-/// Left and right clicks in the last second, shared with ExtraHud's CPS widget.
-pub fn click_rates() -> (u32, u32) {
-    let mut guard = STATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let st = guard.get_or_insert_with(State::default);
-    (st.left_clicks.len() as u32, st.right_clicks.len() as u32)
-}
-
-fn draw_key(p: &mut Painter, x: f32, y: f32, w: f32, h: f32, label: &str, pressed: bool) {
-    let (bg, fg) = if pressed {
-        (BG_DOWN, FG_DOWN)
+    let mut short: String = if name.contains(' ') {
+        name.split_whitespace()
+            .filter_map(|word| word.chars().next())
+            .collect()
     } else {
-        (BG_UP, FG_UP)
+        name.to_owned()
     };
-    p.fill(x, y, w, h, bg);
-    let tw = p.atlas.font.width_str(label);
-    let tx = x + ((w - tw) / 2.0).floor();
-    let ty = y + ((h - crate::text::LINE_HEIGHT) / 2.0).floor();
-    p.text_plain(label, tx, ty, fg, true);
+    while width(&short) > max && short.pop().is_some() {}
+    short
 }
 
-pub fn draw(p: &mut Painter, _snap: &Snapshot) {
-    let (w, a, s, d, space, left, right, lcps, rcps) = {
-        let mut guard = STATE
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let st = guard.get_or_insert_with(State::default);
+pub fn draw(p: &mut Painter, _: &Snapshot) {
+    let now = crate::platform::time::epoch_ms();
+    let (held, bound, clicks) = {
+        let st = STATE.lock().unwrap_or_else(PoisonError::into_inner);
         (
-            st.w,
-            st.a,
-            st.s,
-            st.d,
-            st.space,
-            st.left,
-            st.right,
-            st.left_clicks.len(),
-            st.right_clicks.len(),
+            st.held,
+            st.bound,
+            [st.clicks[0].count(now), st.clicks[1].count(now)],
         )
     };
-    let show_cps = store().enabled(Id::Keystrokes) && store().flag(setting::CPS);
-
-    let mid = (WIDTH - KEY) / 2.0;
-    draw_key(p, mid, 0.0, KEY, ROW, "W", w);
-    draw_key(p, 0.0, ROW + GAP, KEY, ROW, "A", a);
-    draw_key(p, KEY + GAP, ROW + GAP, KEY, ROW, "S", s);
-    draw_key(p, 2.0 * (KEY + GAP), ROW + GAP, KEY, ROW, "D", d);
-
-    let space_y = 2.0 * (ROW + GAP);
-    draw_key(p, 0.0, space_y, WIDTH, SPACE_ROW, "Space", space);
-
-    let mouse_y = space_y + SPACE_ROW + GAP;
-    let half = (WIDTH - GAP) / 2.0;
-    let lmb = if show_cps {
-        format!("LMB {lcps}")
-    } else {
-        "LMB".to_string()
-    };
-    let rmb = if show_cps {
-        format!("RMB {rcps}")
-    } else {
-        "RMB".to_string()
-    };
-    draw_key(p, 0.0, mouse_y, half, MOUSE_ROW, &lmb, left);
-    draw_key(p, half + GAP, mouse_y, half, MOUSE_ROW, &rmb, right);
+    let cps = store().flag(setting::CPS);
+    for (i, (_, [x, y, w, h])) in BOXES.into_iter().enumerate() {
+        let (back, rgb) = if held[i] {
+            (0xE6FF_FFFF, 0x10_1010)
+        } else {
+            (0x7000_0000, 0xFF_FFFF)
+        };
+        p.fill(x, y, w, h, back);
+        let name = match bound[i] {
+            Bound::Unbound => "-".to_owned(),
+            key => fit(key.display_name(), w - 2.0, |s| p.atlas.font.width_str(s)),
+        };
+        let mut line = |text: &str, y: f32| p.text_centered(text, x + w / 2.0, y, rgb, !held[i]);
+        if cps && i >= ATTACK {
+            line(&name, y + 2.0);
+            line(
+                // en: %s CPS
+                &crate::lang::trf!("modmsg.keystrokes.cps", clicks[i - ATTACK]),
+                y + 12.0,
+            );
+        } else {
+            line(&name, y + (h - 8.0) / 2.0);
+        }
+    }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn tracks_keys_and_click_rate() {
-        let mut keys = ButtonInput::<KeyCode>::default();
-        keys.press(KeyCode::KeyW);
-        keys.press(KeyCode::Space);
-        let mut buttons = ButtonInput::<MouseButton>::default();
-        buttons.press(MouseButton::Left);
-        update(&keys, &buttons, 10.0, true);
-        {
-            let guard = STATE.lock().unwrap();
-            let st = guard.as_ref().unwrap();
-            assert!(st.w && st.space && !st.s && st.left && !st.right);
-            assert_eq!(st.left_clicks.len(), 1);
-            assert_eq!(st.right_clicks.len(), 0);
+    fn clicks_count_for_one_second() {
+        let mut c = Clicks::default();
+        assert_eq!(c.count(5000), 0);
+        for at in [5000, 5400, 5400, 5999] {
+            c.press(at);
         }
-        // Half a second later: still recent. Bevy clears just-pressed each frame.
-        buttons.clear();
-        update(&keys, &buttons, 10.5, true);
-        assert_eq!(STATE.lock().unwrap().as_ref().unwrap().left_clicks.len(), 1);
-        // More than a second later without new clicks: pruned.
-        update(
-            &ButtonInput::<KeyCode>::default(),
-            &ButtonInput::<MouseButton>::default(),
-            11.5,
-            true,
-        );
-        let guard = STATE.lock().unwrap();
-        let st = guard.as_ref().unwrap();
-        assert!(!st.w && !st.left);
-        assert!(st.left_clicks.is_empty());
-        drop(guard);
+        assert_eq!(c.count(5999), 4);
+        assert_eq!(c.count(6000), 3);
+        assert_eq!(c.count(6400), 1);
+        assert_eq!(c.count(6999), 0);
+        c.press(9000);
+        assert_eq!(c.0.len(), 1, "old presses are dropped");
+    }
 
-        // A click with a screen open is not counted.
-        let mut buttons = ButtonInput::<MouseButton>::default();
-        buttons.press(MouseButton::Left);
-        update(&ButtonInput::<KeyCode>::default(), &buttons, 12.0, false);
-        assert_eq!(click_rates(), (0, 0));
-        // A click while playing is counted and pruned after one second.
-        buttons.clear();
-        buttons.press(MouseButton::Right);
-        update(&ButtonInput::<KeyCode>::default(), &buttons, 12.1, true);
-        assert_eq!(click_rates(), (0, 1));
-        update(
-            &ButtonInput::<KeyCode>::default(),
-            &ButtonInput::<MouseButton>::default(),
-            13.2,
-            true,
-        );
-        assert_eq!(click_rates(), (0, 0));
+    #[test]
+    fn long_key_names_fit_their_box() {
+        let fit = |name| fit(name, 22.0, |s| s.chars().count() as f32 * 6.0);
+        assert_eq!(fit("W"), "W");
+        assert_eq!(fit("Left Control"), "LC");
+        assert_eq!(fit("Keypad 8"), "K8");
+        assert_eq!(fit("Backspace"), "Bac");
     }
 }

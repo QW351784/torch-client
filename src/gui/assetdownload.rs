@@ -1,4 +1,4 @@
-#[cfg(all(feature = "audio", not(feature = "small_audio")))]
+#[cfg(feature = "audio")]
 use std::sync::atomic::AtomicU8;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -12,37 +12,57 @@ use crate::gui::{GuiState, Screen, ScreenCtx};
 use crate::lang::{Key, tr, trf};
 use crate::util::bytes::Bytes;
 
+// en: The Mojang assets must be downloaded
 const PROMPT: Key = Key::of("install.prompt");
+// en: Some Mojang assets are missing
 const TOP_UP_PROMPT: Key = Key::of("install.top_up_prompt");
 
 static TOP_UP: AtomicBool = AtomicBool::new(false);
 
-#[cfg(not(all(feature = "audio", not(feature = "small_audio"))))]
+#[cfg(not(feature = "audio"))]
 static INSTALL_AUDIO: AtomicBool = AtomicBool::new(true);
 
-#[cfg(all(feature = "audio", not(feature = "small_audio")))]
-static AUDIO_SET: AtomicU8 = AtomicU8::new(AUDIO_FULL);
-#[cfg(all(feature = "audio", not(feature = "small_audio")))]
+#[cfg(feature = "audio")]
+static AUDIO_SET: AtomicU8 = AtomicU8::new(if cfg!(feature = "small_audio") {
+    AUDIO_SMALL
+} else {
+    AUDIO_FULL
+});
+#[cfg(feature = "audio")]
 const AUDIO_FULL: u8 = 0;
-#[cfg(all(feature = "audio", not(feature = "small_audio")))]
+#[cfg(feature = "audio")]
 const AUDIO_SMALL: u8 = 1;
-#[cfg(all(feature = "audio", not(feature = "small_audio")))]
+#[cfg(feature = "audio")]
 const AUDIO_NONE: u8 = 2;
 
+#[cfg(feature = "audio")]
+fn audio_order() -> &'static [u8] {
+    if crate::client::assets::sounds_upgrade() {
+        &[AUDIO_SMALL, AUDIO_FULL]
+    } else if cfg!(feature = "small_audio") {
+        &[AUDIO_SMALL, AUDIO_FULL, AUDIO_NONE]
+    } else {
+        &[AUDIO_FULL, AUDIO_SMALL, AUDIO_NONE]
+    }
+}
+
 fn reset_audio() {
-    #[cfg(all(feature = "audio", not(feature = "small_audio")))]
-    AUDIO_SET.store(AUDIO_FULL, Ordering::Relaxed);
-    #[cfg(not(all(feature = "audio", not(feature = "small_audio"))))]
+    #[cfg(feature = "audio")]
+    AUDIO_SET.store(audio_order()[0], Ordering::Relaxed);
+    #[cfg(not(feature = "audio"))]
     INSTALL_AUDIO.store(true, Ordering::Relaxed);
 }
 
-#[cfg(all(feature = "audio", not(feature = "small_audio")))]
+#[cfg(feature = "audio")]
 fn audio_request() -> (bool, bool) {
     let set = AUDIO_SET.load(Ordering::Relaxed);
+    if crate::client::assets::sounds_upgrade() {
+        return (set == AUDIO_FULL, false);
+    }
     (set != AUDIO_NONE, set == AUDIO_SMALL)
 }
 
-#[cfg(not(all(feature = "audio", not(feature = "small_audio"))))]
+#[cfg(not(feature = "audio"))]
 fn audio_request() -> (bool, bool) {
     (INSTALL_AUDIO.load(Ordering::Relaxed), false)
 }
@@ -53,11 +73,14 @@ static FOR_WORLDS: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn check_missing(state: &mut GuiState) -> bool {
     let list_missing = crate::client::language::request_list();
-    if !crate::client::assets::check_missing() {
-        #[cfg(feature = "audio")]
-        if crate::client::assets::request_captions() {
-            return true;
-        }
+    let missing = crate::client::assets::check_missing();
+    #[cfg(feature = "audio")]
+    let list_missing = if !missing || crate::client::assets::sounds_upgrade() {
+        crate::client::assets::request_captions() || list_missing
+    } else {
+        list_missing
+    };
+    if !missing {
         return list_missing;
     }
     TOP_UP.store(true, Ordering::Relaxed);
@@ -95,6 +118,7 @@ fn leave_label() -> &'static str {
     if TOP_UP.load(Ordering::Relaxed) {
         label!("gui.back")
     } else {
+        // en: Exit
         tr!("install.exit")
     }
 }
@@ -103,6 +127,7 @@ fn continue_label() -> &'static str {
     if TOP_UP.load(Ordering::Relaxed) {
         label!("gui.continue")
     } else {
+        // en: Continue
         tr!("install.continue")
     }
 }
@@ -111,6 +136,7 @@ fn cancel_label() -> &'static str {
     if TOP_UP.load(Ordering::Relaxed) {
         label!("gui.cancel")
     } else {
+        // en: Cancel
         tr!("install.cancel")
     }
 }
@@ -188,11 +214,6 @@ const BUTTON_PAD: f32 = 8.0;
 const BUTTON_H: f32 = 20.0;
 const BUTTON_GAP: f32 = 8.0;
 
-#[cfg(self_update)]
-const BAR_W: f32 = 220.0;
-#[cfg(self_update)]
-const BAR_H: f32 = 10.0;
-
 const LINE: f32 = 12.0;
 
 const BOX_W: f32 = BUTTON_W * 2.0 + BUTTON_GAP;
@@ -206,28 +227,36 @@ const BOX_RIGHT: f32 = PERCENT_INSET * 2.0;
 
 const ASSETS_SIZE: &str = "43.7 MiB";
 const FULL_AUDIO_SIZE: &str = "330 MiB";
+#[cfg(feature = "audio")]
 const SMALL_AUDIO_SIZE: &str = "2.1 MiB";
-#[cfg(not(all(feature = "audio", not(feature = "small_audio"))))]
-const AUDIO_SIZE: &str = if cfg!(feature = "small_audio") {
-    SMALL_AUDIO_SIZE
-} else {
-    FULL_AUDIO_SIZE
-};
+// en: Contacting Mojang
 const CONTACTING: Key = Key::of("install.contacting");
+// en: Built in
 const ASSETS_NAME: Key = Key::of("install.built_in");
+// en: Install audio
 const AUDIO_NAME: Key = Key::of("install.audio");
 pub(crate) const SINGLEPLAYER_SIZE: &str = "4.4 MiB";
+// en: Singleplayer
 const SINGLEPLAYER_NAME: Key = Key::of("install.singleplayer");
+// en: Saved
 const SAVED: Key = Key::of("install.saved");
 #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
+// en: Import assets file
 const IMPORT_NAME: Key = Key::of("install.import");
 #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
+// en: From another Torch page
 const IMPORT_DETAIL: Key = Key::of("install.import_detail");
+// en: From the imported file
 const FROM_FILE: Key = Key::of("install.from_file");
+// en: Unpacking the assets
 const UNPACKING: Key = Key::of("install.unpacking");
+// en: Skipped
 const SKIPPED: Key = Key::of("install.skipped");
+// en: Waiting
 const WAITING: Key = Key::of("install.waiting");
+// en: Already installed
 const ALREADY_INSTALLED: Key = Key::of("install.already_installed");
+// en: The assets could not be read
 const UNMOUNTABLE: Key = Key::of("install.fail.unmountable");
 
 const BOX_LINES: [Key; 10] = [
@@ -286,6 +315,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         Stage::Idle | Stage::Cancelled => {
             if stage == Stage::Cancelled {
                 p.text_centered(
+                    // en: Download cancelled
                     tr!("install.cancelled"),
                     cx,
                     mid - 46.0 + LINE,
@@ -311,6 +341,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
                     ctx,
                     cx,
                     row,
+                    // en: Skip audio
                     tr!("install.skip_audio"),
                     cancel_label(),
                     || dl.cancel(),
@@ -329,11 +360,14 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
                 finish(state);
                 return;
             }
+            // en: The assets are ready
             p.text_centered(tr!("install.ready"), cx, mid - 14.0, 0x7FDF7F, false);
             p.text_centered(
                 if cfg!(target_arch = "wasm32") {
+                    // en: Reload the page to use them
                     tr!("install.reload_page")
                 } else {
+                    // en: Restart the client to use them
                     tr!("install.restart_client")
                 },
                 cx,
@@ -347,8 +381,10 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         }
         Stage::Done => {
             prepare();
+            // en: The assets are ready
             p.text_centered(tr!("install.ready"), cx, mid - 14.0, 0x7FDF7F, false);
             p.text_centered(
+                // en: Preparing the atlases
                 tr!("install.preparing"),
                 cx,
                 mid - 14.0 + LINE,
@@ -359,12 +395,15 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
         Stage::Failed => {
             let hint = if dl.network_failed() {
+                // en: Check the connection and try again
                 tr!("install.check_connection")
             } else {
+                // en: The log says more
                 tr!("install.see_log")
             };
             p.text_centered(dl.error(), cx, mid - 14.0, 0xFF5555, false);
             p.text_centered(hint, cx, mid - 14.0 + LINE, 0xA0A0A8, false);
+            // en: Try again
             if action_and_leave(p, state, ctx, cx, mid + 20.0, tr!("install.try_again")) {
                 begin(dl);
             }
@@ -373,14 +412,18 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 }
 
 pub(super) fn of_total(done: u64, total: u64) -> String {
+    // en: %s of %s
     trf!("install.of_total", Bytes(done), Bytes(total))
 }
 
 fn box_span(p: &Painter, ctx: &ScreenCtx, plain: &[&str]) -> (f32, f32) {
     let font = &p.atlas.font;
+    let audio = audio_lines();
     let beside = BOX_LINES
         .iter()
-        .map(|k| font.width_str(k.get()) + BOX_PAD + BOX_RIGHT);
+        .map(|k| font.width_str(k.get()))
+        .chain(audio.iter().map(|line| font.width_str(line)))
+        .map(|width| width + BOX_PAD + BOX_RIGHT);
     let alone = plain.iter().map(|s| font.width_str(s) + BOX_PAD * 2.0);
     let need = beside.chain(alone).fold(BOX_W, f32::max).ceil();
     let w = fitted(need, ctx);
@@ -438,7 +481,7 @@ fn prompt_boxes(p: &mut Painter, ctx: &ScreenCtx, mut y: f32) -> f32 {
     y + BOX_GAP
 }
 
-#[cfg(not(all(feature = "audio", not(feature = "small_audio"))))]
+#[cfg(not(feature = "audio"))]
 fn audio_box(p: &mut Painter, ctx: &ScreenCtx, span: (f32, f32), y: f32) {
     tick_box(
         p,
@@ -447,16 +490,20 @@ fn audio_box(p: &mut Painter, ctx: &ScreenCtx, span: (f32, f32), y: f32) {
         y,
         &INSTALL_AUDIO,
         AUDIO_NAME.get(),
-        AUDIO_SIZE,
+        FULL_AUDIO_SIZE,
     );
 }
 
-#[cfg(all(feature = "audio", not(feature = "small_audio")))]
+#[cfg(feature = "audio")]
 fn audio_box(p: &mut Painter, ctx: &ScreenCtx, (x, w): (f32, f32), y: f32) {
+    let order = audio_order();
     let hovered = ctx.hovering(x, y, w, BOX_H);
     if hovered && ctx.input.left_click {
-        let next = (AUDIO_SET.load(Ordering::Relaxed) + 1) % 3;
-        AUDIO_SET.store(next, Ordering::Relaxed);
+        let at = order
+            .iter()
+            .position(|&v| v == AUDIO_SET.load(Ordering::Relaxed))
+            .unwrap_or(0);
+        AUDIO_SET.store(order[(at + 1) % order.len()], Ordering::Relaxed);
     }
     let set = AUDIO_SET.load(Ordering::Relaxed);
     chrome(p, x, y, w, BOX_H, hovered);
@@ -466,12 +513,53 @@ fn audio_box(p: &mut Painter, ctx: &ScreenCtx, (x, w): (f32, f32), y: f32) {
         _ => None,
     };
     check_square(p, (x, w), y, inset);
-    let line = match set {
+    box_text(
+        p,
+        x + BOX_PAD,
+        y,
+        AUDIO_NAME.get(),
+        &audio_line(set),
+        DETAIL,
+    );
+}
+
+#[cfg(feature = "audio")]
+fn audio_line(set: u8) -> String {
+    let upgrade = crate::client::assets::sounds_upgrade();
+    let name = |set: u8| match set {
+        // en: Small installed
+        AUDIO_SMALL if upgrade => tr!("install.audio_small_installed").to_owned(),
+        // en: Full %s
         AUDIO_FULL => trf!("install.audio_full", FULL_AUDIO_SIZE),
+        // en: Small %s
         AUDIO_SMALL => trf!("install.audio_small", SMALL_AUDIO_SIZE),
+        // en: None
         _ => tr!("install.audio_none").to_owned(),
     };
-    box_text(p, x + BOX_PAD, y, AUDIO_NAME.get(), &line, DETAIL);
+    let order = audio_order();
+    let at = order.iter().position(|&v| v == set).unwrap_or(0);
+    let next = order[(at + 1) % order.len()];
+    let tap = cfg!(feature = "mobile_ui");
+    match (upgrade && next == AUDIO_SMALL, tap) {
+        // en: %s. Tap to keep Small
+        (true, true) => trf!("install.audio_keep_tap", name(set)),
+        // en: %s. Click to keep Small
+        (true, false) => trf!("install.audio_keep_click", name(set)),
+        // en: %s. Tap for %s
+        (false, true) => trf!("install.audio_next_tap", name(set), name(next)),
+        // en: %s. Click for %s
+        (false, false) => trf!("install.audio_next_click", name(set), name(next)),
+    }
+}
+
+#[cfg(feature = "audio")]
+fn audio_lines() -> Vec<String> {
+    audio_order().iter().map(|&set| audio_line(set)).collect()
+}
+
+#[cfg(not(feature = "audio"))]
+fn audio_lines() -> Vec<String> {
+    Vec::new()
 }
 
 fn tick_box(
@@ -537,10 +625,12 @@ fn import_text() -> (&'static str, String, u32) {
     match &*IMPORT_LINE.lock().unwrap() {
         None => (IMPORT_NAME.get(), IMPORT_DETAIL.get().to_owned(), DETAIL),
         Some(ImportLine::LanguageApplied) => {
+            // en: Language applied
             let line = tr!("install.language_applied");
             (IMPORT_NAME.get(), line.to_owned(), GREEN & 0xFF_FFFF)
         }
         Some(ImportLine::Kept(words)) => (
+            // en: Ready. Continue gets the jar
             tr!("install.ready_for_jar"),
             words.clone(),
             GREEN & 0xFF_FFFF,
@@ -678,18 +768,6 @@ fn button(p: &mut Painter, ctx: &ScreenCtx, x: f32, y: f32, w: f32, label: &str)
     hovered && ctx.input.left_click
 }
 
-#[cfg(self_update)]
-pub(super) fn bar(p: &mut Painter, ctx: &ScreenCtx, y: f32, frac: f32) {
-    let w = fitted(BAR_W, ctx);
-    let x = ((ctx.vw - w) * 0.5).floor();
-    p.fill(x, y, w, BAR_H, 0xFF0A0A0C);
-    let filled = ((w - 2.0) * frac).floor();
-    if filled >= 1.0 {
-        p.fill(x + 1.0, y + 1.0, filled, BAR_H - 2.0, GREEN);
-    }
-    p.outline(x, y, w, BAR_H, EDGE);
-}
-
 static PREPARING: AtomicBool = AtomicBool::new(false);
 
 fn prepare() {
@@ -713,7 +791,7 @@ fn build() {
     }
     crate::renderer::reload::install_downloaded();
     #[cfg(target_arch = "wasm32")]
-    if let Some(archive) = crate::client::assets::take_installed() {
-        crate::client::mesh_worker::spawn(&archive);
-    }
+    crate::client::assets::installed_mounted(|archive| {
+        crate::client::mesh_worker::spawn(archive);
+    });
 }

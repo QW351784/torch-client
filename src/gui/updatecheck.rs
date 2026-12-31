@@ -6,7 +6,9 @@ use crate::gui::tooltip::label;
 use crate::gui::{GuiState, Screen, ScreenCtx};
 use crate::lang::Key;
 
+// en: Check for updates?
 const TITLE: Key = Key::of("title.update_check.title");
+// en: Torch Client can check github.com once a day to notify of a new release.\nReset update checker in Manage Storage asks this again.
 const MESSAGE: Key = Key::of("title.update_check.message");
 
 pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {

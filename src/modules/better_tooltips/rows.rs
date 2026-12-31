@@ -109,12 +109,14 @@ pub(crate) fn bucket_rows(item: &str, data: &ItemStackData, out: &mut Vec<Line>)
     }
     let gray = |text: String| vec![Span::colored(text, GRAY)];
     if let Some(variant) = crate::items::component::<comp::AxolotlVariant>(data) {
+        // en: Variant: %s
         out.push(gray(crate::lang::trf!(
             "better_tooltips.bucket.variant",
             axolotl_name(variant.variant)
         )));
     }
     if let Some(size) = crate::items::component::<SalmonSize>(data) {
+        // en: Size: %s
         out.push(gray(crate::lang::trf!(
             "better_tooltips.bucket.size",
             salmon_size_name(*size)
@@ -124,10 +126,12 @@ pub(crate) fn bucket_rows(item: &str, data: &ItemStackData, out: &mut Vec<Line>)
         let tag = &bucket.entity;
         if item == "axolotl_bucket" && tag.int("Age").is_some_and(|age| age < 0) {
             out.push(gray(
+                // en: Baby
                 crate::lang::tr!("better_tooltips.bucket.baby").to_owned(),
             ));
         }
         if let Some(health) = tag.float("Health") {
+            // en: Health: %s
             out.push(gray(crate::lang::trf!(
                 "better_tooltips.bucket.health",
                 format_modifier(f64::from(health))
@@ -138,23 +142,32 @@ pub(crate) fn bucket_rows(item: &str, data: &ItemStackData, out: &mut Vec<Line>)
 
 fn axolotl_name(variant: AxolotlVariantKind) -> &'static str {
     match variant {
+        // en: Lucy
         AxolotlVariantKind::Lucy => crate::lang::tr!("better_tooltips.axolotl.lucy"),
+        // en: Wild
         AxolotlVariantKind::Wild => crate::lang::tr!("better_tooltips.axolotl.wild"),
+        // en: Gold
         AxolotlVariantKind::Gold => crate::lang::tr!("better_tooltips.axolotl.gold"),
+        // en: Cyan
         AxolotlVariantKind::Cyan => crate::lang::tr!("better_tooltips.axolotl.cyan"),
+        // en: Blue
         AxolotlVariantKind::Blue => crate::lang::tr!("better_tooltips.axolotl.blue"),
     }
 }
 
 fn salmon_size_name(size: SalmonSize) -> &'static str {
     match size {
+        // en: Small
         SalmonSize::Small => crate::lang::tr!("better_tooltips.salmon.small"),
+        // en: Medium
         SalmonSize::Medium => crate::lang::tr!("better_tooltips.salmon.medium"),
+        // en: Large
         SalmonSize::Large => crate::lang::tr!("better_tooltips.salmon.large"),
     }
 }
 
 pub(crate) fn hint_row(key: Bound) -> Line {
+    // en: Hold %s to preview
     let template = crate::lang::tr!("better_tooltips.hold_to_preview");
     let (before, after) = template.split_once("%s").unwrap_or((template, ""));
     vec![

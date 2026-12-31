@@ -11,7 +11,7 @@ use std::{
 use crate::blocks::facing::{
     clockwise, counter_clockwise, from_name as direction_from_name, name as direction_name,
 };
-use crate::play::redstone::has_neighbor_signal;
+use crate::play::redstone::{DIRECTIONS, has_neighbor_signal};
 use azalea::block::{BlockState, BlockTrait};
 use azalea::physics::collision::{
     BlockWithShape,
@@ -33,15 +33,6 @@ use azalea_registry::{
         SUPPORTS_BAMBOO, WALLS,
     },
 };
-
-const DIRECTIONS: [Direction; 6] = [
-    Direction::Down,
-    Direction::Up,
-    Direction::North,
-    Direction::South,
-    Direction::West,
-    Direction::East,
-];
 
 const INTERACTION_PROPERTIES: [&str; 11] = [
     "open",
@@ -141,7 +132,9 @@ pub fn predict_placed(
     let (pos, replacing_clicked) = if replaceable_by(clicked_state, block, hit, true)? {
         (hit.block_pos, true)
     } else {
-        if !secondary_use && has_use_interaction(clicked_state) {
+        let passes =
+            || anchor_click(clicked_state, true, Some(item.kind), None) == Some(AnchorClick::Pass);
+        if !secondary_use && has_use_interaction(clicked_state) && !passes() {
             return None;
         }
         (hit.block_pos + hit.direction.normal(), false)
@@ -219,10 +212,7 @@ fn survives(
     let id = kind.to_str();
     let below = || block_at(pos.down(1)).unwrap_or(BlockState::AIR);
     if id.ends_with("amethyst_bud") || id.ends_with("amethyst_cluster") {
-        let Some(facing) = Box::<dyn BlockTrait>::from(state)
-            .get_property("facing")
-            .and_then(direction_from_name)
-        else {
+        let Some(facing) = facing_of(state) else {
             return false;
         };
         return block_at(pos + facing.opposite().normal())
@@ -428,6 +418,39 @@ pub(crate) fn has_use_interaction(state: BlockState) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum AnchorClick {
+    Charge(BlockState),
+    Detonate,
+    Pass,
+}
+
+pub(crate) fn anchor_click(
+    state: BlockState,
+    main_hand: bool,
+    held: Option<ItemKind>,
+    offhand: Option<ItemKind>,
+) -> Option<AnchorClick> {
+    if state.as_block_kind() != BlockKind::RespawnAnchor {
+        return None;
+    }
+    let mut block = Box::<dyn BlockTrait>::from(state);
+    let charges: u8 = block.get_property("charges")?.parse().ok()?;
+    let fuel = Some(ItemKind::Glowstone);
+    if held == fuel && charges < 4 {
+        block
+            .set_property("charges", &(charges + 1).to_string())
+            .ok()?;
+        return Some(AnchorClick::Charge(block.as_block_state()));
+    }
+    let detonates = main_hand && charges > 0 && !(offhand == fuel && charges < 4);
+    Some(if detonates {
+        AnchorClick::Detonate
+    } else {
+        AnchorClick::Pass
+    })
+}
+
 static USE_INTERACTION: LazyLock<Box<[OnceLock<bool>]>> = LazyLock::new(|| {
     (0u32..)
         .take_while(|id| BlockKind::is_valid_id(*id))
@@ -535,15 +558,7 @@ fn state_for_placement(
     };
     match attachment {
         Attachment::FaceAttached => {
-            return face_attached_placement(
-                placed,
-                hit,
-                yaw,
-                pitch,
-                pos,
-                replacing_clicked,
-                block_at,
-            );
+            return face_attached_placement(placed, &ctx);
         }
         Attachment::Wire => return circuit::wire_placement(&ctx),
         Attachment::Diode => return circuit::diode_placement(block, &ctx),
@@ -558,68 +573,25 @@ fn state_for_placement(
         Attachment::Snow => return attach::snow_placement(&ctx),
         Attachment::Door => return pairs::door_placement(block, &ctx),
         Attachment::Bed => return pairs::bed_placement(block, &ctx),
-        Attachment::Bell => return bell_placement(placed, face, yaw, pos, block_at),
-        Attachment::Lantern => {
-            return lantern_placement(
-                placed,
-                yaw,
-                pitch,
-                face,
-                pos,
-                replacing_clicked,
-                replaced_state,
-                block_at,
-            );
-        }
+        Attachment::Bell => return bell_placement(placed, &ctx),
+        Attachment::Lantern => return lantern_placement(placed, &ctx),
         Attachment::None => {}
     }
 
     match block {
-        BlockKind::Scaffolding => {
-            return scaffolding_placement(placed, pos, replaced_state, block_at);
-        }
-        BlockKind::PointedDripstone => {
-            return pointed_dripstone_placement(
-                placed,
-                pitch,
-                yaw,
-                pos,
-                replaced_state,
-                secondary_use,
-                block_at,
-            );
-        }
+        BlockKind::Scaffolding => return scaffolding_placement(placed, &ctx),
+        BlockKind::PointedDripstone => return pointed_dripstone_placement(placed, &ctx),
         BlockKind::BrownMushroomBlock | BlockKind::RedMushroomBlock | BlockKind::MushroomStem => {
-            return huge_mushroom_placement(placed, block, pos, block_at);
+            return huge_mushroom_placement(placed, block, &ctx);
         }
-        BlockKind::Ladder => {
-            return ladder_placement(
-                placed,
-                hit,
-                yaw,
-                pitch,
-                pos,
-                replacing_clicked,
-                replaced_state,
-                block_at,
-            );
-        }
+        BlockKind::Ladder => return ladder_placement(placed, &ctx),
         _ if matches!(block, BlockKind::Chest | BlockKind::TrappedChest)
             || COPPER_CHESTS.contains(&block) =>
         {
-            return chest_placement(
-                placed,
-                block,
-                face,
-                yaw,
-                pos,
-                secondary_use,
-                replaced_state,
-                block_at,
-            );
+            return chest_placement(placed, block, &ctx);
         }
         _ if accepts(block, "persistent", "true") => {
-            return leaves_placement(placed, pos, replaced_state, block_at);
+            return leaves_placement(placed, &ctx);
         }
         _ => {}
     }
@@ -760,33 +732,19 @@ fn segment_name(segment: i32) -> &'static str {
     NAMES[(segment & 15) as usize]
 }
 
-#[allow(clippy::too_many_arguments)]
-fn lantern_placement(
-    mut placed: Box<dyn BlockTrait>,
-    yaw: f32,
-    pitch: f32,
-    clicked_face: Direction,
-    pos: BlockPos,
-    replacing_clicked: bool,
-    replaced_state: BlockState,
-    block_at: &dyn Fn(BlockPos) -> Option<BlockState>,
-) -> Option<BlockState> {
-    for direction in nearest_looking_directions(yaw, pitch, clicked_face, replacing_clicked) {
+fn lantern_placement(mut placed: Box<dyn BlockTrait>, ctx: &PlaceContext) -> Option<BlockState> {
+    for direction in ctx.looking() {
         if !matches!(direction, Direction::Up | Direction::Down) {
             continue;
         }
-        let hanging = direction == Direction::Up;
-        let support = if hanging {
-            Direction::Up
-        } else {
-            Direction::Down
-        };
-        let neighbour = pos + support.normal();
-        if !block_at(neighbour).is_some_and(|state| can_support_center(state, support.opposite())) {
+        let neighbour = ctx.pos + direction.normal();
+        if !(ctx.block_at)(neighbour)
+            .is_some_and(|state| can_support_center(state, direction.opposite()))
+        {
             continue;
         }
-        let _ = placed.set_property("hanging", bool_str(hanging));
-        let _ = placed.set_property("waterlogged", bool_str(is_water_source(replaced_state)));
+        let _ = placed.set_property("hanging", bool_str(direction == Direction::Up));
+        let _ = placed.set_property("waterlogged", ctx.waterlogged());
         return Some(placed.as_block_state());
     }
     None
@@ -794,18 +752,16 @@ fn lantern_placement(
 
 fn scaffolding_placement(
     mut placed: Box<dyn BlockTrait>,
-    pos: BlockPos,
-    replaced_state: BlockState,
-    block_at: &dyn Fn(BlockPos) -> Option<BlockState>,
+    ctx: &PlaceContext,
 ) -> Option<BlockState> {
-    let distance = scaffolding_distance(pos, block_at);
-    let below_is_scaffolding = block_at(pos + Direction::Down.normal())
+    let distance = scaffolding_distance(ctx.pos, ctx.block_at);
+    let below_is_scaffolding = (ctx.block_at)(ctx.pos + Direction::Down.normal())
         .is_some_and(|state| state.as_block_kind() == BlockKind::Scaffolding);
     let bottom = distance > 0 && !below_is_scaffolding;
 
     let _ = placed.set_property("distance", DIGITS[distance as usize]);
     let _ = placed.set_property("bottom", bool_str(bottom));
-    let _ = placed.set_property("waterlogged", bool_str(is_water_source(replaced_state)));
+    let _ = placed.set_property("waterlogged", ctx.waterlogged());
     Some(placed.as_block_state())
 }
 
@@ -881,14 +837,10 @@ fn scaffolding_distance(pos: BlockPos, block_at: &dyn Fn(BlockPos) -> Option<Blo
 
 fn pointed_dripstone_placement(
     mut placed: Box<dyn BlockTrait>,
-    pitch: f32,
-    yaw: f32,
-    pos: BlockPos,
-    replaced_state: BlockState,
-    secondary_use: bool,
-    block_at: &dyn Fn(BlockPos) -> Option<BlockState>,
+    ctx: &PlaceContext,
 ) -> Option<BlockState> {
-    let looking = if look_vector(yaw, pitch).y > 0. {
+    let PlaceContext { pos, block_at, .. } = *ctx;
+    let looking = if look_vector(ctx.yaw, ctx.pitch).y > 0. {
         Direction::Up
     } else {
         Direction::Down
@@ -903,10 +855,10 @@ fn pointed_dripstone_placement(
         return None;
     };
 
-    let thickness = dripstone_thickness(pos, tip, !secondary_use, block_at);
+    let thickness = dripstone_thickness(pos, tip, !ctx.secondary_use, block_at);
     let _ = placed.set_property("vertical_direction", direction_name(tip));
     let _ = placed.set_property("thickness", thickness);
-    let _ = placed.set_property("waterlogged", bool_str(is_water_source(replaced_state)));
+    let _ = placed.set_property("waterlogged", ctx.waterlogged());
     Some(placed.as_block_state())
 }
 
@@ -970,64 +922,45 @@ fn dripstone_thickness_of(state: BlockState) -> Option<&'static str> {
 fn huge_mushroom_placement(
     mut placed: Box<dyn BlockTrait>,
     block: BlockKind,
-    pos: BlockPos,
-    block_at: &dyn Fn(BlockPos) -> Option<BlockState>,
+    ctx: &PlaceContext,
 ) -> Option<BlockState> {
     for direction in DIRECTIONS {
-        let same = block_at(pos + direction.normal())
+        let same = (ctx.block_at)(ctx.pos + direction.normal())
             .is_some_and(|neighbour| neighbour.as_block_kind() == block);
         let _ = placed.set_property(direction_name(direction), bool_str(!same));
     }
     Some(placed.as_block_state())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn ladder_placement(
-    mut placed: Box<dyn BlockTrait>,
-    hit: &BlockHitResult,
-    yaw: f32,
-    pitch: f32,
-    pos: BlockPos,
-    replacing_clicked: bool,
-    replaced_state: BlockState,
-    block_at: &dyn Fn(BlockPos) -> Option<BlockState>,
-) -> Option<BlockState> {
-    if !replacing_clicked {
-        let behind = block_at(pos + hit.direction.opposite().normal());
+fn ladder_placement(mut placed: Box<dyn BlockTrait>, ctx: &PlaceContext) -> Option<BlockState> {
+    let clicked = ctx.hit.direction;
+    if !ctx.replacing_clicked {
+        let behind = (ctx.block_at)(ctx.pos + clicked.opposite().normal());
         let chained = behind.is_some_and(|state| {
-            state.as_block_kind() == BlockKind::Ladder
-                && Box::<dyn BlockTrait>::from(state).get_property("facing")
-                    == Some(direction_name(hit.direction))
+            state.as_block_kind() == BlockKind::Ladder && facing_of(state) == Some(clicked)
         });
         if chained {
             return None;
         }
     }
-    for direction in nearest_looking_directions(yaw, pitch, hit.direction, replacing_clicked) {
-        if matches!(direction, Direction::Up | Direction::Down) {
-            continue;
-        }
-        if !can_attach(pos, direction, block_at) {
-            continue;
-        }
-        let _ = placed.set_property("facing", direction_name(direction.opposite()));
-        let _ = placed.set_property("waterlogged", bool_str(is_water_source(replaced_state)));
-        return Some(placed.as_block_state());
-    }
-    None
+    let direction = ctx.first_horizontal(|d| can_attach(ctx.pos, d, ctx.block_at))?;
+    let _ = placed.set_property("facing", direction_name(direction.opposite()));
+    let _ = placed.set_property("waterlogged", ctx.waterlogged());
+    Some(placed.as_block_state())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn chest_placement(
     mut placed: Box<dyn BlockTrait>,
     block: BlockKind,
-    face: Direction,
-    yaw: f32,
-    pos: BlockPos,
-    secondary_use: bool,
-    replaced_state: BlockState,
-    block_at: &dyn Fn(BlockPos) -> Option<BlockState>,
+    ctx: &PlaceContext,
 ) -> Option<BlockState> {
+    let PlaceContext {
+        pos,
+        secondary_use,
+        block_at,
+        ..
+    } = *ctx;
+    let face = ctx.hit.direction;
     let copper = COPPER_CHESTS.contains(&block);
     let partner_facing = |direction: Direction| -> Option<Direction> {
         let state = block_at(pos + direction.normal())?;
@@ -1047,7 +980,7 @@ fn chest_placement(
         direction_from_name(partner.get_property("facing")?)
     };
 
-    let mut facing = player_facing(yaw).opposite();
+    let mut facing = ctx.horizontal().opposite();
     let mut chest_type = "single";
     if !matches!(face, Direction::Up | Direction::Down) && secondary_use {
         if let Some(neighbour) = partner_facing(face.opposite()) {
@@ -1081,25 +1014,17 @@ fn chest_placement(
 
     let _ = placed.set_property("facing", direction_name(facing));
     let _ = placed.set_property("type", chest_type);
-    let _ = placed.set_property("waterlogged", bool_str(is_water_source(replaced_state)));
+    let _ = placed.set_property("waterlogged", ctx.waterlogged());
     Some(placed.as_block_state())
 }
 
-fn leaves_placement(
-    mut placed: Box<dyn BlockTrait>,
-    pos: BlockPos,
-    replaced_state: BlockState,
-    block_at: &dyn Fn(BlockPos) -> Option<BlockState>,
-) -> Option<BlockState> {
+fn leaves_placement(mut placed: Box<dyn BlockTrait>, ctx: &PlaceContext) -> Option<BlockState> {
     let distance = DIRECTIONS
         .iter()
-        .map(|direction| {
-            let neighbour = block_at(pos + direction.normal()).unwrap_or(BlockState::AIR);
-            leaf_distance_at(neighbour) + 1
-        })
+        .map(|direction| leaf_distance_at(ctx.at(ctx.pos + direction.normal())) + 1)
         .fold(7, u32::min);
     let _ = placed.set_property("persistent", "true");
-    let _ = placed.set_property("waterlogged", bool_str(is_water_source(replaced_state)));
+    let _ = placed.set_property("waterlogged", ctx.waterlogged());
     let _ = placed.set_property("distance", DIGITS[distance as usize]);
     Some(placed.as_block_state())
 }
@@ -1192,6 +1117,12 @@ fn substituted_placement(
         }
         _ => None,
     }
+}
+
+pub(crate) fn facing_of(state: BlockState) -> Option<Direction> {
+    Box::<dyn BlockTrait>::from(state)
+        .get_property("facing")
+        .and_then(direction_from_name)
 }
 
 fn bool_str(value: bool) -> &'static str {
@@ -1358,9 +1289,7 @@ fn exceptional_facing(
             let clicked = hit.direction;
             let behind = pos + clicked.opposite().normal();
             let chains = block_at(behind).is_some_and(|state| {
-                state.as_block_kind() == BlockKind::EndRod
-                    && Box::<dyn BlockTrait>::from(state).get_property("facing")
-                        == Some(direction_name(clicked))
+                state.as_block_kind() == BlockKind::EndRod && facing_of(state) == Some(clicked)
             });
             Some(if chains { clicked.opposite() } else { clicked })
         }
@@ -1371,29 +1300,20 @@ fn exceptional_facing(
                     BlockKind::BigDripleaf | BlockKind::BigDripleafStem
                 )
             })
-            .and_then(|below| {
-                Box::<dyn BlockTrait>::from(below)
-                    .get_property("facing")
-                    .and_then(direction_from_name)
-            }),
+            .and_then(facing_of),
         _ => None,
     }
 }
 
 fn face_attached_placement(
     mut placed: Box<dyn BlockTrait>,
-    hit: &BlockHitResult,
-    yaw: f32,
-    pitch: f32,
-    pos: BlockPos,
-    replacing_clicked: bool,
-    block_at: &dyn Fn(BlockPos) -> Option<BlockState>,
+    ctx: &PlaceContext,
 ) -> Option<BlockState> {
     let anywhere = placed.as_block_state().as_block_kind() == BlockKind::Grindstone;
-    for direction in nearest_looking_directions(yaw, pitch, hit.direction, replacing_clicked) {
+    for direction in ctx.looking() {
         let (face, facing) = match direction {
-            Direction::Up => ("ceiling", player_facing(yaw)),
-            Direction::Down => ("floor", player_facing(yaw)),
+            Direction::Up => ("ceiling", ctx.horizontal()),
+            Direction::Down => ("floor", ctx.horizontal()),
             horizontal => ("wall", horizontal.opposite()),
         };
         let connected = match face {
@@ -1401,7 +1321,7 @@ fn face_attached_placement(
             "floor" => Direction::Up,
             _ => facing,
         };
-        if !anywhere && !can_attach(pos, connected.opposite(), block_at) {
+        if !anywhere && !can_attach(ctx.pos, connected.opposite(), ctx.block_at) {
             continue;
         }
         let _ = placed.set_property("face", face);
@@ -1411,13 +1331,9 @@ fn face_attached_placement(
     None
 }
 
-fn bell_placement(
-    mut placed: Box<dyn BlockTrait>,
-    face: Direction,
-    yaw: f32,
-    pos: BlockPos,
-    block_at: &dyn Fn(BlockPos) -> Option<BlockState>,
-) -> Option<BlockState> {
+fn bell_placement(mut placed: Box<dyn BlockTrait>, ctx: &PlaceContext) -> Option<BlockState> {
+    let PlaceContext { pos, block_at, .. } = *ctx;
+    let face = ctx.hit.direction;
     let apply = |placed: &mut Box<dyn BlockTrait>, attachment: &str, facing: Direction| {
         let _ = placed.set_property("attachment", attachment);
         let _ = placed.set_property("facing", direction_name(facing));
@@ -1429,8 +1345,8 @@ fn bell_placement(
         } else {
             "floor"
         };
-        apply(&mut placed, attachment, player_facing(yaw));
-        return bell_survives(pos, attachment, player_facing(yaw), block_at)
+        apply(&mut placed, attachment, ctx.horizontal());
+        return bell_survives(pos, attachment, ctx.horizontal(), block_at)
             .then(|| placed.as_block_state());
     }
 
@@ -1689,6 +1605,63 @@ mod tests {
                 "{block:?}"
             );
         }
+    }
+
+    #[test]
+    fn an_anchor_charges_detonates_and_passes() {
+        let glowstone = Some(ItemKind::Glowstone);
+        let sword = Some(ItemKind::NetheriteSword);
+        let mut state = BlockState::from(BlockKind::RespawnAnchor);
+        assert_eq!(
+            anchor_click(state, true, sword, None),
+            Some(AnchorClick::Pass)
+        );
+        assert!(
+            place(
+                ItemKind::Stone,
+                Direction::Up,
+                1.0,
+                0.0,
+                BlockKind::RespawnAnchor
+            )
+            .is_some()
+        );
+        for _ in 0..4 {
+            let Some(AnchorClick::Charge(next)) = anchor_click(state, true, glowstone, None) else {
+                panic!("{state:?} takes a charge");
+            };
+            assert_ne!(next, state);
+            state = next;
+            assert_eq!(
+                anchor_click(state, true, sword, None),
+                Some(AnchorClick::Detonate)
+            );
+            assert_eq!(
+                anchor_click(state, false, sword, sword),
+                Some(AnchorClick::Pass)
+            );
+        }
+        assert_eq!(
+            anchor_click(state, true, glowstone, None),
+            Some(AnchorClick::Detonate)
+        );
+        let one = match anchor_click(
+            BlockState::from(BlockKind::RespawnAnchor),
+            false,
+            glowstone,
+            glowstone,
+        ) {
+            Some(AnchorClick::Charge(s)) => s,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            anchor_click(one, true, sword, glowstone),
+            Some(AnchorClick::Pass)
+        );
+        assert_eq!(
+            anchor_click(BlockState::from(BlockKind::Stone), true, sword, None),
+            None
+        );
     }
 
     fn place(

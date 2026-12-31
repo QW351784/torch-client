@@ -24,9 +24,13 @@ fn own_uuid() -> u128 {
 
 fn label(mode: Gamemode) -> &'static str {
     match mode {
+        // en: Survival
         Gamemode::Survival => crate::lang::tr!("modmsg.gamemode.survival"),
+        // en: Creative
         Gamemode::Creative => crate::lang::tr!("modmsg.gamemode.creative"),
+        // en: Adventure
         Gamemode::Adventure => crate::lang::tr!("modmsg.gamemode.adventure"),
+        // en: Spectator
         Gamemode::Spectator => crate::lang::tr!("modmsg.gamemode.spectator"),
     }
 }
@@ -67,6 +71,7 @@ pub fn packet(shared: &SharedMutex, packet: &ClientboundGamePacket) {
         super::chat_math::say(
             shared,
             crate::text::YELLOW,
+            // en: %1$s changed gamemode: %2$s -> %3$s
             crate::lang::trf!("modmsg.gamemode.changed", name, label(old), label(new)),
         );
     }

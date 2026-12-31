@@ -22,6 +22,7 @@ const BUTTONS: [(&str, &str); 3] = [
 const LINES: &[(Key, &str, u32)] = &[
     (Key::NONE, "Torch Client", 0xFFFFFF),
     (Key::NONE, "", 0),
+    // en: Free software, licensed under the
     (Key::of("credits.licensed_under"), "", 0xE0E0E0),
     (
         Key::NONE,
@@ -30,6 +31,7 @@ const LINES: &[(Key, &str, u32)] = &[
     ),
     (Key::NONE, "(AGPL-3.0).", 0xE0E0E0),
     (Key::NONE, "", 0),
+    // en: Not affiliated with Mojang or Microsoft.
     (Key::of("credits.disclaimer"), "", 0xA0A0A0),
 ];
 
@@ -40,6 +42,7 @@ const WEBSITE_GAP_Y: f32 = 8.0;
 
 pub fn draw(p: &mut Painter, ctx: &ScreenCtx, parent: Screen) -> Option<Screen> {
     p.text_centered(
+        // en: Credits
         crate::lang::tr!("credits.title"),
         ctx.vw / 2.0,
         LAYOUT.title_y(),
@@ -87,6 +90,7 @@ pub fn draw(p: &mut Painter, ctx: &ScreenCtx, parent: Screen) -> Option<Screen> 
         LAYOUT.footer_y(ctx.vh),
         WIDGET_WIDTH_BIG,
         WIDGET_HEIGHT,
+        // en: Done
         crate::lang::tr!("credits.done"),
     )
     .draw(p, ctx);

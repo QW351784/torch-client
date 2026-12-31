@@ -53,7 +53,9 @@ impl RadialMode {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
+            // en: Hold
             Self::Hold => crate::lang::tr!("gamepad.radial_mode.hold"),
+            // en: Toggle
             Self::Toggle => crate::lang::tr!("gamepad.radial_mode.toggle"),
         }
     }
@@ -87,8 +89,11 @@ impl RadialStick {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
+            // en: Right
             Self::Right => crate::lang::tr!("gamepad.radial_stick.right"),
+            // en: Left
             Self::Left => crate::lang::tr!("gamepad.radial_stick.left"),
+            // en: Either
             Self::Either => crate::lang::tr!("gamepad.radial_stick.either"),
         }
     }
@@ -442,6 +447,7 @@ impl RadialSettings {
             return self.pages.len() - 1;
         }
         let number = self.pages.len() + 1;
+        // en: Page
         let name = format!("{} {number}", crate::lang::tr!("radial.page.new"));
         self.pages.push(RadialPage {
             name,
@@ -858,6 +864,7 @@ pub(crate) fn draw(
     let selected_caption = selected
         .map(|slot| page.slot(slot).caption())
         .filter(|caption| !caption.is_empty())
+        // en: Point the stick at a slot
         .unwrap_or(tr!("radial.none_selected"));
     let selected_caption = p.fit(selected_caption, hub_w - 12.0).into_owned();
     let color = if selected.is_some() { 0xFFE066 } else { 0xA0A0A0 };
@@ -894,8 +901,10 @@ pub(crate) fn draw(
     }
 
     let hint = if cfg.mode == RadialMode::Toggle {
+        // en: South uses · East cancels
         tr!("radial.hint.toggle")
     } else {
+        // en: Release the button to use · East cancels
         tr!("radial.hint.hold")
     };
     let hint_y = (center.y + radius + tile_h + 6.0).min(vh - 12.0);

@@ -48,11 +48,6 @@ pub struct State {
     seed: TextBox,
     tab: usize,
     target_folder: Option<(String, String)>,
-    #[allow(
-        dead_code,
-        reason = "read by the experimental-features confirm, which is not ported"
-    )]
-    recreated: bool,
     error: Option<String>,
 }
 
@@ -64,7 +59,6 @@ impl Default for State {
             seed: TextBox::bordered(EDIT_MAX_LEN, "").plain(),
             tab: GAME_TAB,
             target_folder: None,
-            recreated: false,
             error: None,
         }
     }
@@ -87,7 +81,6 @@ impl State {
         self.name.set_text(&self.settings.name);
         self.name.focus();
         self.seed.set_text(&self.settings.seed);
-        self.recreated = true;
     }
 }
 
@@ -219,6 +212,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     #[cfg(target_os = "android")]
     if st.error.is_none() && super::transfer::importing() {
         p.text_centered(
+            // en: Importing the world...
             crate::lang::tr!("singleplayer.import.working"),
             ctx.vw / 2.0,
             status_y,
@@ -338,6 +332,7 @@ fn game_tab(p: &mut Painter, ctx: &ScreenCtx, st: &mut State, tip: &mut Option<V
                 row,
                 TAB_COLUMN_W,
                 WIDGET_HEIGHT,
+                // en: Import from zip
                 crate::lang::tr!("singleplayer.import.button"),
             )
         };
@@ -578,6 +573,11 @@ fn create_world(state: &mut GuiState) {
     let mut settings = st.settings.clone();
     settings.name = store::java_trim(&st.name.text).to_owned();
     settings.seed.clone_from(&st.seed.text);
+    if store::parse_seed(&settings.seed).is_none() {
+        let mut random = crate::util::javarandom::JavaRandom::time_seeded();
+        let mut part = || i64::from(random.next_int(1 << 30));
+        settings.seed = ((part() << 34) ^ (part() << 17) ^ part()).to_string();
+    }
     let summary = match store::create(&settings, folder_base(&st.name.text)) {
         Ok(summary) => summary,
         Err(e) => {

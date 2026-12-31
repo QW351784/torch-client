@@ -163,6 +163,7 @@ pub(super) struct Runtime {
     epoch: u64,
     parked: Option<u64>,
     queued: Vec<Pending>,
+    container: super::container::Watch,
 }
 
 fn types_password(line: &str) -> bool {
@@ -232,6 +233,7 @@ impl Runtime {
             epoch: 0,
             parked: None,
             queued: Vec::new(),
+            container: Default::default(),
         })
     }
 
@@ -285,11 +287,13 @@ impl Runtime {
             snap,
         );
         old.recycle();
-        self.ctx
-            .game
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .placed = false;
+        {
+            let mut g = self.ctx.game.lock().unwrap_or_else(PoisonError::into_inner);
+            g.placed = false;
+            g.signed = false;
+            g.clicks = 0;
+            g.block_entities = None;
+        }
         self.with_bot(bot, |rt| {
             if bits & RESCAN != 0 {
                 rt.rescan();
@@ -324,6 +328,17 @@ impl Runtime {
                         },
                         |_, _| true,
                     );
+                }
+            }
+            if rt.lists[api::CONTAINEROPEN].is_empty() && rt.lists[api::CONTAINERCLOSE].is_empty() {
+                rt.container = Default::default();
+            } else {
+                let (closed, opened) = rt.container.poll(bot);
+                if let Some(id) = closed {
+                    rt.dispatch(api::CONTAINERCLOSE, |_, e| e.raw_set("id", id), |_, _| true);
+                }
+                if let Some(open) = opened {
+                    rt.dispatch(api::CONTAINEROPEN, |_, e| open.fill(e), |_, _| true);
                 }
             }
             for (name, raw) in &commands {
@@ -474,6 +489,26 @@ impl Runtime {
     pub fn use_item(&mut self, bot: &Client) -> bool {
         self.refresh();
         self.with_bot(bot, |rt| rt.dispatch(api::USE, |_, _| Ok(()), |_, _| true))
+    }
+
+    pub fn sign_open(&mut self, r: &crate::session::SignEditRequest, bot: &Client) -> bool {
+        self.refresh();
+        self.with_bot(bot, |rt| {
+            rt.dispatch(
+                api::SIGNOPEN,
+                |lua, e| {
+                    let lines = lua.create_table()?;
+                    for (i, line) in r.face.replies.iter().enumerate() {
+                        lines.raw_set(i + 1, line.as_str())?;
+                    }
+                    lines.set_readonly(true);
+                    super::game::set_xyz(e, [r.pos.x, r.pos.y, r.pos.z])?;
+                    e.raw_set("front", r.front)?;
+                    e.raw_set("lines", lines)
+                },
+                |_, _| true,
+            )
+        })
     }
 
     fn dispatch(
@@ -657,6 +692,7 @@ impl Runtime {
         }
         self.dispatch(api::LEAVE, |_, _| Ok(()), |_, _| true);
         self.stop_all(true);
+        self.container = Default::default();
         self.parked = Some(self.epoch);
         WANTS.fetch_or(RESCAN, Relaxed);
     }
@@ -701,6 +737,8 @@ impl Runtime {
             self.call(k, DISABLE, e);
         }
         super::render::drop_owner(k);
+        crate::renderer::hand_clips::bind(k, None);
+        super::image::drop_owner(k);
         super::ghost::drop_owner(k);
         super::build::drop_owner(k);
     }
@@ -717,6 +755,8 @@ impl Runtime {
         game::close_ui_of(k);
         game::release_scroll(k);
         super::render::drop_owner(k);
+        crate::renderer::hand_clips::bind(k, None);
+        super::image::drop_owner(k);
         super::ghost::drop_owner(k);
         super::build::drop_owner(k);
     }
@@ -852,7 +892,7 @@ impl Runtime {
         let lua = &self.apis[live.api];
         let ctx = &lua.ctx;
         ctx.current.store(k, Relaxed);
-        ctx.arm();
+        ctx.arm(k);
         let result = lua.xpcall.call::<(bool, Value)>((f, &lua.msgh, &live.m, e));
         ctx.disarm();
         ctx.current.store(NONE, Relaxed);

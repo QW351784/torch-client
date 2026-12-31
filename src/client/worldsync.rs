@@ -15,6 +15,8 @@ use crate::session::SharedMutex;
 use crate::{CHUNK_Q, SHARED, blockentities, lighting};
 
 pub(crate) fn install_block_change_hook() {
+    use azalea_registry::builtin::BlockKind;
+
     crate::play::interaction::install_local_break_hook();
     let hook_installed =
         azalea_world::block_change::set_block_change_hook(Box::new(|pos, old, new| {
@@ -30,8 +32,6 @@ pub(crate) fn install_block_change_hook() {
                 crate::modules::script::ghost::block_changed(pos.x, pos.y, pos.z);
                 crate::modules::script::block_changed(pos.x, pos.z);
             }
-            #[cfg(feature = "render_lod")]
-            crate::client::lod::note_column(pos.x >> 4, pos.z >> 4);
             let (Some(world), Some(q)) = (current_world().lock().unwrap().clone(), CHUNK_Q.get())
             else {
                 return;
@@ -53,6 +53,7 @@ pub(crate) fn install_block_change_hook() {
                 && let Some(shared) = SHARED.get()
                 && let Ok(mut s) = shared.try_lock()
                 && crate::play::interaction::take_local_break(pos)
+                && !matches!(old.as_block_kind(), BlockKind::Fire | BlockKind::SoulFire)
             {
                 crate::session::push_particle_emit(
                     &mut s.session.particle_emits,
@@ -78,7 +79,6 @@ global! {
 pub(crate) fn light_map() -> Arc<parking_lot::RwLock<lighting::LightMap>>
 }
 
-#[cfg(any(feature = "audio", lua_mods))]
 pub(crate) fn light_at(x: i32, y: i32, z: i32) -> Option<(u8, u8)> {
     let map = light_map().read();
     map.is_lit(lighting::SectionPos::of_block(x, y, z).column())
@@ -675,7 +675,7 @@ pub(crate) fn bump_chunk_generation() {
     CHUNK_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
-const NEIGHBOURS: [(i32, i32); 8] = [
+pub(super) const NEIGHBOURS: [(i32, i32); 8] = [
     (-1, 0),
     (1, 0),
     (0, -1),
@@ -950,6 +950,7 @@ pub(crate) fn note_chunk_received(
     crate::diag::on_chunk_received();
     crate::modules::seed_xray::chunk_arrived();
     crate::modules::basefinder::chunk_arrived();
+    crate::modules::esp::column_changed(cx, cz);
     #[cfg(feature = "seed_cracker")]
     crate::modules::seed_cracker::chunk_arrived();
     bump_chunk_generation();
@@ -959,14 +960,14 @@ pub(crate) fn note_chunk_received(
         crate::modules::script::chunk_arrived(cx, cz);
     }
     log_debug!("chunks", "received column {cx},{cz}");
-    #[cfg(feature = "render_lod")]
-    crate::client::lod::note_column(cx, cz);
     note_arrival(cx, cz);
+    #[cfg(all(feature = "render_lod", not(target_arch = "wasm32")))]
+    crate::client::lod_disk::arrived((cx, cz));
     let mut received = received_chunks().lock().unwrap();
     let resent = !received.insert((cx, cz));
     let mut meshed = meshed_chunks().lock().unwrap();
     #[cfg(feature = "render_lod")]
-    if crate::client::lod::cache::reclaim(cx, cz) {
+    if crate::client::chunk_cache::reclaim(cx, cz) {
         meshed.remove(&(cx, cz));
     }
     let resend = resent && meshed.contains(&(cx, cz));
@@ -988,6 +989,20 @@ pub(crate) fn note_chunk_received(
     );
     if resend_ready {
         ready.push(lighting::ColumnPos { x: cx, z: cz });
+        if matches!(arrival, Arrival::Packet(_)) && crate::renderer::biome_blend_enabled() {
+            for (dx, dz) in NEIGHBOURS {
+                let col = lighting::ColumnPos {
+                    x: cx + dx,
+                    z: cz + dz,
+                };
+                if meshed.contains(&(col.x, col.z))
+                    && !ready.contains(&col)
+                    && surrounded(|c| received.contains(&c), col.x, col.z)
+                {
+                    ready.push(col);
+                }
+            }
+        }
     }
     if let Some(waiting) = waiting.as_mut() {
         for col in &ready {
@@ -1036,10 +1051,6 @@ pub(crate) fn note_biomes_changed(
         return;
     }
     bump_chunk_generation();
-    #[cfg(feature = "render_lod")]
-    for data in &loaded {
-        crate::client::lod::note_column(data.pos.x, data.pos.z);
-    }
     if crate::client::mesh_worker::forward_biomes(&world.shared, &loaded) {
         return;
     }
@@ -1091,11 +1102,7 @@ pub(crate) fn reload_all_chunks(bot: &Client, shared: &SharedMutex) {
     }
     {
         let mut s = shared.lock().unwrap();
-        s.session.clear_chunks = true;
-        s.session.pending_chunks.clear();
-        s.session.pending_edits.clear();
-        s.session.meshed_columns.cleared();
-        s.session.unloaded_chunks.clear();
+        s.session.drop_meshes();
     }
     if !crate::client::mesh_worker::forward_reset_light() {
         send_light(lighting::LightJob::Reset);
@@ -1138,6 +1145,7 @@ pub(crate) fn forget_chunk(
     cz: i32,
 ) {
     blockentities::feed::on_forget_chunk(cx, cz);
+    crate::modules::esp::column_changed(cx, cz);
     bump_chunk_generation();
     received_chunks().lock().unwrap().remove(&(cx, cz));
     meshed_chunks().lock().unwrap().remove(&(cx, cz));
@@ -1192,7 +1200,8 @@ pub(crate) fn mesh_job_lost(
         epoch,
         attempt,
     } = job;
-    if column_kept_by_lod(cx, cz) {
+    #[cfg(feature = "render_lod")]
+    if crate::client::chunk_cache::is_cached(cx, cz) {
         return;
     }
     let present = world
@@ -1259,7 +1268,8 @@ pub(crate) fn mesh_worker_lost(cx: i32, cz: i32) {
     let Some(world) = current_world().lock().unwrap().clone() else {
         return;
     };
-    if column_kept_by_lod(cx, cz) {
+    #[cfg(feature = "render_lod")]
+    if crate::client::chunk_cache::is_cached(cx, cz) {
         return;
     }
     let present = world
@@ -1316,16 +1326,6 @@ pub(crate) fn mesh_worker_lost(cx: i32, cz: i32) {
     }
 }
 
-#[cfg(feature = "render_lod")]
-pub(crate) fn column_kept_by_lod(cx: i32, cz: i32) -> bool {
-    crate::client::lod::cache::is_cached(cx, cz)
-}
-
-#[cfg(not(feature = "render_lod"))]
-pub(crate) fn column_kept_by_lod(_cx: i32, _cz: i32) -> bool {
-    false
-}
-
 pub(crate) fn drop_maps(shared: &SharedMutex) {
     reset_maps();
     let mut s = shared.lock().unwrap();
@@ -1353,15 +1353,11 @@ pub(crate) fn reset_level(world: &azalea::local_player::WorldHolder, shared: &Sh
     }
     blockentities::feed::reset();
     #[cfg(feature = "render_lod")]
-    crate::client::lod::reset();
+    crate::client::chunk_cache::reset(shared);
     let mut s = shared.lock().unwrap();
     s.session.block_entities = Default::default();
     s.session.block_entities_version = s.session.block_entities_version.wrapping_add(1);
-    s.session.clear_chunks = true;
-    s.session.pending_chunks.clear();
-    s.session.pending_edits.clear();
-    s.session.meshed_columns.cleared();
-    s.session.unloaded_chunks.clear();
+    s.session.drop_meshes();
 }
 
 pub(crate) fn set_dimension(
@@ -1383,6 +1379,8 @@ pub(crate) fn set_dimension(
     crate::modules::seed_xray::spawned(common.seed);
     crate::modules::sound_esp::spawned(&common.dimension.to_string());
     crate::modules::basefinder::spawned(&common.dimension.to_string());
+    #[cfg(all(feature = "render_lod", not(target_arch = "wasm32")))]
+    crate::client::lod_disk::spawned(common.dimension.to_string(), common.seed);
     #[cfg(feature = "world_download")]
     crate::modules::world_download::spawned(&common.dimension.to_string());
 }

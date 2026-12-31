@@ -10,6 +10,21 @@ pub(super) use native::{Rx, Socket, Tx};
 #[cfg(target_arch = "wasm32")]
 pub(super) use web::{Rx, Socket, Tx};
 
+impl Socket {
+    pub(super) async fn connect_within(
+        url: &str,
+        limit: std::time::Duration,
+    ) -> eyre::Result<Self> {
+        match crate::platform::time::timeout(limit, Socket::connect(url)).await {
+            Ok(socket) => socket,
+            Err(()) => Err(eyre::eyre!(
+                "no websocket handshake from {url} within {} seconds",
+                limit.as_secs()
+            )),
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use futures_util::{
@@ -282,12 +297,12 @@ mod web {
             let sender = sender.clone();
             Closure::<dyn FnMut(web_sys::CloseEvent)>::new(move |e: web_sys::CloseEvent| {
                 let reason = e.reason();
-                let reason = if reason.is_empty() {
-                    format!("code {}", e.code())
-                } else {
-                    format!("{reason} ({})", e.code())
+                let reason = match (reason.is_empty(), e.code()) {
+                    (true, 1005 | 1006) => None,
+                    (true, code) => Some(format!("code {code}")),
+                    (false, code) => Some(format!("{reason} ({code})")),
                 };
-                let _ = sender.send(Event::Frame(Frame::Close(Some(reason))));
+                let _ = sender.send(Event::Frame(Frame::Close(reason)));
             })
         };
         let error = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {

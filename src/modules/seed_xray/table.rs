@@ -46,15 +46,25 @@ impl Kind {
 
     pub const fn shown(self) -> Key {
         match self {
+            // en: Coal
             Kind::Coal => const { Key::of("lists.ores.coal") },
+            // en: Iron
             Kind::Iron => const { Key::of("lists.ores.iron") },
+            // en: Gold
             Kind::Gold => const { Key::of("lists.ores.gold") },
+            // en: Redstone
             Kind::Redstone => const { Key::of("lists.ores.redstone") },
+            // en: Diamond
             Kind::Diamond => const { Key::of("lists.ores.diamond") },
+            // en: Lapis
             Kind::Lapis => const { Key::of("lists.ores.lapis") },
+            // en: Copper
             Kind::Copper => const { Key::of("lists.ores.copper") },
+            // en: Emerald
             Kind::Emerald => const { Key::of("lists.ores.emerald") },
+            // en: Quartz
             Kind::Quartz => const { Key::of("lists.ores.quartz") },
+            // en: Ancient Debris
             Kind::Debris => const { Key::of("lists.ores.debris") },
         }
     }

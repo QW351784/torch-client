@@ -4,6 +4,7 @@ use crate::gui::{GuiState, Screen, ScreenCtx};
 use crate::lang::Key;
 use crate::text::LINE_HEIGHT;
 
+// en: Networking
 const TITLE: Key = Key::of("networking.title");
 const MAX_W: f32 = 300.0;
 const ENTRY_GAP: f32 = 6.0;
@@ -39,14 +40,25 @@ fn entries() -> Vec<Entry> {
     let mut out = Vec::new();
 
     out.push(Entry {
+        // en: The server you join
         hosts: const { &[Host::Described(Key::of("networking.host.server"))] },
+        // en: The address you typed or picked.
         reason: Key::of("networking.server"),
+    });
+
+    #[cfg(voice_chat)]
+    out.push(Entry {
+        // en: The voice server
+        hosts: const { &[Host::Described(Key::of("networking.host.voice"))] },
+        // en: Voice chat, when it is on. The server you join picks it.
+        reason: Key::of("networking.voice"),
     });
 
     #[cfg(feature = "online_mode")]
     {
         out.push(Entry {
             hosts: const { &[Host::Name("login.live.com")] },
+            // en: Microsoft sign-in.
             reason: Key::of("networking.microsoft"),
         });
         out.push(Entry {
@@ -56,21 +68,32 @@ fn entries() -> Vec<Entry> {
                     Host::Name("xsts.auth.xboxlive.com"),
                 ]
             },
+            // en: Xbox Live sign-in.
             reason: Key::of("networking.xbox"),
         });
         out.push(Entry {
             hosts: const { &[Host::Name("api.minecraftservices.com")] },
+            // en: Profile, chat keys, ban check, name lookups.
             reason: Key::of("networking.minecraftservices"),
         });
         out.push(Entry {
             hosts: const { &[Host::Name("sessionserver.mojang.com")] },
+            // en: Online-mode joins and player profiles.
             reason: Key::of("networking.sessionserver"),
         });
     }
 
+    #[cfg(all(singleplayer, not(any(target_arch = "wasm32", target_os = "android"))))]
+    out.push(Entry {
+        hosts: const { &[Host::Name("sessionserver.mojang.com")] },
+        // en: Checks who joins a world you open to LAN.
+        reason: Key::of("networking.lan_session"),
+    });
+
     #[cfg(all(feature = "skins", not(target_arch = "wasm32")))]
     out.push(Entry {
         hosts: const { &[Host::Name("textures.minecraft.net")] },
+        // en: Skins and capes, cached after the first download.
         reason: Key::of("networking.textures"),
     });
 
@@ -78,14 +101,17 @@ fn entries() -> Vec<Entry> {
     {
         out.push(Entry {
             hosts: const { &[Host::Name("piston-meta.mojang.com")] },
+            // en: Version list and asset index.
             reason: Key::of("networking.piston_meta"),
         });
         out.push(Entry {
             hosts: const { &[Host::Name("piston-data.mojang.com")] },
+            // en: The game files, downloaded once.
             reason: Key::of("networking.piston_data"),
         });
         out.push(Entry {
             hosts: const { &[Host::Name("resources.download.minecraft.net")] },
+            // en: Sounds and languages.
             reason: Key::of("networking.resources"),
         });
     }
@@ -93,24 +119,28 @@ fn entries() -> Vec<Entry> {
     #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
     out.push(Entry {
         hosts: const { &[Host::Name("getstuff.xpncvr.workers.dev")] },
+        // en: Cors proxy for Mojang's assets.
         reason: Key::of("networking.asset_proxy"),
     });
 
     #[cfg(all(feature = "mobile_ui", feature = "asset_download"))]
     out.push(Entry {
         hosts: const { &[Host::Name("raw.githubusercontent.com")] },
+        // en: Bedrock touch buttons, hash checked.
         reason: Key::of("networking.bedrock_art"),
     });
 
     #[cfg(all(feature = "update_checker", not(target_arch = "wasm32")))]
     out.push(Entry {
         hosts: const { &[Host::Name("api.github.com")] },
+        // en: Daily update check, if allowed.
         reason: Key::of("networking.update_check"),
     });
 
     #[cfg(self_update)]
     out.push(Entry {
         hosts: const { &[Host::Name("github.com")] },
+        // en: Updates you accept, SHA-256 checked.
         reason: Key::of("networking.self_update"),
     });
 
@@ -122,12 +152,14 @@ fn entries() -> Vec<Entry> {
                 Host::Name("cdn.modrinth.com"),
             ]
         },
+        // en: Explore Packs: search and downloads.
         reason: Key::of("networking.modrinth"),
     });
 
     #[cfg(feature = "lua_mods")]
     out.push(Entry {
         hosts: const { &[Host::Name("torchclient.com")] },
+        // en: The Mods tab's Explore fetches the mod list and mods.
         reason: Key::of("networking.mods"),
     });
 
@@ -141,22 +173,28 @@ fn entries() -> Vec<Entry> {
                     Host::Name("wisp.mercurywork.shop"),
                 ]
             },
+            // en: The selected proxy, for java:// joins and sign-in.
             reason: Key::of("networking.proxies"),
         });
         out.push(Entry {
             hosts: const { &[Host::Name("cloudflare-dns.com")] },
+            // en: Server SRV lookups.
             reason: Key::of("networking.dns"),
         });
     }
 
     #[cfg(all(target_arch = "wasm32", feature = "singleplayer"))]
     out.push(Entry {
+        // en: The site this page came from
         hosts: const { &[Host::Described(Key::of("networking.host.page"))] },
+        // en: The singleplayer world module.
         reason: Key::of("networking.singleplayer"),
     });
 
     out.push(Entry {
+        // en: A server's resource pack address
         hosts: const { &[Host::Described(Key::of("networking.host.server_pack"))] },
+        // en: Only if you accept it or the server is set to Enabled.
         reason: Key::of("networking.server_pack"),
     });
 

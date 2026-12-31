@@ -340,6 +340,22 @@ fn report_event_load() {
     );
 }
 
+static LEAVING_SINCE_MS: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(not(target_arch = "wasm32"))]
+const LEAVE_WITHIN: Duration = Duration::from_secs(1);
+
+pub fn note_leaving() {
+    let _ =
+        LEAVING_SINCE_MS.compare_exchange(0, now_ms().max(1), Ordering::Relaxed, Ordering::Relaxed);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn leave_overdue() -> bool {
+    let since = LEAVING_SINCE_MS.load(Ordering::Relaxed);
+    since != 0 && now_ms().saturating_sub(since) > LEAVE_WITHIN.as_millis() as u64
+}
+
 pub fn force_disconnect_pending() -> bool {
     FORCE_DISCONNECT.load(Ordering::Relaxed)
 }
@@ -447,6 +463,8 @@ fn start_watchdog_thread() {
             start_deadlock_detector();
             let mut failed_teardowns: u32 = 0;
             let mut passes: u32 = 0;
+            #[cfg(target_os = "android")]
+            let mut hidden = false;
             loop {
                 park_until_watching();
                 std::thread::sleep(WATCHDOG_INTERVAL);
@@ -454,6 +472,20 @@ fn start_watchdog_thread() {
                 passes += 1;
                 if passes.is_multiple_of(TRIM_EVERY) {
                     crate::diag::alloc::trim();
+                }
+                #[cfg(target_os = "android")]
+                {
+                    if passes.is_multiple_of(MEMORY_EVERY) {
+                        super::runtime::log_memory();
+                    }
+                    let now = crate::platform::notify::backgrounded();
+                    if now && !hidden {
+                        crate::diag::alloc::purge();
+                    }
+                    hidden = now;
+                }
+                if leave_overdue() {
+                    FORCE_DISCONNECT.store(true, Ordering::Relaxed);
                 }
                 if force_disconnect_pending() {
                     if crate::client::bot::force_disconnect() {
@@ -496,6 +528,7 @@ static WAKE: parking_lot::Condvar = parking_lot::Condvar::new();
 
 pub fn set_watching(on: bool) {
     clear_force_disconnect();
+    LEAVING_SINCE_MS.store(0, Ordering::Relaxed);
     *WATCHING.lock() = on;
     WAKE.notify_all();
 }
@@ -516,6 +549,9 @@ fn park_until_watching() {
 const WATCHDOG_INTERVAL: Duration = Duration::from_millis(500);
 
 const TRIM_EVERY: u32 = 16;
+
+#[cfg(target_os = "android")]
+const MEMORY_EVERY: u32 = 60;
 
 #[cfg(feature = "deadlock-detection")]
 fn start_deadlock_detector() {

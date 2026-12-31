@@ -2,12 +2,13 @@ use crate::platform::time::unix_ms;
 use crate::{log_debug, log_info};
 use azalea::client_chat::ChatPacket;
 use azalea::{Client, FormattedText};
+use azalea_chat::translatable_component::PrimitiveOrComponent;
 use azalea_core::bitset::JavaBitSet;
 use azalea_protocol::packets::game::c_player_chat::{ClientboundPlayerChat, FilterMask};
 use azalea_registry::identifier::Identifier;
 
 use crate::client::chat_text;
-use crate::session::{ChatEntry, ChatTag, SharedMutex};
+use crate::session::{ChatEntry, ChatFrom, ChatTag, SharedMutex};
 
 const CHAT_DISABLED_KEYS: &[(&str, &str, bool)] = &[
     (
@@ -47,11 +48,33 @@ const CHAT_DISABLED_KEYS: &[(&str, &str, bool)] = &[
     ),
 ];
 
+fn quiet(bot: &Client, m: &ChatPacket) -> bool {
+    match m {
+        ChatPacket::Player(p) => {
+            p.chat_type.name.to_string() == crate::client::bot::username()
+                || bot
+                    .component::<azalea::player::GameProfileComponent>()
+                    .is_ok_and(|profile| profile.0.uuid == p.sender)
+        }
+        ChatPacket::System(p) => match &p.content {
+            FormattedText::Translatable(t) => {
+                ["death.", "multiplayer.player.", "chat.type.advancement."]
+                    .iter()
+                    .any(|start| t.key.starts_with(*start))
+            }
+            _ => false,
+        },
+        ChatPacket::Disguised(_) => false,
+    }
+}
+
 pub(crate) fn handle_chat(bot: &Client, shared: &SharedMutex, m: ChatPacket) {
-    if let (Some(sender), msg) = m.split_sender_and_content() {
-        log_info!("chat", "<{sender}> {msg}");
-    } else {
-        log_info!("chat", "{}", m.content());
+    if !matches!(&m, ChatPacket::System(p) if p.overlay) {
+        if let (Some(sender), msg) = m.split_sender_and_content() {
+            log_info!("chat", "<{sender}> {msg}");
+        } else {
+            log_info!("chat", "{}", m.content());
+        }
     }
 
     if let ChatPacket::Player(p) = &m {
@@ -97,6 +120,12 @@ pub(crate) fn handle_chat(bot: &Client, shared: &SharedMutex, m: ChatPacket) {
     if !matches!(&m, ChatPacket::Player(_)) {
         crate::modules::login_manager::received(shared, &decorated.to_string());
     }
+    if let FormattedText::Translatable(t) = &decorated
+        && t.key == "commands.message.display.incoming"
+        && let Some(name) = t.args.first()
+    {
+        crate::modules::anti_afk::whispered(&name.to_string());
+    }
 
     let mut send_error: Option<String> = None;
     let mut signature_wanted = false;
@@ -109,6 +138,12 @@ pub(crate) fn handle_chat(bot: &Client, shared: &SharedMutex, m: ChatPacket) {
                 let spans = chat_text::to_spans(&decorated);
                 shared.lock().unwrap().session.set_action_bar(spans);
                 return;
+            }
+            if let FormattedText::Translatable(t) = &p.content
+                && t.key.starts_with("multiplayer.player.joined")
+                && let Some(PrimitiveOrComponent::FormattedText(name)) = t.args.first()
+            {
+                crate::modules::name_protect::online(&[chat_text::to_plain(name)]);
             }
             if let FormattedText::Translatable(t) = &p.content
                 && let Some((_, text, wanted)) =
@@ -148,6 +183,12 @@ pub(crate) fn handle_chat(bot: &Client, shared: &SharedMutex, m: ChatPacket) {
 
     #[cfg(target_arch = "wasm32")]
     crate::client::chat_trace::received(&spans.iter().map(|s| s.text.as_str()).collect::<String>());
+    let mentions = crate::modules::better_chat::Opts::now().mentions;
+    let from = if mentions && quiet(bot, &m) {
+        ChatFrom::Quiet
+    } else {
+        ChatFrom::Server
+    };
     let mut s = shared.lock().unwrap();
 
     if shown {
@@ -156,6 +197,8 @@ pub(crate) fn handle_chat(bot: &Client, shared: &SharedMutex, m: ChatPacket) {
             events,
             tag,
             original,
+            from,
+            mention: false,
         });
     }
     if send_error.is_some() {

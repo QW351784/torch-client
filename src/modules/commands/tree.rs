@@ -127,8 +127,10 @@ fn value_nodes(b: &mut B, kind: Kind) -> Vec<usize> {
         }
         Kind::Slider { .. } => {
             let number = BrigadierParser::Double(BrigadierNumber::new(None, None));
+            // en: value
             vec![b.arg(tr!("commands.arg.value"), number, true, vec![])]
         }
+        // en: low..high
         Kind::Range { .. } => vec![b.arg(tr!("commands.arg.range"), greedy(), true, vec![])],
         Kind::Enum { options, keys, .. } => {
             let mut out = Vec::new();
@@ -137,9 +139,11 @@ fn value_nodes(b: &mut B, kind: Kind) -> Vec<usize> {
             }
             out
         }
+        // en: text
         Kind::Text { .. } => vec![b.arg(tr!("commands.arg.text"), greedy(), true, vec![])],
         Kind::Key { .. } => {
             let none = b.lit("none", true, vec![]);
+            // en: key
             vec![none, b.arg(tr!("commands.arg.key"), word(), true, vec![])]
         }
         Kind::List { .. } | Kind::Button { .. } => Vec::new(),
@@ -158,6 +162,8 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
             for m in &modules {
                 out.extend(b.named(m.name, m.label(), true, &[]));
             }
+            let off = b.lits(["off"], true, &[]);
+            out.push(b.lit("all", false, off));
             (false, out)
         }
         Shape::Set | Shape::Get => {
@@ -181,6 +187,7 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
         }
         Shape::Bind => {
             let none = b.lit("none", true, vec![]);
+            // en: key
             let key = b.arg(tr!("commands.arg.key"), word(), true, vec![]);
             let mut out = Vec::with_capacity(modules.len());
             for m in &modules {
@@ -188,19 +195,33 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
             }
             (false, out)
         }
-        Shape::Profile => {
+        Shape::Mode => {
             let mut out = Vec::new();
             for mode in Mode::ALL {
                 out.extend(b.named(Mode::NAMES[mode as usize], mode.label(), true, &[]));
             }
             (true, out)
         }
+        Shape::Profile => {
+            use crate::modules::profiles;
+            let names = profiles::list();
+            let mut out = b.lits(
+                std::iter::once(profiles::DEFAULT).chain(names.iter().map(String::as_str)),
+                true,
+                &[],
+            );
+            // en: name
+            out.push(b.arg(tr!("commands.arg.name"), greedy(), true, vec![]));
+            (true, out)
+        }
         Shape::Word => (
             true,
+            // en: text
             vec![b.arg(tr!("commands.arg.text"), greedy(), true, vec![])],
         ),
         Shape::Rest => (
             false,
+            // en: text
             vec![b.arg(tr!("commands.arg.text"), greedy(), true, vec![])],
         ),
         Shape::Goto => {
@@ -214,6 +235,7 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
         Shape::Follow => (
             true,
             vec![b.arg(
+                // en: player
                 tr!("commands.arg.player"),
                 BrigadierParser::GameProfile,
                 true,
@@ -238,13 +260,16 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
             let mut out = b.lits(names.iter().map(String::as_str), true, &[]);
             out.extend(b.lits(["lodestone", "cancel"], true, &[]));
             let clear = b.lit("clear", true, vec![]);
+            // en: seed
             let value = b.arg(tr!("commands.arg.seed"), greedy(), true, vec![]);
             out.push(b.lit("seed", true, vec![clear, value]));
+            // en: structure
             out.push(b.arg(tr!("commands.arg.structure"), greedy(), true, vec![]));
             (false, out)
         }
         Shape::Friend => {
             let player = b.arg(
+                // en: player
                 tr!("commands.arg.player"),
                 BrigadierParser::GameProfile,
                 true,
@@ -255,9 +280,11 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
             (true, out)
         }
         Shape::FakePlayer => {
+            // en: name
             let new = b.arg(tr!("commands.arg.name"), word(), true, vec![]);
             let mut out = b.lits(["spawn"], true, &[new]);
             let who = NodeKind::Argument {
+                // en: name
                 name: tr!("commands.arg.name").to_string(),
                 parser: word(),
                 provider: Provider::FakePlayers,
@@ -265,9 +292,11 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
             let who = b.add(who, true, vec![]);
             out.extend(b.lits(["remove", "here", "closer", "freecam"], true, &[who]));
             out.push(b.lit("list", true, vec![]));
+            // en: name
             let to = b.arg(tr!("commands.arg.name"), word(), true, vec![who]);
             out.push(b.lit("name", false, vec![to]));
             let hp = b.arg(
+                // en: value
                 tr!("commands.arg.value"),
                 BrigadierParser::Double(BrigadierNumber::new(Some(1.0), Some(1024.0))),
                 true,
@@ -275,12 +304,14 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
             );
             out.push(b.lit("hp", false, vec![hp]));
             let totems = b.arg(
+                // en: count
                 tr!("commands.arg.count"),
                 BrigadierParser::Integer(BrigadierNumber::new(Some(0), None)),
                 true,
                 vec![who],
             );
             out.push(b.lit("totems", false, vec![totems]));
+            // en: value
             let item = b.arg(tr!("commands.arg.value"), word(), true, vec![who]);
             out.push(b.lit("hold", false, vec![item]));
             let armor = b.lits(
@@ -322,9 +353,11 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
             names.dedup();
             names.retain(|n| n != "stop");
             let whole = BrigadierParser::Integer(BrigadierNumber::new(Some(1), None));
+            // en: count
             let count = b.arg(tr!("commands.arg.count"), whole, true, vec![]);
             let mut out = b.lits(names.iter().map(String::as_str), true, &[count]);
             out.push(b.lit("stop", true, vec![]));
+            // en: name
             out.push(b.arg(tr!("commands.arg.name"), greedy(), true, vec![]));
             (true, out)
         }
@@ -332,10 +365,12 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
             use crate::modules::items::LIST;
             let mut out = vec![b.lit("all", true, vec![])];
             out.extend(b.lits((0..LIST.count()).map(|i| LIST.label(i)), true, &[]));
+            // en: name
             out.push(b.arg(tr!("commands.arg.name"), greedy(), true, vec![]));
             (false, out)
         }
         Shape::Login => {
+            // en: text
             let password = b.arg(tr!("commands.arg.text"), greedy(), true, vec![]);
             let mut out = b.lits(["add"], false, &[password]);
             let all = b.lits(["all"], true, &[]);
@@ -361,14 +396,17 @@ fn builtin_children(b: &mut B, shape: Shape, table: &Table) -> (bool, Vec<usize>
                         .map_or(s.clone(), str::to_string)
                 })
                 .collect();
+            // en: component
             let component = b.arg(tr!("commands.arg.component"), greedy(), true, vec![]);
             let mut kinds = b.lits(names.iter().map(String::as_str), true, &[]);
             kinds.push(component);
             let remove = b.lit("remove", false, kinds);
+            // en: components
             let list = b.arg(tr!("commands.arg.components"), greedy(), true, vec![]);
             let mut out = b.lits(["add", "set"], false, &[list]);
             out.extend(b.lits(["get", "copy"], true, &[]));
             let stack = BrigadierParser::Integer(BrigadierNumber::new(Some(1), Some(99)));
+            // en: count
             let count = b.arg(tr!("commands.arg.count"), stack, true, vec![]);
             out.push(b.lit("count", false, vec![count]));
             out.push(remove);

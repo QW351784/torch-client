@@ -118,8 +118,11 @@ fn bedrock_news(c: &Cracker, heard: &mut Heard, out: &mut Vec<Out>) {
 
 pub fn band_name(band: Band) -> &'static str {
     match band {
+        // en: Nether floor
         Band::NetherFloor => crate::lang::tr!("seed_cracker.band.nether_floor"),
+        // en: Nether roof
         Band::NetherRoof => crate::lang::tr!("seed_cracker.band.nether_roof"),
+        // en: Overworld floor
         Band::OverworldFloor => crate::lang::tr!("seed_cracker.band.overworld_floor"),
     }
 }
@@ -127,6 +130,7 @@ pub fn band_name(band: Band) -> &'static str {
 pub fn bedrock_progress(band: Band, cells: [usize; 3]) -> String {
     match band {
         Band::NetherFloor | Band::NetherRoof => {
+            // en: Bedrock: floor %s/%s, roof %s/%s
             crate::lang::trf!(
                 "seed_cracker.hud.bedrock_nether",
                 cells[0],
@@ -135,6 +139,7 @@ pub fn bedrock_progress(band: Band, cells: [usize; 3]) -> String {
                 BEDROCK_TARGET
             )
         }
+        // en: Bedrock: %s/%s
         Band::OverworldFloor => crate::lang::trf!(
             "seed_cracker.hud.bedrock_overworld",
             cells[2],
@@ -151,11 +156,13 @@ pub fn hint_text(hint: Option<BedrockNeed>, cells: [usize; 3]) -> Option<String>
         BedrockNeed::VisitNether if here == Dimension::Nether => {
             bedrock_progress(Band::NetherFloor, cells)
         }
+        // en: Visit the Nether for bedrock
         BedrockNeed::VisitNether => crate::lang::tr!("seed_cracker.hud.visit_nether").to_string(),
         BedrockNeed::VisitOverworld if here == Dimension::Overworld => {
             bedrock_progress(Band::OverworldFloor, cells)
         }
         BedrockNeed::VisitOverworld => {
+            // en: Go to the Overworld to finish the seed
             crate::lang::tr!("seed_cracker.hud.visit_overworld").to_string()
         }
     })
@@ -173,18 +180,27 @@ fn mode_name(mode: Mode) -> &'static str {
 
 pub fn stage_name(stage: Stage) -> &'static str {
     match stage {
+        // en: waiting for more sightings
         Stage::Idle => crate::lang::tr!("seed_cracker.stage.idle"),
+        // en: matching bedrock
         Stage::Bedrock => crate::lang::tr!("seed_cracker.stage.bedrock"),
+        // en: lifting, low 19 bits
         Stage::LiftLow => crate::lang::tr!("seed_cracker.stage.lift_low"),
+        // en: lifting, high 29 bits
         Stage::LiftHigh => crate::lang::tr!("seed_cracker.stage.lift_high"),
+        // en: searching under the pillar seeds
         Stage::Pillars => crate::lang::tr!("seed_cracker.stage.pillars"),
+        // en: matching the server's hashed seed
         Stage::WorldByHash => crate::lang::tr!("seed_cracker.stage.world_by_hash"),
+        // en: matching decorations
         Stage::WorldByDecorators => crate::lang::tr!("seed_cracker.stage.world_by_decorators"),
+        // en: done
         Stage::Done => crate::lang::tr!("seed_cracker.stage.done"),
     }
 }
 
 fn status(c: &Cracker) -> Vec<String> {
+    // en: Seed Cracker (%s): %s, %s%%
     let mut lines = vec![crate::lang::trf!(
         "seed_cracker.status.head",
         c.version().name(),
@@ -199,6 +215,7 @@ fn status(c: &Cracker) -> Vec<String> {
         e.1 += s.set.placement().bits(s.chunk_x, s.chunk_z);
     }
     for (name, (n, bits)) in &sets {
+        // en: %s: %s, %s bits
         let line = crate::lang::trf!(
             "seed_cracker.status.set",
             name,
@@ -207,6 +224,7 @@ fn status(c: &Cracker) -> Vec<String> {
         );
         lines.push(format!("  {line}"));
     }
+    // en: Structures: %s bits, %s liftable (lifting wants %s and %s bits, the pillar search %s bits)
     lines.push(crate::lang::trf!(
         "seed_cracker.status.structures",
         format_args!("{:.1}", c.structure_bits()),
@@ -224,6 +242,7 @@ fn status(c: &Cracker) -> Vec<String> {
     }
     if !decorators.is_empty() {
         let kinds: Vec<String> = decorators.iter().map(|(k, n)| format!("{k} {n}")).collect();
+        // en: Decorations: %s, %s bits
         let line = crate::lang::trf!(
             "seed_cracker.status.decorations",
             kinds.join(", "),
@@ -232,12 +251,16 @@ fn status(c: &Cracker) -> Vec<String> {
         lines.push(line);
     }
     if let Some(p) = c.pillars() {
+        // en: End pillars: %s of 10 heights
         lines.push(crate::lang::trf!("seed_cracker.status.pillars", p.known()));
     }
     lines.push(match c.hashed_seed() {
+        // en: Hashed seed: %s
         Some(h) => crate::lang::trf!("seed_cracker.status.hash", h),
+        // en: Hashed seed: none
         None => crate::lang::tr!("seed_cracker.status.hash_none").to_string(),
     });
+    // en: Mode: %s
     lines.push(crate::lang::trf!(
         "seed_cracker.status.mode",
         mode_name(c.mode())
@@ -254,6 +277,7 @@ fn status(c: &Cracker) -> Vec<String> {
                 )
             })
             .collect();
+        // en: Bedrock: %s
         lines.push(crate::lang::trf!(
             "seed_cracker.status.bedrock",
             cells.join(", ")
@@ -264,31 +288,40 @@ fn status(c: &Cracker) -> Vec<String> {
         if c.conflict() {
             lines.push(format!(
                 "  {}",
+                // en: Bedrock and structures disagree, see chat
                 crate::lang::tr!("seed_cracker.hud.conflict")
             ));
         }
     } else {
+        // en: Bedrock: off
         lines.push(crate::lang::tr!("seed_cracker.status.bedrock_off").to_string());
     }
 
     let held: Vec<String> = [
         c.pillar_seeds()
+            // en: Pillar seeds %s
             .map(|s| crate::lang::trf!("seed_cracker.status.held.pillar", s.len())),
         c.bedrock_seeds(Band::NetherFloor)
+            // en: Nether floor bedrock seeds %s
             .map(|n| crate::lang::trf!("seed_cracker.status.held.floor", n)),
         c.bedrock_seeds(Band::NetherRoof)
+            // en: Nether roof bedrock seeds %s
             .map(|n| crate::lang::trf!("seed_cracker.status.held.roof", n)),
         c.bedrock_structure_seeds()
+            // en: Bedrock structure seeds %s
             .map(|s| crate::lang::trf!("seed_cracker.status.held.bedrock", s.len())),
         c.structure_seeds()
+            // en: Structure seeds %s
             .map(|s| crate::lang::trf!("seed_cracker.status.held.structure", s.len())),
         c.world_seeds()
+            // en: World seeds %s
             .map(|s| crate::lang::trf!("seed_cracker.status.held.world", s.len())),
     ]
     .into_iter()
     .flatten()
     .collect();
     if !held.is_empty() {
+        // en: Held: %s
         lines.push(crate::lang::trf!(
             "seed_cracker.status.held",
             held.join(", ")

@@ -1,8 +1,8 @@
 use bevy::math::Vec3;
 
+use crate::renderer::particles::{Emitter, rel, spawn_block_break};
 use crate::session::LevelEventEmit;
 use crate::util::block_centre;
-use crate::util::particles::{Emitter, rel, spawn_block_break};
 use azalea::entity::particle::Particle as P;
 use azalea::entity::particle::{BlockParticle, ItemParticle, PowerParticle, SpellParticle};
 use azalea_inventory::ItemStack;
@@ -223,28 +223,7 @@ fn effects(event: &LevelEventEmit, ctx: &mut Emitter) {
             sound(cell, "block.end_portal_frame.fill", Bus::Blocks, 1.0, 1.0);
             smoke_cloud(ctx, cell, 16);
         }
-        1504 => {
-            let mut probe = cell;
-            for _ in 0..11 {
-                probe[1] += 1;
-                let Some(above) = ctx.block(probe) else { break };
-                if above
-                    .as_block_kind()
-                    .to_str()
-                    .ends_with("pointed_dripstone")
-                {
-                    continue;
-                }
-                let fluid = azalea::block::fluid_state::FluidState::from(above);
-                let drip = match fluid.kind {
-                    azalea::block::fluid_state::FluidKind::Water => P::DrippingDripstoneWater,
-                    azalea::block::fluid_state::FluidKind::Lava => P::DrippingDripstoneLava,
-                    azalea::block::fluid_state::FluidKind::Empty => break,
-                };
-                ctx.emit(&drip, rel(cell, [0.5, 0.25, 0.5]), Vec3::ZERO, false);
-                break;
-            }
-        }
+        1504 => ctx.dripstone_drop(cell),
         1505 => {
             sound(cell, "item.bone_meal.use", Bus::Blocks, 1.0, 1.0);
             spawn_in_block(ctx, cell, data.min(MAX_EVENT_COUNT), &P::HappyVillager);
@@ -267,7 +246,7 @@ fn effects(event: &LevelEventEmit, ctx: &mut Emitter) {
         }
         2019 | 2020 => {
             let Some(state) =
-                crate::util::particles::block_at(ctx.world, cell).filter(|s| !s.is_air())
+                crate::renderer::particles::block_at(ctx.world, cell).filter(|s| !s.is_air())
             else {
                 return;
             };
@@ -282,14 +261,6 @@ fn effects(event: &LevelEventEmit, ctx: &mut Emitter) {
                     group.pitch * 0.5,
                 );
             }
-            const FACES: [[f32; 3]; 6] = [
-                [0.0, -1.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [0.0, 0.0, -1.0],
-                [0.0, 0.0, 1.0],
-                [-1.0, 0.0, 0.0],
-                [1.0, 0.0, 0.0],
-            ];
             if hide_block_particles() {
                 return;
             }
@@ -392,20 +363,7 @@ fn effects(event: &LevelEventEmit, ctx: &mut Emitter) {
                 angle += std::f64::consts::PI / 20.0;
             }
         }
-        2004 => {
-            for _ in 0..20 {
-                let at = rel(
-                    cell,
-                    [
-                        0.5 + (ctx.f32() - 0.5) * 2.0,
-                        0.5 + (ctx.f32() - 0.5) * 2.0,
-                        0.5 + (ctx.f32() - 0.5) * 2.0,
-                    ],
-                );
-                ctx.emit(&P::Smoke, at, Vec3::ZERO, false);
-                ctx.emit(&P::Flame, at, Vec3::ZERO, false);
-            }
-        }
+        2004 => ctx.spawner_burst(cell, &P::Flame),
         2006 => {
             for _ in 0..200 {
                 let speed = ctx.f32() * 4.0;
@@ -446,7 +404,8 @@ fn effects(event: &LevelEventEmit, ctx: &mut Emitter) {
         2013 => {
             let count = data.min(MAX_EVENT_COUNT);
             let smashed = P::DustPillar(BlockParticle {
-                block_state: crate::util::particles::block_at(ctx.world, cell).unwrap_or_default(),
+                block_state: crate::renderer::particles::block_at(ctx.world, cell)
+                    .unwrap_or_default(),
             });
             for _ in 0..count.div_ceil(3) {
                 let x = ctx.rng.next_gaussian() as f32 / 2.0;
@@ -519,19 +478,7 @@ fn effects(event: &LevelEventEmit, ctx: &mut Emitter) {
                 };
                 sound(cell, name, Bus::Blocks, 1.0, pitch);
             }
-            let flame = flame_particle(data);
-            for _ in 0..20 {
-                let at = rel(
-                    cell,
-                    [
-                        0.5 + (ctx.f32() - 0.5) * 2.0,
-                        0.5 + (ctx.f32() - 0.5) * 2.0,
-                        0.5 + (ctx.f32() - 0.5) * 2.0,
-                    ],
-                );
-                ctx.emit(&P::Smoke, at, Vec3::ZERO, false);
-                ctx.emit(&flame, at, Vec3::ZERO, false);
-            }
+            ctx.spawner_burst(cell, &flame_particle(data));
         }
         3013 | 3019 | 3020 => {
             let ominous = event.id != 3013;
@@ -678,7 +625,7 @@ fn shoot(ctx: &mut Emitter, cell: [i32; 3], data: u32, kind: &P) {
     }
 }
 
-const FACES: [[f32; 3]; 6] = [
+pub(crate) const FACES: [[f32; 3]; 6] = [
     [0.0, -1.0, 0.0],
     [0.0, 1.0, 0.0],
     [0.0, 0.0, -1.0],

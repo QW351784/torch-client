@@ -1,15 +1,17 @@
 use crate::client::assets::transfer::{self, Offer, Part};
+use crate::gui::op_blocks::on_off;
 use crate::gui::options::{
     COLUMN_STEP, COLUMN_W, GRID_LEFT_OFFSET, LAYOUT, draw_done, draw_title, generic_value,
 };
 use crate::gui::painter::Painter;
-use crate::gui::tooltip::label;
 use crate::gui::widgets::{Button, WIDGET_HEIGHT};
 use crate::gui::{GuiState, Screen, ScreenCtx};
 use crate::lang::Key;
 use crate::util::bytes::Bytes;
 
+// en: Export Assets
 const TITLE: Key = Key::of("asset_export.title");
+// en: Export
 const EXPORT: Key = Key::of("asset_export.export");
 const ROW_SPACING: f32 = 4.0;
 const LINE_H: f32 = 12.0;
@@ -51,6 +53,7 @@ fn language_caption(state: &State) -> String {
         return generic_value(Part::Language.caption(), on_off(false));
     };
     if offer.language == crate::client::language::ENGLISH {
+        // en: %s: English (built in)
         return crate::lang::trf!("asset_export.language_builtin", Part::Language.caption());
     }
     let name = crate::client::language::list()
@@ -64,14 +67,6 @@ fn language_caption(state: &State) -> String {
         &format!("{}: {name}", Part::Language.caption()),
         on_off(state.chosen(Part::Language)),
     )
-}
-
-fn on_off(on: bool) -> &'static str {
-    if on {
-        label!("options.on")
-    } else {
-        label!("options.off")
-    }
 }
 
 pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
@@ -123,6 +118,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let any = Part::ALL.iter().any(|p| st.chosen(*p));
     let line_y = top + grid_h + ROW_SPACING;
     p.text_centered(
+        // en: About %s
         &crate::lang::trf!("asset_export.size", Bytes(size)),
         ctx.vw / 2.0,
         line_y + 2.0,

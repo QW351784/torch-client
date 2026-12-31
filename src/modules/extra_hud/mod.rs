@@ -1,3 +1,5 @@
+pub mod widgets;
+
 use std::fmt::Write;
 
 use super::registry::{Id, extra_hud as setting, options};
@@ -6,7 +8,6 @@ use crate::gui::Snapshot;
 use crate::gui::painter::Painter;
 use crate::session::SlotStack;
 
-mod widgets;
 pub use widgets::{
     CLOCK_W, COMBO_W, COORDS_W, CPS_W, EFFECTS_W, FPS_W, HELD_H, HELD_W, HeldCount, HudStyle,
     PING_W, REACH_W, SERVER_W, SPEED_W, WIDGET_H, background_alpha, block_coords, draw_clock,

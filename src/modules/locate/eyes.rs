@@ -92,6 +92,7 @@ pub(super) fn tick(bot: &Client, shared: &SharedMutex) -> bool {
             say(
                 shared,
                 WHITE,
+                // en: First Eye of Ender's trajectory saved. Please throw the second Eye of Ender from a different location.
                 crate::lang::tr!("commands.locate.first_saved"),
             );
             continue;
@@ -101,6 +102,7 @@ pub(super) fn tick(bot: &Client, shared: &SharedMutex) -> bool {
         drop(guard);
         match crossing(first, path) {
             Some([x, z]) => {
+                // en: Stronghold roughly located at\s
                 let head = crate::lang::tr!("commands.locate.stronghold_roughly").to_string();
                 super::located_with(
                     shared,
@@ -111,6 +113,7 @@ pub(super) fn tick(bot: &Client, shared: &SharedMutex) -> bool {
                 );
             }
             None => {
+                // en: The two throws were nearly parallel. Throw again further to the side: .locate stronghold
                 say(shared, RED, crate::lang::tr!("commands.locate.parallel"));
             }
         }

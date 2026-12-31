@@ -24,6 +24,7 @@ impl ChatTag {
 
     pub fn tooltip(self) -> Option<&'static str> {
         match self {
+            // en: Verified message. Signed by the sender:
             ChatTag::Secure => Some(crate::lang::tr!("client.chat.tag_secure")),
             ChatTag::Modified => Some("Message modified by the server. Original:"),
             ChatTag::NotSecure => Some("Unverified message. Cannot be reported."),
@@ -33,18 +34,46 @@ impl ChatTag {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ChatFrom {
+    Server,
+    Quiet,
+    Client,
+}
+
 #[derive(Clone)]
 pub struct ChatEntry {
     pub spans: Vec<crate::text::Span>,
     pub events: crate::text::events::Events,
     pub tag: ChatTag,
     pub original: Option<String>,
+    pub from: ChatFrom,
+    pub mention: bool,
+}
+
+impl ChatEntry {
+    pub fn client(tag: ChatTag, spans: Vec<crate::text::Span>) -> ChatEntry {
+        ChatEntry {
+            spans,
+            events: None,
+            tag,
+            original: None,
+            from: ChatFrom::Client,
+            mention: false,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
 pub struct TargetedBlock {
     pub pos: [i32; 3],
     pub boxes: Vec<[f32; 6]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CrosshairBlock {
+    pub pos: [i32; 3],
+    pub at: [f64; 3],
 }
 
 #[derive(Clone, PartialEq)]
@@ -278,6 +307,10 @@ pub struct StackExtra {
     pub banner_layers: Option<Box<[crate::blockentities::banner::BannerLayer]>>,
     pub painting_variant: Option<Box<str>>,
     pub instrument: Option<Box<str>>,
+    pub model: Option<std::sync::Arc<str>>,
+    pub dye: Option<u32>,
+    pub custom: Option<std::sync::Arc<crate::items::dispatch::CustomData>>,
+    pub painting: Option<std::sync::Arc<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -321,6 +354,10 @@ static NO_EXTRA: StackExtra = StackExtra {
     banner_layers: None,
     painting_variant: None,
     instrument: None,
+    model: None,
+    dye: None,
+    custom: None,
+    painting: None,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -404,7 +441,7 @@ impl SlotStack {
         bundle.items.get(usize::try_from(bundle.selected).ok()?)
     }
 
-    pub fn item_use(&self) -> crate::items::dispatch::ItemUse {
+    pub fn item_use(&self) -> crate::items::dispatch::ItemUse<'_> {
         use crate::items::dispatch::{ChargeType, ItemUse};
         ItemUse {
             charge: match (self.charged, self.rocket) {
@@ -421,26 +458,21 @@ impl SlotStack {
                 && !self.unbreakable
                 && i32::from(self.damage) >= i32::from(self.max_damage) - 1,
             quick_charge: crate::items::kinetic::quick_charge_named(&self.extra.enchantments),
+            dye: self.extra.dye,
+            custom: self.extra.custom.as_ref(),
+            painting: self.extra.painting.as_deref(),
             ..ItemUse::NONE
         }
     }
 
+    pub fn model_id(&self) -> &str {
+        self.extra.model.as_deref().unwrap_or(self.item)
+    }
+
     pub fn model_key(&self) -> std::borrow::Cow<'_, str> {
-        use crate::items::potions;
-        use std::borrow::Cow;
-
-        if let Some(layers) = &self.extra.banner_layers
-            && !layers.is_empty()
-        {
-            return Cow::Owned(crate::blockentities::banner::model_key(self.item, layers));
-        }
-
-        match &self.extra.potion {
-            Some(contents) if potions::is_potion_item(self.item) => {
-                Cow::Owned(potions::tint_key(self.item, contents.color()))
-            }
-            _ => Cow::Borrowed(self.item),
-        }
+        crate::items::model_key(self.model_id(), self.extra.banner_layers.as_deref(), || {
+            self.extra.potion.as_ref().map(|contents| contents.color())
+        })
     }
 }
 
@@ -466,6 +498,8 @@ pub struct PlayerBody {
     pub invisible: bool,
     pub team_sees: bool,
     pub on_fire: bool,
+    pub spectator: bool,
+    pub in_water: bool,
     pub scale: f32,
     pub bounding_box: [f32; 2],
     pub eye_height: f32,
@@ -478,6 +512,8 @@ impl PlayerBody {
         invisible: false,
         team_sees: false,
         on_fire: false,
+        spectator: false,
+        in_water: false,
         scale: 1.0,
         bounding_box: [0.6, 1.8],
         eye_height: 1.62,
@@ -631,8 +667,9 @@ impl MerchantOffers {
         };
         let (mut buy_a, mut buy_b, mut result) = (buy_a.clone(), buy_b.clone(), result.clone());
         let mut inventory: Vec<SlotStack> = slots.get(3..39).map_or_else(Vec::new, <[_]>::to_vec);
-        let max_stack =
-            |s: &SlotStack| crate::generated_items::item(s.item).map_or(64, |d| d.max_stack.max(1));
+        let max_stack = |s: &SlotStack| {
+            crate::items::generated::item(s.item).map_or(64, |d| d.max_stack.max(1))
+        };
         let mut trades = 0;
         for _ in 0..256 {
             if result.is_empty() {

@@ -134,6 +134,7 @@ fn connection_ended() {
     if let Some(rec) = take_recording() {
         world_draw::clear(OWNER);
         store().set_enabled(Id::WorldDownload, false);
+        // en: the connection ended while recording
         crate::log_debug!("world_download", "{}", tr!("world_download.disconnected"));
         save(None, &rec, false);
     }
@@ -195,6 +196,7 @@ pub fn tick(bot: &azalea::Client, shared: &SharedMutex) {
             rec.paused = true;
             rec.drawn = None;
             world_draw::clear(OWNER);
+            // en: World Download: paused here; it continues when you are back in %1$s
             super::chat_math::say(shared, GOLD, trf!("world_download.paused", rec.level));
         }
         if asked {
@@ -204,6 +206,7 @@ pub fn tick(bot: &azalea::Client, shared: &SharedMutex) {
     }
     if rec.paused {
         rec.paused = false;
+        // en: World Download: recording again
         super::chat_math::say(shared, GOLD, tr!("world_download.resumed"));
     }
 
@@ -250,6 +253,7 @@ fn begin(bot: &azalea::Client, shared: &SharedMutex) -> Recording {
     };
     #[cfg(target_arch = "wasm32")]
     let radius = if radius > WEB_MAX_RADIUS {
+        // en: In the browser the radius is at most %1$s chunks; using that
         super::chat_math::say(shared, GOLD, trf!("world_download.web_cap", WEB_MAX_RADIUS));
         WEB_MAX_RADIUS
     } else {
@@ -278,6 +282,7 @@ fn begin(bot: &azalea::Client, shared: &SharedMutex) -> Recording {
 }
 
 fn announce(shared: &SharedMutex, rec: &Recording) {
+    // en: World Download: recording %1$s chunks around chunk %2$s, %3$s. Load the ones marked orange
     let text = trf!(
         "world_download.recording",
         rec.circle.len(),
@@ -390,6 +395,7 @@ fn save(shared: Option<&SharedMutex>, rec: &Recording, fresh: bool) {
         None => crate::log_info!("world_download", "{text}"),
     };
     if rec.columns.is_empty() {
+        // en: No chunks in range are loaded yet
         return say(RED, tr!("world_download.nothing").to_string());
     }
     let chunks = rec.columns.len();
@@ -428,9 +434,11 @@ fn save(shared: Option<&SharedMutex>, rec: &Recording, fresh: bool) {
     };
     match now {
         Some(save) => {
+            // en: Saving %1$s chunks...
             say(GOLD, trf!("world_download.saving", chunks));
             start(save);
         }
+        // en: Another save is still running; this one follows it
         None => say(GOLD, tr!("world_download.queued").to_string()),
     }
 }
@@ -498,6 +506,7 @@ fn start(save: Save) {
                             connection,
                             chunks,
                             "",
+                            // en: No file chosen, nothing saved
                             Err(tr!("world_download.not_saved").to_string()),
                         );
                     }
@@ -557,6 +566,7 @@ fn ask_for_file(id: u32) {
                     drop(slot);
                     world_draw::clear(OWNER);
                     store().set_enabled(Id::WorldDownload, false);
+                    // en: No file chosen, so World Download is off
                     report(connection, tr!("world_download.cancelled").to_string(), RED);
                 }
             }
@@ -572,10 +582,12 @@ fn finished(connection: u32, chunks: usize, file: &str, written: Result<usize, S
             let mb = format!("{:.1}", bytes as f64 / 1_000_000.0);
             report(
                 connection,
+                // en: Downloaded %1$s chunks (%2$s MB) as %3$s
                 trf!("world_download.saved", chunks, mb, file),
                 GREEN,
             );
         }
+        // en: World download failed: %1$s
         Err(e) => report(connection, trf!("world_download.failed", e), RED),
     }
     let next = {
@@ -587,6 +599,7 @@ fn finished(connection: u32, chunks: usize, file: &str, written: Result<usize, S
     if let Some(next) = next {
         report(
             next.connection,
+            // en: Saving %1$s chunks...
             trf!("world_download.saving", next.chunks),
             GOLD,
         );

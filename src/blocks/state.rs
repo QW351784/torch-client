@@ -57,7 +57,7 @@ fn parse_ref(node: &Json) -> Option<ModelRef> {
         (deg.div_euclid(90).rem_euclid(4)) as u8
     };
     Some(ModelRef {
-        model: crate::items::model::strip_namespace(model).to_string(),
+        model: crate::items::model::asset_id(model).to_string(),
         rot: Rot {
             x: quadrant("x"),
             y: quadrant("y"),
@@ -162,7 +162,11 @@ impl StateDef {
                 let Some(slot) = Slot::parse(value) else {
                     continue;
                 };
-                out.push((parse_variant_key(key), slot));
+                let Some(pairs) = parse_variant_key(key) else {
+                    crate::log_warn!("blocks", "variant {key:?} is not property=value; skipped");
+                    continue;
+                };
+                out.push((pairs, slot));
             }
             if out.is_empty() {
                 return None;
@@ -186,6 +190,23 @@ impl StateDef {
         None
     }
 
+    pub fn covers(&self, props: &HashMap<&str, &str>) -> bool {
+        match self {
+            StateDef::Variants(entries) => entries.iter().any(|(key, _)| {
+                key.iter()
+                    .all(|(k, v)| props.get(k.as_str()) == Some(&v.as_str()))
+            }),
+            StateDef::Multipart(_) => true,
+        }
+    }
+
+    pub fn slots(&self) -> Box<dyn Iterator<Item = &Slot> + '_> {
+        match self {
+            StateDef::Variants(entries) => Box::new(entries.iter().map(|(_, slot)| slot)),
+            StateDef::Multipart(parts) => Box::new(parts.iter().map(|(_, slot)| slot)),
+        }
+    }
+
     pub fn select(&self, props: &HashMap<&str, &str>) -> Vec<&Slot> {
         match self {
             StateDef::Variants(entries) => entries
@@ -205,10 +226,10 @@ impl StateDef {
     }
 }
 
-fn parse_variant_key(key: &str) -> Vec<(String, String)> {
+fn parse_variant_key(key: &str) -> Option<Vec<(String, String)>> {
     key.split(',')
         .filter(|part| !part.is_empty())
-        .filter_map(|part| {
+        .map(|part| {
             let (k, v) = part.split_once('=')?;
             Some((k.to_string(), v.to_string()))
         })

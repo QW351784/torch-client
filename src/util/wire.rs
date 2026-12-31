@@ -50,12 +50,12 @@ impl<'a> Reader<'a> {
         Some(u64::from_be_bytes(self.take(8)?.try_into().ok()?))
     }
 
-    #[cfg(any(eagler_skins, lua_mods))]
+    #[cfg(any(eagler_skins, lua_mods, voice_chat))]
     pub(crate) fn i32(&mut self) -> Option<i32> {
         Some(i32::from_be_bytes(self.take(4)?.try_into().ok()?))
     }
 
-    #[cfg(any(eagler_skins, lua_mods))]
+    #[cfg(any(eagler_skins, lua_mods, voice_chat))]
     pub(crate) fn uuid(&mut self) -> Option<u128> {
         Some(u128::from_be_bytes(self.take(16)?.try_into().ok()?))
     }
@@ -83,6 +83,19 @@ impl<'a> Reader<'a> {
     pub(crate) fn count(&mut self) -> Option<usize> {
         usize::try_from(self.varint().filter(|v| *v >= 0)?).ok()
     }
+}
+
+#[cfg(feature = "replay")]
+#[inline]
+pub(crate) fn read_varint(bytes: &[u8]) -> Option<(u32, usize)> {
+    let mut value = 0u32;
+    for (i, &b) in bytes.iter().take(MAX_VARINT_BYTES).enumerate() {
+        value |= u32::from(b & 0x7F) << (7 * i);
+        if b & 0x80 == 0 {
+            return Some((value, i + 1));
+        }
+    }
+    None
 }
 
 pub(crate) fn write_varint(out: &mut Vec<u8>, value: i32) {

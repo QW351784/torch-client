@@ -3,15 +3,7 @@ use crate::gui::widgets::{Button, WIDGET_HEIGHT};
 use crate::gui::{GuiState, Screen, ScreenCtx};
 
 mod tr {
-    use crate::gui::tooltip::label;
-
-    macro_rules! keys {
-        ($($name:ident = $key:literal),* $(,)?) => {
-            $(pub fn $name() -> &'static str { label!($key) })*
-        };
-    }
-
-    keys! {
+    crate::gui::tooltip::keys! {
         title = "menu.game",
         return_to_game = "menu.returnToGame",
         advancements = "gui.advancements",
@@ -105,6 +97,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let replay = crate::replay::active();
     #[cfg(feature = "replay")]
     let disconnect_label = if replay {
+        // en: Exit Replay
         crate::lang::tr!("replay.exit")
     } else {
         disconnect_label
@@ -114,8 +107,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         state.nav = Some(Screen::Multiplayer);
         #[cfg(feature = "replay")]
         if replay {
-            state.replays.open();
-            state.nav = Some(Screen::Replays);
+            crate::gui::replays::exit(state);
         }
         #[cfg(all(target_arch = "wasm32", feature = "screen_record"))]
         crate::platform::record::stop();
@@ -176,13 +168,16 @@ fn record_button(p: &mut Painter, ctx: &ScreenCtx, gx: f32, gy: f32) {
         && let Some(m) = ctx.mouse()
     {
         let tip = match status {
+            // en: Start Recording
             Status::Idle => crate::lang::tr!("gui.pause.record_start").to_string(),
             Status::Recording { secs } => {
+                // en: Stop Recording (%s)
                 crate::lang::trf!(
                     "gui.pause.record_stop",
                     format!("{}:{:02}", secs / 60, secs % 60)
                 )
             }
+            // en: Saving Recording...
             Status::Saving => crate::lang::tr!("gui.pause.record_saving").to_string(),
         };
         crate::gui::tooltip::draw_lines(

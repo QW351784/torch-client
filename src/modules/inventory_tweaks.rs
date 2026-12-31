@@ -26,6 +26,7 @@ use crate::gui::widgets::{Button, WIDGET_HEIGHT};
 use crate::gui::{GuiState, Screen, ScreenCtx, Snapshot};
 use crate::lang::tr;
 use crate::session::{ContainerKind, Gamemode, SharedMutex};
+use crate::util::identifier::item_path;
 
 options! {
     pub enum AutoMove {
@@ -47,6 +48,8 @@ static EDGE: Edge = Edge::new(Id::InventoryTweaks);
 
 static OVERRIDE: AtomicBool = AtomicBool::new(false);
 static SORT_DOWN: AtomicBool = AtomicBool::new(false);
+
+static SORT_PRESSED: AtomicBool = AtomicBool::new(false);
 
 const BUTTON_W: f32 = 50.0;
 const GAP: f32 = 2.0;
@@ -97,7 +100,7 @@ pub fn may_drop(item: &str) -> bool {
 }
 
 pub fn guards_frames(kind: ItemKind) -> bool {
-    on() && store().flag(setting::NO_DROP_FRAMES) && !may_drop(bare(kind))
+    on() && store().flag(setting::NO_DROP_FRAMES) && !may_drop(item_path(kind))
 }
 
 pub fn shift_drag() -> bool {
@@ -116,7 +119,7 @@ pub fn uncapped_bundles() -> bool {
     on() && store().flag(setting::UNCAP_BUNDLE)
 }
 
-pub fn poll_override(keys: &ButtonInput<KeyCode>, buttons: &ButtonInput<MouseButton>) {
+pub fn poll_keys(keys: &ButtonInput<KeyCode>, buttons: &ButtonInput<MouseButton>) {
     let held = on()
         && match store().key(setting::NO_DROP_OVERRIDE) {
             Bound::Unbound => false,
@@ -131,6 +134,13 @@ pub fn poll_override(keys: &ButtonInput<KeyCode>, buttons: &ButtonInput<MouseBut
             Bound::Mouse(button) => buttons.pressed(button),
         };
     SORT_DOWN.store(sort_down, Relaxed);
+    let sort = on()
+        && match store().key(setting::SORT_KEY) {
+            Bound::Unbound => false,
+            Bound::Key(code) => keys.just_pressed(code),
+            Bound::Mouse(button) => buttons.just_pressed(button),
+        };
+    SORT_PRESSED.store(sort, Relaxed);
 }
 
 #[derive(Default)]
@@ -177,7 +187,7 @@ impl View {
         }
     }
 
-    fn buttons(self, ctx: &ScreenCtx) -> Option<[Rect; 2]> {
+    fn buttons(self, ctx: &ScreenCtx) -> Option<[Rect; 3]> {
         if self.container == 0 {
             return None;
         }
@@ -186,13 +196,10 @@ impl View {
         let h = WIDGET_HEIGHT;
         Some(if top >= h + GAP {
             let y = top - h - GAP;
-            [
-                (left, y, BUTTON_W, h),
-                (left + BUTTON_W + GAP, y, BUTTON_W, h),
-            ]
+            [0.0, 1.0, 2.0].map(|i: f32| (left + i * (BUTTON_W + GAP), y, BUTTON_W, h))
         } else {
             let x = left + w + GAP;
-            [(x, top, BUTTON_W, h), (x, top + h + GAP, BUTTON_W, h)]
+            [0.0, 1.0, 2.0].map(|i: f32| (x, top + i * (h + GAP), BUTTON_W, h))
         })
     }
 
@@ -225,7 +232,9 @@ pub fn mask(
         None
     };
     let held = SORT_DOWN.load(Relaxed);
-    let sort_key = held && !state.inventory_tweaks.sort_held && s.flag(setting::SORT);
+    let sort_key = (SORT_PRESSED.swap(false, Relaxed)
+        || (held && !state.inventory_tweaks.sort_held))
+        && s.flag(setting::SORT);
     state.inventory_tweaks.sort_held = held;
     let Some(view) = view else {
         state.inventory_tweaks.press = false;
@@ -248,6 +257,18 @@ pub fn mask(
         ));
     }
     if let Some(part) = sort {
+        push(shared, Request::Sort(part));
+    } else if sort_key && !typing(state) {
+        let whole = if view.container == 0 {
+            Part::Player
+        } else {
+            Part::Container
+        };
+        let part = state
+            .slots
+            .hovered
+            .and_then(|i| view.part(i))
+            .unwrap_or(whole);
         push(shared, Request::Sort(part));
     }
     let sort = sort.is_some();
@@ -273,6 +294,14 @@ pub fn mask(
     Some(masked)
 }
 
+fn typing(state: &GuiState) -> bool {
+    #[cfg(feature = "ui_utils")]
+    if state.ui_utils.holds_keyboard() {
+        return true;
+    }
+    state.screen == Screen::Inventory && state.recipe_book.search_focused()
+}
+
 pub fn draw(p: &mut Painter, screen: Screen, ctx: &ScreenCtx, shared: &SharedMutex) {
     let s = store();
     if !s.enabled(Id::InventoryTweaks) {
@@ -280,9 +309,11 @@ pub fn draw(p: &mut Painter, screen: Screen, ctx: &ScreenCtx, shared: &SharedMut
     }
     let view = View::of(screen);
     if s.flag(setting::BUTTONS)
-        && let Some([steal, store_rect]) = view.and_then(|v| v.buttons(ctx))
+        && let Some([steal, store_rect, _]) = view.and_then(|v| v.buttons(ctx))
     {
+        // en: Steal
         let steal_label = tr!("modmsg.inventory_tweaks.steal");
+        // en: Store
         let store_label = tr!("modmsg.inventory_tweaks.store");
         for ((x, y, w, h), label, request) in [
             (steal, steal_label, Request::Steal),
@@ -294,6 +325,7 @@ pub fn draw(p: &mut Painter, screen: Screen, ctx: &ScreenCtx, shared: &SharedMut
         }
     }
     if s.flag(setting::SORT) && s.flag(setting::SORT_BUTTONS) {
+        // en: Sort
         let label = tr!("modmsg.inventory_tweaks.sort");
         for ((x, y, w, h), part) in view.map(|v| v.sort_buttons(ctx)).unwrap_or_default() {
             if Button::new(x, y, w, h, label).draw(p, ctx) {
@@ -495,8 +527,8 @@ fn throw_one(
 fn passes(filter: ItemFilter, list: &BitList, data: &ItemStackData) -> bool {
     match filter {
         ItemFilter::All => true,
-        ItemFilter::Only => items::in_list(list, bare(data.kind)),
-        ItemFilter::Except => !items::in_list(list, bare(data.kind)),
+        ItemFilter::Only => items::in_list(list, item_path(data.kind)),
+        ItemFilter::Except => !items::in_list(list, item_path(data.kind)),
     }
 }
 
@@ -533,7 +565,7 @@ fn auto_drop(bot: &Client, shared: &SharedMutex) {
                 menu.slot(i)
                     .and_then(ItemStack::as_present)
                     .is_some_and(|d| {
-                        items::in_list(&items::AUTO_DROP, bare(d.kind))
+                        items::in_list(&items::AUTO_DROP, item_path(d.kind))
                             && (!only_full
                                 || d.count >= azalea_inventory::bundle::max_stack_size(d))
                     })
@@ -541,7 +573,11 @@ fn auto_drop(bot: &Client, shared: &SharedMutex) {
             .map(|i| i as u16)
             .collect()
     };
-    for slot in throws {
+    throw_stacks(bot, throws);
+}
+
+pub(super) fn throw_stacks(bot: &Client, slots: Vec<u16>) {
+    for slot in slots {
         bot.ecs.write().trigger(ContainerClickEvent {
             entity: bot.entity,
             window_id: 0,
@@ -612,8 +648,4 @@ fn pickup(slot: usize) -> ClickOperation {
         slot: Some(slot as u16),
     }
     .into()
-}
-
-fn bare(kind: ItemKind) -> &'static str {
-    kind.to_str().trim_start_matches("minecraft:")
 }

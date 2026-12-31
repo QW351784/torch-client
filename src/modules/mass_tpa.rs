@@ -162,6 +162,7 @@ pub fn tick(shared: &SharedMutex) {
         if s.flag(setting::LOOP) {
             st.sent.clear();
         } else if !only_new {
+            // en: MassTPA: everyone has been asked
             let done = crate::lang::tr!("modmsg.mass_tpa.done");
             super::chat_math::show_local_colored(session, done, crate::text::GRAY);
             s.set_enabled(Id::MassTpa, false);

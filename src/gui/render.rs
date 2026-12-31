@@ -19,14 +19,6 @@ use crate::gui::{GuiState, Screen, keybinds, screens};
 use crate::session::SharedMutex;
 use crate::text::{UNIHEX_LAYER_SIDE, UNIHEX_MIN_LAYERS};
 
-pub fn clipboard_get() -> String {
-    crate::platform::clipboard::get()
-}
-
-pub fn clipboard_set(text: &str) {
-    crate::platform::clipboard::set(text)
-}
-
 #[derive(Resource)]
 pub struct GuiAssets {
     pub atlas: Arc<GuiAtlas>,
@@ -235,6 +227,8 @@ impl Plugin for GuiPlugin {
             crate::audio::set_music_frequency(options.music_frequency);
             crate::audio::devices::set_device(options.sound_device);
         }
+        #[cfg(voice_chat)]
+        crate::voice_chat::set_enabled(options.voice_chat);
         app.init_resource::<GuiFrames>().add_plugins(
             bevy::render::extract_resource::ExtractResourcePlugin::<GuiTextures>::default(),
         );
@@ -443,6 +437,8 @@ fn setup_gui(
     commands.remove_resource::<PendingGuiAtlas>();
 }
 
+const ICON_BAKES_PER_FRAME: usize = 4;
+
 fn upload_banner_icons(
     assets: Option<Res<GuiAssets>>,
     items: Option<Res<crate::renderer::item_assets::ItemAssets>>,
@@ -451,16 +447,24 @@ fn upload_banner_icons(
     let (Some(assets), Some(items)) = (assets, items) else {
         return;
     };
-    let (edge, pending) = crate::gui::banner_icons::take_pending();
-    if pending.is_empty() {
-        return;
-    }
-
-    for (slot, key) in pending {
-        let Some(region) = assets.atlas.banner_icon(slot) else {
-            continue;
-        };
-        let Some(icon) = items.bake_pattern_icon(&key, edge) else {
+    let pending = crate::gui::banner_icons::take_pending(ICON_BAKES_PER_FRAME);
+    for crate::gui::banner_icons::Pending {
+        slot,
+        edge,
+        key,
+        look,
+    } in pending
+    {
+        let id =
+            crate::items::mesh::ItemMeshes::item_of(crate::items::dispatch::parse_leaf_key(&key).0);
+        let tree = assets.atlas.item_tree(id);
+        let icon =
+            assets
+                .atlas
+                .banner_icon(slot)
+                .zip(items.bake_icon(&key, edge, look.as_ref(), tree));
+        crate::gui::banner_icons::finish(slot, icon.is_some());
+        let Some((region, icon)) = icon else {
             continue;
         };
         writes.push(
@@ -470,9 +474,8 @@ fn upload_banner_icons(
                 w: edge,
                 h: edge,
             },
-            icon.as_raw().clone(),
+            icon.into_raw(),
         );
-        crate::gui::banner_icons::mark_ready(slot);
     }
 }
 
@@ -770,7 +773,6 @@ pub(crate) fn collect_input(
     input.left_down = buttons.pressed(MouseButton::Left) || touch_down;
     input.right_down = buttons.pressed(MouseButton::Right);
     input.middle_down = buttons.pressed(MouseButton::Middle);
-    crate::modules::keystrokes::update(&keys, &buttons, input.time, !state.screen.is_open());
     input.left_release = buttons.just_released(MouseButton::Left) || touch_release;
     input.right_release = buttons.just_released(MouseButton::Right);
     input.hold_progress = None;
@@ -842,7 +844,14 @@ pub(crate) fn collect_input(
 
     let shortcut = !elsewhere && input.edit_ctrl && !input.shift && !input.alt;
     input.copy = shortcut && keys.just_pressed(KeyCode::KeyC);
-    input.paste = shortcut && keys.just_pressed(KeyCode::KeyV);
+    #[cfg(target_arch = "wasm32")]
+    {
+        input.paste = crate::platform::clipboard::pasted() && !elsewhere;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        input.paste = shortcut && keys.just_pressed(KeyCode::KeyV);
+    }
     input.cut = shortcut && keys.just_pressed(KeyCode::KeyX);
     input.select_all = shortcut && keys.just_pressed(KeyCode::KeyA);
     input.edit_shortcut = shortcut && keys.just_pressed(KeyCode::KeyE);
@@ -898,8 +907,16 @@ pub(crate) fn collect_input(
             )
         )
     };
+    let field_keys = crate::platform::keyboard::take_screen_keys();
+    let field_digit = |action: keybinds::Action| {
+        !elsewhere
+            && creative_search_focused
+            && numeric(action)
+            && matches!(binds.bound(action), keybinds::Bound::Key(code) if field_keys.contains(code))
+    };
     for (i, action) in keybinds::HOTBAR.into_iter().enumerate() {
-        input.hotbar_keys[i] = slot_key(action) && !(search_eats(action) && !numeric(action));
+        input.hotbar_keys[i] =
+            (slot_key(action) && !(search_eats(action) && !numeric(action))) || field_digit(action);
     }
 
     for ev in key_events.read() {
@@ -928,7 +945,7 @@ pub(crate) fn collect_input(
             Key::Enter => enter_key(&mut input),
             Key::Space => {
                 edit_key(&mut input, &ev.logical_key);
-                input.select = true;
+                input.select |= !crate::modules::inventory_move::takes_space(&state);
             }
             #[cfg(target_os = "android")]
             Key::BrowserBack => {

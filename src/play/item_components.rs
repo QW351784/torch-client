@@ -124,10 +124,12 @@ fn read_kind(s: &str, at: &mut usize) -> Result<DataComponentKind, String> {
         .find(|c: char| !id_char(c))
         .unwrap_or(s.len() - start);
     if len == 0 {
+        // en: Expected a component name at position %s
         return Err(crate::lang::trf!("play.nbt.expected_name", start));
     }
     *at += len;
     let name = &s[start..*at];
+    // en: Unknown component %s at position %s
     kind_named(name).ok_or_else(|| crate::lang::trf!("play.nbt.unknown_component", name, start))
 }
 
@@ -136,6 +138,7 @@ pub fn parse_components(text: &str) -> Result<Vec<Entry>, String> {
     let mut at = 0;
     skip_ws(s, &mut at);
     if !s[at..].starts_with('[') {
+        // en: Expected [ to start the component list, as in [custom_name='Name',!lore]
         return Err(crate::lang::tr!("play.nbt.expected_open").into());
     }
     at += 1;
@@ -151,6 +154,7 @@ pub fn parse_components(text: &str) -> Result<Vec<Entry>, String> {
         }
         let kind = read_kind(s, &mut at)?;
         if out.iter().any(|e| e.kind == kind) {
+            // en: Component %s is named twice
             return Err(crate::lang::trf!("play.nbt.named_twice", key(kind)));
         }
         skip_ws(s, &mut at);
@@ -158,6 +162,7 @@ pub fn parse_components(text: &str) -> Result<Vec<Entry>, String> {
             None
         } else {
             if !s[at..].starts_with('=') {
+                // en: Expected = after %s at position %s
                 return Err(crate::lang::trf!("play.nbt.expected_equals", key(kind), at));
             }
             at += 1;
@@ -167,6 +172,7 @@ pub fn parse_components(text: &str) -> Result<Vec<Entry>, String> {
                     at: e.at + at,
                     message: e.message,
                 };
+                // en: Malformed %s: %s
                 crate::lang::trf!("play.nbt.malformed", key(kind), e)
             })?;
             at += used;
@@ -178,17 +184,20 @@ pub fn parse_components(text: &str) -> Result<Vec<Entry>, String> {
             at += 1;
             skip_ws(s, &mut at);
             if at >= s.len() {
+                // en: Expected a component at position %s
                 return Err(crate::lang::trf!("play.nbt.expected_component", at));
             }
             continue;
         }
         if !s[at..].starts_with(']') {
+            // en: Expected , or ] at position %s
             return Err(crate::lang::trf!("play.nbt.expected_separator", at));
         }
         break;
     }
     at += 1;
     if at < s.len() {
+        // en: Unexpected text after ] at position %s
         return Err(crate::lang::trf!("play.nbt.trailing", at));
     }
     Ok(out)
@@ -255,17 +264,15 @@ fn text(tag: &NbtTag, path: &str) -> Result<FormattedText, String> {
 }
 
 fn int(tag: &NbtTag, path: &str) -> Result<i32, String> {
-    let n: Option<i64> = match unwrapped(tag) {
-        NbtTag::Byte(v) => Some((*v).into()),
-        NbtTag::Short(v) => Some((*v).into()),
-        NbtTag::Int(v) => Some((*v).into()),
-        NbtTag::Long(v) => Some(*v),
-        NbtTag::Float(v) if v.fract() == 0.0 => Some(*v as i64),
-        NbtTag::Double(v) if v.fract() == 0.0 => Some(*v as i64),
-        _ => None,
-    };
-    n.and_then(|n| i32::try_from(n).ok())
-        .ok_or_else(|| format!("{path} is a whole number"))
+    match unwrapped(tag) {
+        NbtTag::Byte(v) => Ok((*v).into()),
+        NbtTag::Short(v) => Ok((*v).into()),
+        NbtTag::Int(v) => Ok(*v),
+        NbtTag::Long(v) => Ok(*v as i32),
+        NbtTag::Float(v) => Ok(*v as i32),
+        NbtTag::Double(v) => Ok(*v as i32),
+        _ => Err(format!("{path} is a number")),
+    }
 }
 
 fn int_in(tag: &NbtTag, path: &str, range: std::ops::RangeInclusive<i32>) -> Result<i32, String> {
@@ -285,6 +292,8 @@ fn boolean(tag: &NbtTag, path: &str) -> Result<bool, String> {
         NbtTag::Short(v) => Ok(*v != 0),
         NbtTag::Int(v) => Ok(*v != 0),
         NbtTag::Long(v) => Ok(*v != 0),
+        NbtTag::Float(v) => Ok(*v != 0.0),
+        NbtTag::Double(v) => Ok(*v != 0.0),
         _ => Err(format!("{path} is true or false")),
     }
 }
@@ -296,8 +305,21 @@ fn compound<'a>(tag: &'a NbtTag, path: &str) -> Result<&'a NbtCompound, String> 
     }
 }
 
+fn compound_or_snbt(tag: &NbtTag, path: &str) -> Result<NbtCompound, String> {
+    let NbtTag::String(s) = unwrapped(tag) else {
+        return compound(tag, path).cloned();
+    };
+    match snbt::parse(&s.to_str()) {
+        Ok(NbtTag::Compound(c)) => Ok(c),
+        Ok(_) => Err(format!(
+            "{path} is a compound {{...}}, or a string holding one"
+        )),
+        Err(e) => Err(format!("{path}: {e}")),
+    }
+}
+
 fn typed_data<K: FromStr>(tag: &NbtTag, path: &str, of: &str) -> Result<(K, NbtCompound), String> {
-    let mut data = compound(tag, path)?.clone();
+    let mut data = compound_or_snbt(tag, path)?;
     let id = match data.remove("id") {
         Some(NbtTag::String(s)) => s.to_str().into_owned(),
         _ => return Err(format!("{path} needs an id, the {of} type, as a string")),
@@ -357,7 +379,7 @@ fn set_one(
             stack.with_component(comp::Lore { lines })
         }
         "custom_data" => {
-            let nbt = compound(tag, path)?.clone();
+            let nbt = compound_or_snbt(tag, path)?;
             stack.with_component(comp::CustomData {
                 nbt: simdnbt::owned::Nbt::new("".into(), nbt),
             })
@@ -630,6 +652,7 @@ fn lead() -> Span {
 
 pub fn run(bot: &Client, edit: ItemEdit, registries: Option<&RegistryHolder>) -> Vec<Vec<Span>> {
     let Ok(inv) = bot.component::<azalea::entity::inventory::Inventory>() else {
+        // en: No inventory yet
         return vec![error(crate::lang::tr!("play.nbt.no_inventory"))];
     };
     let selected = inv.selected_hotbar_slot;
@@ -645,6 +668,7 @@ pub fn run(bot: &Client, edit: ItemEdit, registries: Option<&RegistryHolder>) ->
         spans.extend(snbt::compound_to_spans(&tag));
         if matches!(edit, ItemEdit::Copy) {
             crate::platform::clipboard::set(&snbt::compound_to_snbt(&tag));
+            // en: \sdata copied
             spans.push(Span::colored(crate::lang::tr!("play.nbt.copied"), WHITE));
         }
         return vec![spans];
@@ -654,9 +678,11 @@ pub fn run(bot: &Client, edit: ItemEdit, registries: Option<&RegistryHolder>) ->
         .component::<azalea::entity::PlayerAbilities>()
         .is_ok_and(|a| a.instant_break)
     {
+        // en: Creative mode only.
         return vec![error(crate::lang::tr!("play.nbt.creative_only"))];
     }
     if held.is_empty() {
+        // en: You must hold an item in your main hand.
         return vec![error(crate::lang::tr!("play.nbt.hold_item"))];
     }
 
@@ -688,6 +714,7 @@ pub fn run(bot: &Client, edit: ItemEdit, registries: Option<&RegistryHolder>) ->
                 data.count = n;
             }
             notes.push(vec![Span::colored(
+                // en: Set mainhand stack count to %s.
                 crate::lang::trf!("play.nbt.count_set", n),
                 WHITE,
             )]);
@@ -702,6 +729,7 @@ pub fn run(bot: &Client, edit: ItemEdit, registries: Option<&RegistryHolder>) ->
         let max = azalea_inventory::bundle::max_stack_size(data);
         if data.count > max {
             notes.push(vec![Span::colored(
+                // en: The count %s is over this item's max stack size %s; the server will ignore the change
                 crate::lang::trf!("play.nbt.over_max", data.count, max),
                 RED,
             )]);
@@ -710,6 +738,7 @@ pub fn run(bot: &Client, edit: ItemEdit, registries: Option<&RegistryHolder>) ->
     crate::play::inventory_bridge::set_creative_slot(bot, 36 + u16::from(selected), stack);
     if notes.is_empty() {
         notes.push(vec![Span::colored(
+            // en: Item updated
             crate::lang::tr!("play.nbt.updated"),
             GREEN,
         )]);
@@ -737,7 +766,7 @@ mod tests {
     fn component_list_refuses_what_item_parser_refuses() {
         assert!(parse_components("custom_name='x'").is_err());
         assert!(parse_components("[damage=1,damage=2]").is_err());
-        assert!(parse_components("[damage=1,]").is_err());
+        assert!(parse_components("[damage=1,]").is_ok());
         assert!(parse_components("[damage 1]").is_err());
         assert!(parse_components("[not_a_component=1]").is_err());
         assert!(parse_components("[damage=1] x").is_err());
@@ -763,8 +792,26 @@ mod tests {
     fn ints_follow_codec_int() {
         assert_eq!(int(&NbtTag::Byte(5), "x"), Ok(5));
         assert_eq!(int(&NbtTag::Double(2.0), "x"), Ok(2));
-        assert!(int(&NbtTag::Double(2.5), "x").is_err());
-        assert!(int(&NbtTag::Long(i64::MAX), "x").is_err());
+        assert_eq!(int(&NbtTag::Double(2.5), "x"), Ok(2));
+        assert_eq!(int(&NbtTag::Float(-2.5), "x"), Ok(-2));
+        assert_eq!(int(&NbtTag::Long((1 << 32) + 7), "x"), Ok(7));
+        assert!(int(&NbtTag::String("5".into()), "x").is_err());
         assert!(int_in(&NbtTag::Int(100), "x", 1..=99).is_err());
+    }
+
+    #[test]
+    fn booleans_follow_codec_bool() {
+        assert_eq!(boolean(&NbtTag::Double(0.5), "x"), Ok(true));
+        assert_eq!(boolean(&NbtTag::Float(0.0), "x"), Ok(false));
+        assert!(boolean(&NbtTag::String("yes".into()), "x").is_err());
+    }
+
+    #[test]
+    fn data_compounds_read_from_an_snbt_string() {
+        let data = compound_or_snbt(&NbtTag::String("{a:1} ".into()), "x").unwrap();
+        assert_eq!(data.int("a"), Some(1));
+        assert!(compound_or_snbt(&NbtTag::String("[1]".into()), "x").is_err());
+        assert!(compound_or_snbt(&NbtTag::String("{a:1} b".into()), "x").is_err());
+        assert!(compound_or_snbt(&NbtTag::Int(1), "x").is_err());
     }
 }

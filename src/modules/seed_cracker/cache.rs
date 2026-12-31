@@ -77,6 +77,7 @@ impl Cache {
 
     pub fn parse(text: &str) -> Result<Cache, ParseError> {
         let doc: Value = serde_json::from_str(text.trim()).map_err(|e| {
+            // en: not JSON (%s)
             ParseError::new(const { Key::of("seed_cracker.share.not_json") }, &[&e])
         })?;
         Cache::from_value(&doc)
@@ -87,23 +88,27 @@ impl Cache {
             Some(FORMAT) => {}
             Some(v) => {
                 return Err(ParseError::new(
+                    // en: format %s, this client reads %s
                     const { Key::of("seed_cracker.share.format") },
                     &[&v, &FORMAT],
                 ));
             }
             None => {
                 return Err(ParseError::new(
+                    // en: no "seedcracker" key
                     const { Key::of("seed_cracker.share.no_format") },
                     &[],
                 ));
             }
         }
         let hash = seed_of(doc.get("hash"))
+            // en: no "hash"
             .ok_or_else(|| ParseError::new(const { Key::of("seed_cracker.share.no_hash") }, &[]))?;
         let seed = seed_of(doc.get("seed"));
         let finds = doc
             .get("finds")
             .and_then(Value::as_array)
+            // en: no "finds" list
             .ok_or_else(|| ParseError::new(const { Key::of("seed_cracker.share.no_finds") }, &[]))?
             .iter()
             .map(find_from_json)
@@ -173,10 +178,12 @@ fn find_to_json(o: &Observation, d: &Drawn) -> Option<Value> {
 fn ints<const N: usize>(v: Option<&Value>, what: &str) -> Result<[i32; N], ParseError> {
     let list = v.and_then(Value::as_array).filter(|l| l.len() == N);
     let list = list.ok_or_else(|| {
+        // en: %s wants %s numbers
         ParseError::new(const { Key::of("seed_cracker.share.count") }, &[&what, &N])
     })?;
     let mut out = [0; N];
     for (o, v) in out.iter_mut().zip(list) {
+        // en: %s wants whole numbers
         let whole = || ParseError::new(const { Key::of("seed_cracker.share.whole") }, &[&what]);
         *o = v
             .as_i64()
@@ -191,6 +198,7 @@ fn find_from_json(v: &Value) -> Result<(Observation, Drawn), ParseError> {
     {
         let set = StructureSet::from_name(name).ok_or_else(|| {
             ParseError::new(
+                // en: unknown structure %s
                 const { Key::of("seed_cracker.share.structure") },
                 &[&format_args!("{name:?}")],
             )
@@ -215,6 +223,7 @@ fn find_from_json(v: &Value) -> Result<(Observation, Drawn), ParseError> {
             .find(|k| k.name() == name)
             .ok_or_else(|| {
                 ParseError::new(
+                    // en: unknown decoration %s
                     const { Key::of("seed_cracker.share.decoration") },
                     &[&format_args!("{name:?}")],
                 )
@@ -239,6 +248,7 @@ fn find_from_json(v: &Value) -> Result<(Observation, Drawn), ParseError> {
     } else if let Some(list) = v.get("pillars").and_then(Value::as_array) {
         if list.len() != 10 {
             return Err(ParseError::new(
+                // en: pillars wants 10 heights
                 const { Key::of("seed_cracker.share.pillars") },
                 &[],
             ));
@@ -253,6 +263,7 @@ fn find_from_json(v: &Value) -> Result<(Observation, Drawn), ParseError> {
         )
     } else {
         return Err(ParseError::new(
+            // en: a find that is not a structure, decoration or pillars
             const { Key::of("seed_cracker.share.kind") },
             &[],
         ));
@@ -376,8 +387,10 @@ pub(crate) fn share_label(text: &'static str, now: f32) -> &'static str {
         return text;
     }
     if what == 1 {
+        // en: Copied
         crate::lang::tr!("seed_cracker.share.copied")
     } else {
+        // en: Nothing yet
         crate::lang::tr!("seed_cracker.share.nothing")
     }
 }

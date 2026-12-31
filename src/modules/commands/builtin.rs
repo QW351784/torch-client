@@ -2,8 +2,9 @@ use super::args::{Tok, rest};
 use super::table::{Owner, Table};
 use crate::gui::keybinds::Bound;
 use crate::lang::{Key, tr, trf};
+use crate::modules::better_chat;
 use crate::modules::chat_math::{GREEN, RED};
-use crate::modules::registry::{self, Category, Kind, Mode, ModuleDef, SettingDef};
+use crate::modules::registry::{self, Category, Id, Kind, Mode, ModuleDef, ModuleIx, SettingDef};
 use crate::modules::{Value, store};
 use crate::text::{AQUA, GRAY, Span, WHITE, YELLOW};
 
@@ -24,6 +25,7 @@ pub enum Shape {
     Set,
     Get,
     Bind,
+    Mode,
     Profile,
     Word,
     Rest,
@@ -122,6 +124,15 @@ impl Call<'_> {
         self.out.push(Line::error(s));
     }
 
+    fn module_on(&mut self, id: registry::Id) -> bool {
+        let on = store().enabled(id);
+        if !on {
+            // en: %s is off
+            self.err(trf!("commands.module_off", registry::module(id).label()));
+        }
+        on
+    }
+
     fn arg(&self, i: usize) -> Option<&str> {
         self.toks.get(i).map(|t| t.text.as_str())
     }
@@ -134,13 +145,15 @@ const DEV_BUILTINS: usize = {
 };
 
 pub static BUILTINS: [Builtin;
-    21 + cfg!(feature = "seed_cracker") as usize
+    23 + cfg!(feature = "seed_cracker") as usize
         + cfg!(feature = "world_download") as usize
         + DEV_BUILTINS] = [
     Builtin {
         name: "help",
         aliases: &[],
+        // en: [command]
         usage: Key::of("commands.help.usage"),
+        // en: Lists every command, or shows how to use one
         tip: Key::of("commands.help.tip"),
         tip_names: no_names,
         shape: Shape::Help,
@@ -149,7 +162,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "toggle",
         aliases: &["t"],
+        // en: <module> | all off
         usage: Key::of("commands.toggle.usage"),
+        // en: Switches a module on or off
         tip: Key::of("commands.toggle.tip"),
         tip_names: no_names,
         shape: Shape::Module,
@@ -158,7 +173,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "set",
         aliases: &[],
+        // en: <module> <setting> <value>
         usage: Key::of("commands.set.usage"),
+        // en: Changes one of a module's settings
         tip: Key::of("commands.set.tip"),
         tip_names: no_names,
         shape: Shape::Set,
@@ -167,7 +184,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "get",
         aliases: &[],
+        // en: <module> [setting]
         usage: Key::of("commands.get.usage"),
+        // en: Shows a module's settings, or one of them
         tip: Key::of("commands.get.tip"),
         tip_names: no_names,
         shape: Shape::Get,
@@ -176,16 +195,31 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "bind",
         aliases: &[],
+        // en: <module> <key|none>
         usage: Key::of("commands.bind.usage"),
+        // en: Binds a module's switch to a key or mouse button
         tip: Key::of("commands.bind.tip"),
         tip_names: no_names,
         shape: Shape::Bind,
         run: bind,
     },
     Builtin {
+        name: "mode",
+        aliases: &[],
+        // en: [legit|normal|blatant]
+        usage: Key::of("commands.mode.usage"),
+        // en: Shows or changes which modules may run
+        tip: Key::of("commands.mode.tip"),
+        tip_names: no_names,
+        shape: Shape::Mode,
+        run: mode,
+    },
+    Builtin {
         name: "profile",
         aliases: &[],
+        // en: [name]
         usage: Key::of("commands.profile.usage"),
+        // en: Loads a saved profile, or lists them
         tip: Key::of("commands.profile.tip"),
         tip_names: no_names,
         shape: Shape::Profile,
@@ -194,7 +228,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "prefix",
         aliases: &[],
+        // en: [text]
         usage: Key::of("commands.prefix.usage"),
+        // en: Shows or changes what a command line starts with
         tip: Key::of("commands.prefix.tip"),
         tip_names: no_names,
         shape: Shape::Word,
@@ -204,6 +240,7 @@ pub static BUILTINS: [Builtin;
         name: "seedcheck",
         aliases: &[],
         usage: Key::NONE,
+        // en: Compares %s's prediction with the blocks around you
         tip: Key::of("commands.seedcheck.tip"),
         tip_names: seed_xray_name,
         shape: Shape::Word,
@@ -213,7 +250,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "cracker",
         aliases: &[],
+        // en: [status|clear|restart|help|trust bedrock|trust structures|export bedrock]
         usage: Key::of("commands.cracker.usage"),
+        // en: %s: what it has, forget it all, search again, what to look for, or which side of a bedrock conflict to trust
         tip: Key::of("commands.cracker.tip"),
         tip_names: seed_cracker_name,
         shape: Shape::Cracker,
@@ -222,7 +261,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "say",
         aliases: &[],
+        // en: <text...>
         usage: Key::of("commands.say.usage"),
+        // en: Sends the text as chat, for a line that has to start with the prefix
         tip: Key::of("commands.say.tip"),
         tip_names: no_names,
         shape: Shape::Rest,
@@ -231,7 +272,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "modules",
         aliases: &[],
+        // en: [category]
         usage: Key::of("commands.modules.usage"),
+        // en: Lists the modules, the ones switched on marked
         tip: Key::of("commands.modules.tip"),
         tip_names: no_names,
         shape: Shape::Category,
@@ -240,7 +283,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "goto",
         aliases: &[],
+        // en: <x> <y> <z>|freecam|stop
         usage: Key::of("commands.goto.usage"),
+        // en: Walks to a block, or to where the freecam is, drawing the route; ~ is relative to your feet
         tip: Key::of("commands.goto.tip"),
         tip_names: no_names,
         shape: Shape::Goto,
@@ -249,7 +294,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "mine",
         aliases: &[],
+        // en: [ore|log|wood|block|stop] [count]
         usage: Key::of("commands.mine.usage"),
+        // en: Switches %1$s on with its %2$s list, or for one ore family, logs, wood or one block this run, mining count blocks when given; stop switches it off
         tip: Key::of("commands.mine.tip"),
         tip_names: ore_miner_and_ores,
         shape: Shape::Mine,
@@ -259,6 +306,7 @@ pub static BUILTINS: [Builtin;
         name: "stop",
         aliases: &[],
         usage: Key::NONE,
+        // en: Switches %s off, as .mine stop does
         tip: Key::of("commands.stop.tip"),
         tip_names: ore_miner_name,
         shape: Shape::Choice(&[]),
@@ -267,7 +315,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "drop",
         aliases: &[],
+        // en: <item|all>
         usage: Key::of("commands.drop.usage"),
+        // en: Drops every stack of an item, or everything you carry, armour and offhand included
         tip: Key::of("commands.drop.tip"),
         tip_names: no_names,
         shape: Shape::Drop,
@@ -276,16 +326,31 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "follow",
         aliases: &[],
+        // en: [player]
         usage: Key::of("commands.follow.usage"),
+        // en: Walks after a player in sight until they leave it; on its own, stops
         tip: Key::of("commands.follow.tip"),
         tip_names: no_names,
         shape: Shape::Follow,
         run: follow,
     },
     Builtin {
+        name: "flyfollow",
+        aliases: &[],
+        // en: [player]
+        usage: Key::of("commands.flyfollow.usage"),
+        // en: Flies after a player in sight with %s until they leave it; on its own, stops
+        tip: Key::of("commands.flyfollow.tip"),
+        tip_names: flight_name,
+        shape: Shape::Follow,
+        run: fly_follow,
+    },
+    Builtin {
         name: "friend",
         aliases: &[],
+        // en: [list] | add <player> | remove <player>
         usage: Key::of("commands.friend.usage"),
+        // en: Lists, adds or removes friends; combat modules leave friends alone unless Attack friends is on
         tip: Key::of("commands.friend.tip"),
         tip_names: no_names,
         shape: Shape::Friend,
@@ -294,7 +359,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "fakeplayer",
         aliases: &[],
+        // en: [spawn [name]] | list | <remove|here|closer|freecam|name|hp|totems|armor|hold|shield|move|jump|face|respawn> ...
         usage: Key::of("commands.fakeplayer.usage"),
+        // en: Players only you can see and hit, to try the combat modules on
         tip: Key::of("commands.fakeplayer.tip"),
         tip_names: no_names,
         shape: Shape::FakePlayer,
@@ -303,7 +370,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "nbt",
         aliases: &[],
+        // en: get|copy|add [components]|set [components]|remove <component>|count <n>
         usage: Key::of("commands.nbt.usage"),
+        // en: Reads or edits the held item's components in creative, as in [custom_name='Name',!lore]
         tip: Key::of("commands.nbt.tip"),
         tip_names: no_names,
         shape: Shape::Nbt,
@@ -312,7 +381,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "locate",
         aliases: &["loc"],
+        // en: <structure>|lodestone|cancel|seed [seed|clear]
         usage: Key::of("commands.locate.usage"),
+        // en: Finds a structure from a held explorer map, a lodestone compass, two thrown Eyes of Ender or the loaded chunks; with a seed, any structure, as /locate does
         tip: Key::of("commands.locate.tip"),
         tip_names: no_names,
         shape: Shape::Locate,
@@ -321,7 +392,9 @@ pub static BUILTINS: [Builtin;
     Builtin {
         name: "login",
         aliases: &["l"],
+        // en: [add <password>|clear [all]|confirm]
         usage: Key::of("commands.login.usage"),
+        // en: Sends this server's saved password, saves one, or clears them
         tip: Key::of("commands.login.tip"),
         tip_names: no_names,
         shape: Shape::Login,
@@ -331,6 +404,7 @@ pub static BUILTINS: [Builtin;
         name: "server",
         aliases: &["serverinfo"],
         usage: Key::NONE,
+        // en: Shows what the server has said about itself: brand, version, players, distances and rules
         tip: Key::of("commands.server.tip"),
         tip_names: no_names,
         shape: Shape::Choice(&[]),
@@ -341,6 +415,7 @@ pub static BUILTINS: [Builtin;
         name: "downloadworld",
         aliases: &[],
         usage: Key::NONE,
+        // en: Saves the chunks around you to a .litematic now, or what %s has recorded so far
         tip: Key::of("commands.downloadworld.tip"),
         tip_names: world_download_name,
         shape: Shape::Choice(&[]),
@@ -357,6 +432,10 @@ fn world_download_name() -> Vec<&'static str> {
     vec![registry::module(registry::Id::WorldDownload).label()]
 }
 
+fn flight_name() -> Vec<&'static str> {
+    vec![registry::module(registry::Id::Flight).label()]
+}
+
 fn seed_xray_name() -> Vec<&'static str> {
     vec![registry::module(registry::Id::SeedXray).label()]
 }
@@ -371,6 +450,7 @@ fn ore_miner_name() -> Vec<&'static str> {
 }
 
 fn ore_miner_and_ores() -> Vec<&'static str> {
+    // en: Ores
     const ORES: Key = Key::of("modules.ore_miner.ORES.name");
     vec![registry::module(registry::Id::OreMiner).label(), ORES.get()]
 }
@@ -413,6 +493,7 @@ fn find_module(name: &str) -> Result<&'static ModuleDef, String> {
             |m: &'static ModuleDef| std::iter::once(m.name).chain(m.aliases().iter().copied());
         pick(registry::modules, &norm(typed), aliases, |m| m.label())
     })
+    // en: No module named `%s`
     .ok_or_else(|| trf!("commands.no_module", name))
 }
 
@@ -429,8 +510,10 @@ fn find_setting(m: &'static ModuleDef, name: &str) -> Result<(usize, &'static Se
             .map(|d| norm(d.label()))
             .collect();
         if names.is_empty() {
+            // en: %s has no settings
             trf!("commands.no_settings", m.label())
         } else {
+            // en: %1$s has no setting `%2$s`; it has %3$s
             trf!("commands.no_setting", m.label(), name, names.join(", "))
         }
     })
@@ -476,7 +559,11 @@ fn find_mode(name: &str) -> Option<Mode> {
 fn shown(slot: usize, def: &SettingDef) -> Option<String> {
     let s = store();
     Some(match (def.kind, s.value(slot)) {
-        (Kind::Text { .. }, _) => format!("\"{}\"", s.text_at(slot)),
+        (Kind::Text { .. }, _) => {
+            let text = better_chat::followed_name(slot).unwrap_or_else(|| s.text_at(slot));
+            format!("\"{text}\"")
+        }
+        // en: a list; edit it in the click GUI
         (Kind::List { .. }, _) => tr!("commands.value.list").to_string(),
         (Kind::Button { .. }, _) => return None,
         (_, Some(Value::Bool(b))) => on_off(b).to_string(),
@@ -514,17 +601,34 @@ fn number(w: &str) -> Result<f32, String> {
     w.parse::<f32>()
         .ok()
         .filter(|x| x.is_finite())
+        // en: `%s` is not a number
         .ok_or_else(|| trf!("commands.not_number", w))
 }
 
 fn state_line(m: &ModuleDef) -> Line {
+    // en: %1$s is %2$s
+    switch_line(m, tr!("commands.state.is"), on_off)
+}
+
+pub(super) fn toggled_line(m: &ModuleDef) -> Line {
+    // en: %1$s %2$s
+    switch_line(m, tr!("commands.state.toggled"), |on| match on {
+        // en: enabled
+        true => tr!("commands.state.enabled"),
+        // en: disabled
+        false => tr!("commands.state.disabled"),
+    })
+}
+
+fn switch_line(m: &ModuleDef, template: &str, word: fn(bool) -> &'static str) -> Line {
     let s = store();
     let armed = s.armed(m.id);
-    let state = (on_off(armed), if armed { GREEN } else { RED });
-    let mut line = Line::default().fill(tr!("commands.state.is"), &[(m.label(), AQUA), state]);
+    let state = (word(armed), if armed { GREEN } else { RED });
+    let mut line = Line::default().fill(template, &[(m.label(), AQUA), state]);
     if armed && !s.allowed(m.id) {
         let mode = m.mode.label();
         let now = s.profile().label();
+        // en: , but held back: it needs %1$s mode and %2$s is in force
         line = line.dim(trf!("commands.state.held_back", mode, now));
     }
     line
@@ -543,7 +647,9 @@ fn help(c: &mut Call) {
     let p = c.prefix.to_string();
     let table = c.table;
     let Some(name) = c.arg(0).map(str::to_lowercase) else {
+        // en: <command>
         let arg = format!("{p}help {}", tr!("commands.help.head_arg"));
+        // en: Commands (%s for one):
         let head = Line::default().fill(tr!("commands.help.head"), &[(arg.as_str(), YELLOW)]);
         c.line(head);
         for cmd in &table.commands {
@@ -556,6 +662,7 @@ fn help(c: &mut Call) {
         return;
     };
     let Some(cmd) = rescued(&name, |n| table.find(n)) else {
+        // en: No command `%s`
         c.err(trf!("commands.help.unknown", name));
         return;
     };
@@ -572,19 +679,25 @@ fn help(c: &mut Call) {
         .collect();
     if !others.is_empty() {
         let others = others.join(", ");
+        // en: Also: %s
         c.line(Line::default().fill(tr!("commands.help.also"), &[(others.as_str(), YELLOW)]));
     }
     if let Some(q) = &cmd.qualified {
         let q = format!("{p}{q}");
+        // en: Always reachable as %s
         c.line(Line::default().fill(tr!("commands.help.qualified"), &[(q.as_str(), YELLOW)]));
     }
 }
 
 fn toggle(c: &mut Call) {
     let Some(name) = c.arg(0) else {
+        // en: Which module? Usage: toggle <module>
         c.err(tr!("commands.toggle.which"));
         return;
     };
+    if name.eq_ignore_ascii_case("all") {
+        return all_off(c);
+    }
     match find_module(name) {
         Ok(m) => {
             store().toggle(m.id);
@@ -594,8 +707,27 @@ fn toggle(c: &mut Call) {
     }
 }
 
+fn all_off(c: &mut Call) {
+    if !c.arg(1).is_some_and(|w| w.eq_ignore_ascii_case("off")) {
+        // en: Usage: %stoggle all off
+        return c.err(trf!("commands.toggle.all_usage", c.prefix));
+    }
+    let s = store();
+    let on: Vec<ModuleIx> = registry::modules()
+        .map(|m| m.id)
+        .filter(|&id| id != ModuleIx::from(Id::Commands) && s.armed(id))
+        .collect();
+    for &id in &on {
+        s.set_enabled(id, false);
+    }
+    let count = on.len().to_string();
+    // en: Modules switched off: %s
+    c.line(Line::default().fill(tr!("commands.toggle.all_off"), &[(count.as_str(), YELLOW)]));
+}
+
 fn set(c: &mut Call) {
     let (Some(module), Some(setting)) = (c.arg(0), c.arg(1)) else {
+        // en: Usage: set <module> <setting> <value>
         c.err(tr!("commands.set.usage_line"));
         return;
     };
@@ -609,6 +741,7 @@ fn set(c: &mut Call) {
     };
     let value = rest(c.raw, &c.toks, 2);
     if value.is_empty() && !matches!(def.kind, Kind::Text { .. }) {
+        // en: Usage: set %1$s %2$s <value>
         return c.err(trf!(
             "commands.set.usage_value",
             norm(m.label()),
@@ -621,6 +754,7 @@ fn set(c: &mut Call) {
     let result: Result<(), String> = match def.kind {
         Kind::Toggle { .. } => bool_word(&word)
             .map(|b| s.set_value(slot, Value::Bool(b)))
+            // en: %1$s takes on or off, not `%2$s`
             .ok_or_else(|| trf!("commands.set.toggle", label, word)),
         Kind::Slider { min, max, .. } => {
             let max = crate::modules::registry::typed_max(slot as usize, max);
@@ -632,6 +766,7 @@ fn set(c: &mut Call) {
                 None => c.arg(3).map(|b| (word.clone(), b.to_string())),
             };
             match pair {
+                // en: %s takes a range: low..high
                 None => Err(trf!("commands.set.range", label)),
                 Some((a, b)) => {
                     number(&a)
@@ -652,27 +787,26 @@ fn set(c: &mut Call) {
                 let drawn =
                     (0..options.len()).map(|i| norm(registry::option_label(options, keys, i)));
                 let names = drawn.collect::<Vec<_>>().join(", ");
+                // en: %1$s is one of %2$s
                 Err(trf!("commands.set.enum", label, names))
             }
         },
         Kind::Text { max_len, .. } => {
             if value.chars().count() > max_len {
+                // en: %1$s is at most %2$s characters
                 Err(trf!("commands.set.text_long", label, max_len))
             } else {
-                s.set_text_at(slot, &value);
+                s.set_text_at(slot, better_chat::to_store(slot, &value));
                 Ok(())
             }
         }
-        Kind::Key { .. } => match word.to_lowercase().as_str() {
-            "none" | "unbound" => {
-                s.set_value(slot, Value::Key(Bound::Unbound));
-                Ok(())
-            }
-            _ => Bound::from_typed_name(&word)
-                .map(|b| s.set_value(slot, Value::Key(b)))
-                .ok_or_else(|| trf!("commands.set.not_key", word)),
-        },
+        Kind::Key { .. } => typed_key(&word)
+            .map(|b| s.set_value(slot, Value::Key(b)))
+            // en: `%s` is not a key name
+            .ok_or_else(|| trf!("commands.set.not_key", word)),
+        // en: %s is a list; edit it in the click GUI
         Kind::List { .. } => Err(trf!("commands.set.list", label)),
+        // en: %s is a button; press it in the click GUI
         Kind::Button { .. } => Err(trf!("commands.set.button", label)),
     };
     match result {
@@ -681,6 +815,13 @@ fn set(c: &mut Call) {
             c.line(setting_line(m.label(), label, now));
         }
         Err(e) => c.err(e),
+    }
+}
+
+fn typed_key(word: &str) -> Option<Bound> {
+    match word.to_lowercase().as_str() {
+        "none" | "unbound" => Some(Bound::Unbound),
+        _ => Bound::from_typed_name(word),
     }
 }
 
@@ -695,6 +836,7 @@ fn setting_line(module: &str, setting: &str, value: String) -> Line {
 
 fn get(c: &mut Call) {
     let Some(module) = c.arg(0) else {
+        // en: Usage: get <module> [setting]
         c.err(tr!("commands.get.usage_line"));
         return;
     };
@@ -706,6 +848,7 @@ fn get(c: &mut Call) {
         match find_setting(m, setting) {
             Ok((slot, def)) => {
                 let now =
+                    // en: a button
                     shown(slot, def).unwrap_or_else(|| tr!("commands.value.button").to_string());
                 c.line(setting_line(m.label(), def.label(), now));
             }
@@ -714,6 +857,7 @@ fn get(c: &mut Call) {
         return;
     }
     let bind = store().bind(m.id);
+    // en: , bound to %s
     c.line(state_line(m).fill(tr!("commands.get.bound"), &[(bind.display_name(), YELLOW)]));
     for (slot, def) in m.slots().zip(m.settings()).filter(|(_, d)| !d.show.never()) {
         if let Some(now) = shown(slot, def) {
@@ -730,6 +874,7 @@ fn get(c: &mut Call) {
 
 fn bind(c: &mut Call) {
     let (Some(module), Some(key)) = (c.arg(0), c.arg(1)) else {
+        // en: Usage: bind <module> <key|none>
         c.err(tr!("commands.bind.usage_line"));
         return;
     };
@@ -737,40 +882,75 @@ fn bind(c: &mut Call) {
         Ok(m) => m,
         Err(e) => return c.err(e),
     };
-    let b = match key.to_lowercase().as_str() {
-        "none" | "unbound" => Bound::Unbound,
-        _ => match Bound::from_typed_name(key) {
-            Some(b) => b,
-            None => return c.err(trf!("commands.bind.not_key", key)),
-        },
+    let Some(b) = typed_key(key) else {
+        // en: `%s` is not a key name; try r, f5, leftshift or mouse.4
+        return c.err(trf!("commands.bind.not_key", key));
     };
     store().set_bind(m.id, b);
     let pieces = [(m.label(), AQUA), (b.display_name(), YELLOW)];
+    // en: %1$s is bound to %2$s
     c.line(Line::default().fill(tr!("commands.bind.done"), &pieces));
 }
 
-fn profile_line(name: &str) -> Line {
-    Line::default().fill(tr!("commands.profile.in_force"), &[(name, YELLOW)])
+fn profile(c: &mut Call) {
+    use crate::modules::profiles;
+    let typed = c.raw.trim();
+    if typed.is_empty() {
+        let active = profiles::active();
+        let names: Vec<String> = std::iter::once(profiles::DEFAULT.to_owned())
+            .chain(profiles::list())
+            .collect();
+        let (active, names) = (profiles::title(active.as_deref()), names.join(", "));
+        c.line(Line::default().fill(
+            // en: Profile %1$s is loaded. Profiles: %2$s
+            tr!("commands.profile.list"),
+            &[(active, YELLOW), (names.as_str(), YELLOW)],
+        ));
+        return;
+    }
+    let Some(found) = profiles::find(typed) else {
+        // en: There is no profile `%s`
+        return c.err(trf!("commands.profile.unknown", typed));
+    };
+    if let Err(e) = profiles::load(found.as_deref()) {
+        return c.err(e);
+    }
+    c.line(Line::default().fill(
+        // en: Loaded profile %s
+        tr!("commands.profile.loaded"),
+        &[(profiles::title(found.as_deref()), YELLOW)],
+    ));
+    if profiles::read_only() {
+        // en: Open in another window. Settings changed here are not saved.
+        c.ok(tr!("clickgui.profiles.read_only"));
+    }
 }
 
-fn profile(c: &mut Call) {
+fn mode_line(name: &str) -> Line {
+    // en: %s mode is in force
+    Line::default().fill(tr!("commands.mode.in_force"), &[(name, YELLOW)])
+}
+
+fn mode(c: &mut Call) {
     let s = store();
     let Some(name) = c.arg(0) else {
-        c.line(profile_line(s.profile().label()));
+        c.line(mode_line(s.profile().label()));
         return;
     };
     match find_mode(name) {
         Some(mode) => {
             s.set_profile(mode);
-            c.line(profile_line(mode.label()));
+            c.line(mode_line(mode.label()));
         }
-        None => c.err(trf!("commands.profile.unknown", name)),
+        // en: `%s` is not a mode; legit, normal or blatant
+        None => c.err(trf!("commands.mode.unknown", name)),
     }
 }
 
 fn prefix(c: &mut Call) {
     let Some(new) = c.arg(0).map(str::to_string) else {
         let p = c.prefix.to_string();
+        // en: The prefix is %s
         c.line(Line::default().fill(tr!("commands.prefix.is"), &[(p.as_str(), YELLOW)]));
         return;
     };
@@ -778,17 +958,13 @@ fn prefix(c: &mut Call) {
         return c.err(e);
     }
     store().set_text_at(registry::commands::PREFIX.0 as usize, &new);
+    // en: The prefix is now %s
     c.line(Line::default().fill(tr!("commands.prefix.now"), &[(new.as_str(), YELLOW)]));
 }
 
 fn seedcheck(c: &mut Call) {
-    if store().enabled(registry::Id::SeedXray) {
+    if c.module_on(registry::Id::SeedXray) {
         crate::modules::seed_xray::request_check();
-    } else {
-        c.err(trf!(
-            "commands.module_off",
-            registry::module(registry::Id::SeedXray).label()
-        ));
     }
 }
 
@@ -810,23 +986,20 @@ fn cracker(c: &mut Call) {
         ("export", Some("bedrock")) => Request::ExportBedrock,
         _ => {
             let typed = c.raw.trim().to_string();
+            // en: Unknown: %s. Usage: cracker [status|clear|restart|help|trust bedrock|trust structures|export bedrock]
             c.err(trf!("commands.cracker.unknown", typed));
             return;
         }
     };
-    if store().enabled(registry::Id::SeedCracker) {
+    if c.module_on(registry::Id::SeedCracker) {
         crate::modules::seed_cracker::request(request);
-    } else {
-        c.err(trf!(
-            "commands.module_off",
-            registry::module(registry::Id::SeedCracker).label()
-        ));
     }
 }
 
 fn locate(c: &mut Call) {
     use crate::modules::locate::{self, Request, Target};
     let usage = |c: &mut Call| {
+        // en: Usage: %slocate <structure>|lodestone|cancel|seed [seed|clear]
         let text = trf!("commands.locate.usage_line", c.prefix);
         c.err(text)
     };
@@ -869,21 +1042,22 @@ fn locate(c: &mut Call) {
                 None => locate::structure_id(&word),
             };
             let Some(structure) = structure else {
+                // en: `%s` is not a structure
                 return c.err(trf!("commands.locate.not_structure", word));
             };
             match (locate::seed(), locate::engine_available()) {
                 (Some((seed, _)), true) => {
-                    if locate::seed_mismatch(seed) {
-                        c.line(Line::default().put(tr!("commands.locate.mismatch"), YELLOW));
-                    }
+                    warn_seed_mismatch(c, seed);
                     locate::request(Request::Seeded { structure, seed });
                 }
                 _ => match target {
                     Some(t) => locate::request(Request::Find(t)),
                     None if locate::seed().is_none() => {
+                        // en: Locating %1$s needs a seed: %2$slocate seed <seed>
                         let text = trf!("commands.locate.need_seed", structure, c.prefix);
                         c.err(text)
                     }
+                    // en: Locating from a seed needs the world library, which this build did not load
                     None => c.err(tr!("commands.locate.no_engine")),
                 },
             }
@@ -895,22 +1069,30 @@ fn locate(c: &mut Call) {
 fn locate_seed_line(c: &mut Call) {
     use crate::modules::locate::{self, SeedSource};
     let Some((seed, from)) = locate::seed() else {
+        // en: No seed: type %slocate seed <seed>, or let Seed Cracker find one
         let text = trf!("commands.locate.no_seed", c.prefix);
         return c.line(Line::default().t(text));
     };
     let from = match from {
+        // en: typed this session
         SeedSource::Typed => tr!("commands.locate.from.typed"),
+        // en: from Seed Cracker
         SeedSource::Cracker => tr!("commands.locate.from.cracker"),
+        // en: from Seed Xray's Seed setting
         SeedSource::SeedXray => tr!("commands.locate.from.seed_xray"),
     };
-    let seed = seed.to_string();
+    let shown = seed.to_string();
     c.line(Line::default().fill(
+        // en: Locate seed: %1$s, %2$s
         tr!("commands.locate.seed_is"),
-        &[(seed.as_str(), YELLOW), (from, GRAY)],
+        &[(shown.as_str(), YELLOW), (from, GRAY)],
     ));
-    if let Ok(n) = seed.parse::<i64>()
-        && locate::seed_mismatch(n)
-    {
+    warn_seed_mismatch(c, seed);
+}
+
+fn warn_seed_mismatch(c: &mut Call, seed: i64) {
+    if crate::modules::locate::seed_mismatch(seed) {
+        // en: This seed does not match the server's hashed seed; the answer is for another world
         c.line(Line::default().put(tr!("commands.locate.mismatch"), YELLOW));
     }
 }
@@ -918,6 +1100,7 @@ fn locate_seed_line(c: &mut Call) {
 fn say(c: &mut Call) {
     let text = c.raw.trim().to_string();
     if text.is_empty() {
+        // en: Usage: say <text...>
         c.err(tr!("commands.say.usage_line"));
         return;
     }
@@ -933,11 +1116,13 @@ fn goto(c: &mut Call) {
     if c.arg(0) == Some("freecam") && c.toks.len() == 1 {
         match crate::modules::freecam::eye() {
             Some(eye) => request(Request::Goto(eye.map(|v| Coord::Abs(v.floor() as i32)))),
+            // en: The freecam is off; turn it on and fly to the spot first
             None => c.err(tr!("commands.goto.freecam_off")),
         }
         return;
     }
     if c.toks.len() != 3 {
+        // en: Usage: %sgoto <x> <y> <z> | freecam | stop
         let usage = trf!("commands.goto.usage_line", c.prefix);
         c.err(usage);
         return;
@@ -948,6 +1133,7 @@ fn goto(c: &mut Call) {
         match Coord::parse(&text) {
             Some(v) => *slot = v,
             None => {
+                // en: `%s` is not a coordinate; use a whole number, ~ or ~n
                 c.err(trf!("commands.goto.not_coord", text));
                 return;
             }
@@ -961,6 +1147,7 @@ fn mine(c: &mut Call) {
     use crate::modules::seed_xray::table::Kind;
     let stop = c.arg(0).is_some_and(is_stop);
     if c.toks.len() > 2 || (stop && c.toks.len() > 1) {
+        // en: Usage: %smine [ore|log|wood|block|stop] [count]
         let usage = trf!("commands.mine.usage_line", c.prefix);
         return c.err(usage);
     }
@@ -968,6 +1155,7 @@ fn mine(c: &mut Call) {
         None => None,
         Some(t) => match mine_count(t) {
             Some(n) => Some(n),
+            // en: `%s` is not a count; use a whole number from 1 up
             None => return c.err(trf!("commands.mine.not_count", t)),
         },
     };
@@ -978,6 +1166,7 @@ fn mine(c: &mut Call) {
             Some(want) => ore_miner::start(Some(want), count),
             None => {
                 let names: Vec<String> = Kind::ALL.into_iter().map(kind_name).collect();
+                // en: `%1$s` is not a block that can be mined; use a block id, log, wood or an ore family (%2$s)
                 return c.err(trf!("commands.mine.not_block", w, names.join(", ")));
             }
         },
@@ -987,6 +1176,7 @@ fn mine(c: &mut Call) {
 
 fn stop(c: &mut Call) {
     if !c.toks.is_empty() {
+        // en: Usage: %sstop
         return c.err(trf!("commands.stop.usage_line", c.prefix));
     }
     store().set_enabled(registry::Id::OreMiner, false);
@@ -1003,12 +1193,14 @@ fn drop_items(c: &mut Call) {
         .collect();
     let name = words.join("_").to_lowercase();
     if name.is_empty() {
+        // en: Usage: %sdrop <item|all>
         return c.err(trf!("commands.drop.usage_line", c.prefix));
     }
     let what = match name.as_str() {
         "all" => What::All,
         _ => match name.parse::<ItemKind>() {
             Ok(kind) if kind != ItemKind::Air => What::Item(kind),
+            // en: `%s` is not an item
             _ => return c.err(trf!("commands.drop.not_item", name)),
         },
     };
@@ -1030,14 +1222,25 @@ fn is_stop(w: &str) -> bool {
 fn follow(c: &mut Call) {
     use crate::modules::pathfinder::{Request, request};
     if c.toks.len() > 1 {
+        // en: Usage: %sfollow [player]
         let usage = trf!("commands.follow.usage_line", c.prefix);
         return c.err(usage);
     }
     request(Request::Follow(c.arg(0).map(str::to_string)));
 }
 
+fn fly_follow(c: &mut Call) {
+    if c.toks.len() > 1 {
+        // en: Usage: %sflyfollow [player]
+        let usage = trf!("commands.flyfollow.usage_line", c.prefix);
+        return c.err(usage);
+    }
+    crate::modules::fly_follower::request(c.arg(0).map(str::to_string));
+}
+
 fn fake_player(c: &mut Call) {
     use crate::modules::fake_player::{self as fp, Armor, Change, Motion, Place, Request};
+    // en: Usage: %sfakeplayer [spawn [name]] | list | remove|here|closer|freecam [name] | name <new> [name] | hp|totems <number> [name] | armor <material|none> [name] | hold <item|none> [name] | move <still|strafe|circle|chase|run> [name] | face <me|away> [name] | shield|jump|respawn <on|off> [name]
     let usage = trf!("commands.fakeplayer.usage_line", c.prefix);
     let sub = c
         .arg(0)
@@ -1062,6 +1265,7 @@ fn fake_player(c: &mut Call) {
         .flatten()
         .find(|n| !crate::modules::friends::valid_name(n))
     {
+        // en: %s is not a valid player name
         let msg = trf!("commands.friend.invalid", bad);
         return c.err(msg);
     }
@@ -1128,6 +1332,7 @@ fn fake_player(c: &mut Call) {
 
 fn friend(c: &mut Call) {
     use crate::modules::friends;
+    // en: Usage: %sfriend [list] | add <player> | remove <player>
     let usage = trf!("commands.friend.usage_line", c.prefix);
     match (
         c.arg(0).map(str::to_ascii_lowercase).as_deref(),
@@ -1137,9 +1342,12 @@ fn friend(c: &mut Call) {
         (None | Some("list"), None, _) => {
             let names = friends::list();
             if names.is_empty() {
+                // en: %sfriend add <player>
                 let hint = trf!("commands.friend.add_hint", c.prefix);
+                // en: No friends.\s
                 return c.line(Line::default().t(tr!("commands.friend.none")).dim(hint));
             }
+            // en: Friends (%s):\s
             let mut line = Line::default().t(trf!("commands.friend.list", names.len()));
             for (i, n) in names.into_iter().enumerate() {
                 if i > 0 {
@@ -1151,24 +1359,29 @@ fn friend(c: &mut Call) {
         }
         (Some("add"), Some(name), 2) => {
             if !friends::valid_name(name) {
+                // en: %s is not a valid player name
                 let msg = trf!("commands.friend.invalid", name);
                 return c.err(msg);
             }
             let name = name.to_string();
             let pieces = [(name.as_str(), AQUA)];
             if friends::add(&name) {
+                // en: Added %s as a friend
                 c.line(Line::default().fill(tr!("commands.friend.added"), &pieces));
             } else {
+                // en: %s is already a friend
                 c.line(Line::default().fill(tr!("commands.friend.already"), &pieces));
             }
         }
         (Some("remove"), Some(name), 2) => match friends::remove(name) {
             Some(gone) => {
                 c.line(
+                    // en: Removed %s from friends
                     Line::default().fill(tr!("commands.friend.removed"), &[(gone.as_str(), AQUA)]),
                 );
             }
             None => {
+                // en: %s is not a friend
                 let msg = trf!("commands.friend.not_friend", name);
                 c.err(msg);
             }
@@ -1183,6 +1396,7 @@ fn modules(c: &mut Call) {
         Some(name) => match find_category(name) {
             Some(cat) => Some(cat),
             None => {
+                // en: Categories are combat, render, world, movement and misc
                 c.err(tr!("commands.modules.categories"));
                 return;
             }
@@ -1208,6 +1422,7 @@ fn modules(c: &mut Call) {
 
 fn nbt(c: &mut Call) {
     use crate::play::item_components::{COUNT_RANGE, ItemEdit, kind_named, parse_components};
+    // en: Usage: %snbt get | copy | add [components] | set [components] | remove <component> | count <n>
     let usage = trf!("commands.nbt.usage_line", c.prefix);
     let raw = c.raw.trim();
     let (sub, rest) = raw
@@ -1226,11 +1441,13 @@ fn nbt(c: &mut Call) {
         },
         ("remove", false) => match kind_named(rest) {
             Some(kind) => ItemEdit::Remove(kind),
+            // en: Unknown component %s
             None => return c.err(trf!("commands.nbt.unknown_component", rest)),
         },
         ("count", false) => match rest.parse::<i32>() {
             Ok(n) if COUNT_RANGE.contains(&n) => ItemEdit::Count(n),
             _ => {
+                // en: A count is a whole number from %1$s to %2$s
                 return c.err(trf!(
                     "commands.nbt.count_range",
                     COUNT_RANGE.start(),
@@ -1246,6 +1463,7 @@ fn nbt(c: &mut Call) {
 #[cfg(feature = "world_download")]
 fn downloadworld(c: &mut Call) {
     if !c.shared.lock().unwrap().in_world {
+        // en: Not connected to a server
         return c.err(tr!("commands.server.offline"));
     }
     crate::modules::world_download::request();
@@ -1256,6 +1474,7 @@ fn server(c: &mut Call) {
     let (address, info, tick_rate, frozen, hardcore, op_level, players, links) = {
         let s = shared.lock().unwrap();
         if !s.in_world {
+            // en: Not connected to a server
             return c.err(tr!("commands.server.offline"));
         }
         let ss = &s.session;
@@ -1270,16 +1489,21 @@ fn server(c: &mut Call) {
             ss.server_links.len(),
         )
     };
+    // en: not sent
     let unsent = tr!("commands.server.unsent");
     let yes_no = |b: Option<bool>| match b {
+        // en: yes
         Some(true) => tr!("commands.server.yes").to_string(),
+        // en: no
         Some(false) => tr!("commands.server.no").to_string(),
         None => unsent.to_string(),
     };
     let row = |label: &str, value: String| Line::default().t(format!("{label}: ")).value(value);
 
+    // en: Server info
     c.line(Line::default().name(tr!("commands.server.title")));
     c.line(row(
+        // en: Address
         tr!("commands.server.address"),
         address.unwrap_or_else(|| unsent.to_string()),
     ));
@@ -1288,7 +1512,9 @@ fn server(c: &mut Call) {
         Some(name) => format!("{name} ({protocol})"),
         None => protocol.to_string(),
     };
+    // en: Version
     c.line(row(tr!("commands.server.version"), version));
+    // en: Brand
     let mut brand = Line::default().t(format!("{}: ", tr!("commands.server.brand")));
     match &info.brand {
         Some(b) => brand.0.extend(crate::text::parse_formatted_from(
@@ -1302,15 +1528,18 @@ fn server(c: &mut Call) {
         .max_players
         .map_or_else(|| unsent.to_string(), |m| m.to_string());
     c.line(row(
+        // en: Players
         tr!("commands.server.players"),
         format!("{players} / {max}"),
     ));
     let chunks = |d: Option<u32>| d.map_or_else(|| unsent.to_string(), |d| d.to_string());
     c.line(row(
+        // en: View distance
         tr!("commands.server.view_distance"),
         chunks(info.view_distance),
     ));
     c.line(row(
+        // en: Simulation distance
         tr!("commands.server.simulation_distance"),
         chunks(info.simulation_distance),
     ));
@@ -1333,38 +1562,50 @@ fn server(c: &mut Call) {
                 );
             }
             if locked {
+                // en: locked
                 d = format!("{d}, {}", tr!("commands.server.locked"));
             }
             d
         }
     };
+    // en: Difficulty
     c.line(row(tr!("commands.server.difficulty"), difficulty));
     let mut rate = format!("{tick_rate}");
     if frozen {
+        // en: frozen
         rate = format!("{rate}, {}", tr!("commands.server.frozen"));
     }
+    // en: Tick rate
     c.line(row(tr!("commands.server.tick_rate"), rate));
     c.line(row(
+        // en: Online mode
         tr!("commands.server.online_mode"),
         yes_no(info.online_mode),
     ));
     c.line(row(
+        // en: Enforces secure chat
         tr!("commands.server.secure_chat"),
         yes_no(info.enforces_secure_chat),
     ));
     c.line(row(
+        // en: Reduced debug info
         tr!("commands.server.reduced_debug"),
         yes_no(info.reduced_debug_info),
     ));
+    // en: Your permission level
     c.line(row(tr!("commands.server.op_level"), op_level.to_string()));
     let mut dimension = info.dimension.unwrap_or_else(|| unsent.to_string());
     if info.flat == Some(true) {
+        // en: superflat
         dimension = format!("{dimension}, {}", tr!("commands.server.flat"));
     }
+    // en: Dimension
     c.line(row(tr!("commands.server.dimension"), dimension));
     let seed = info
         .hashed_seed
         .map_or_else(|| unsent.to_string(), |h| h.to_string());
+    // en: Seed hash
     c.line(row(tr!("commands.server.seed_hash"), seed));
+    // en: Server links
     c.line(row(tr!("commands.server.links"), links.to_string()));
 }

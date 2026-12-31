@@ -5,8 +5,10 @@ use crate::gui::{Screen, ScreenCtx};
 use crate::lang::Key;
 use crate::session::SharedMutex;
 
+// en: Enable signed chat?
 const TITLE: Key = Key::of("gui.signed_chat.title");
 
+// en: The server rejected your message because it was not signed.\nSigning proves the message came from your Microsoft account,\nwhich also makes it reportable to Mojang.\n\nThis lasts until you disconnect. Options -> Game -> Chat has\nthe permanent setting.
 const BODY: Key = Key::of("gui.signed_chat.body");
 
 const GREY: u32 = 0xA0A0A0;
@@ -22,10 +24,9 @@ pub fn draw(p: &mut Painter, ctx: &ScreenCtx, shared: &SharedMutex) -> Option<Sc
 
     let cy = (ctx.vh / 2.0).floor();
     for (i, line) in BODY.get().split('\n').enumerate() {
-        let w = p.atlas.font.width_str(line);
-        p.text_plain(
+        p.text_centered(
             line,
-            ((ctx.vw - w) / 2.0).floor(),
+            ctx.vw / 2.0,
             cy - 40.0 + i as f32 * crate::text::LINE_HEIGHT,
             GREY,
             true,

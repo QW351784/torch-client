@@ -138,6 +138,7 @@ pub(crate) fn start() {
             });
         });
     if let Err(e) = started {
+        // en: Could not start the download: %s
         set_stage(Stage::Failed(crate::lang::trf!(
             "client.self_update.start_failed",
             e
@@ -183,6 +184,8 @@ fn install() -> Result<bool, String> {
     let exe = swap(&executable)?;
     crate::log_info!("update", "installed {} at {}", asset.tag, exe.display());
 
+    #[cfg(feature = "click_gui")]
+    crate::platform::storage::profile::release();
     std::process::Command::new(&exe)
         .args(std::env::args_os().skip(1))
         .spawn()

@@ -343,8 +343,7 @@ impl EditorState {
     }
 
     fn place_element(&mut self, id: ElementId, rect: Rect, scale: f32) {
-        let anchor = Anchor::nearest(rect, self.vw, self.vh);
-        let offset = anchor.offset_for(self.vw, self.vh, rect.size(), rect.pos());
+        let (anchor, offset) = Anchor::placed(rect, self.vw, self.vh);
         self.layout.set_free(id, anchor, offset, scale);
     }
 
@@ -354,8 +353,7 @@ impl EditorState {
             return;
         };
         stack.moved = true;
-        stack.anchor = Anchor::nearest(rect, vw, vh);
-        stack.offset = stack.anchor.offset_for(vw, vh, rect.size(), rect.pos());
+        (stack.anchor, stack.offset) = Anchor::placed(rect, vw, vh);
     }
 
     fn set_scale(&mut self, g: Grab, scale: f32, now: f32) {
@@ -477,8 +475,7 @@ impl EditorState {
                 };
                 let top = if above { tr.y - rect.h } else { tr.y };
                 let r = Rect::new(tr.x, top, tr.w.max(rect.w), tr.h + rect.h);
-                let anchor = Anchor::nearest(r, self.vw, self.vh);
-                let offset = anchor.offset_for(self.vw, self.vh, r.size(), r.pos());
+                let (anchor, offset) = Anchor::placed(r, self.vw, self.vh);
                 let scale = self.layout.scale_of(target);
                 let members = if above { [id, target] } else { [target, id] };
                 self.layout.new_stack(anchor, offset, scale, &members);
@@ -676,19 +673,24 @@ fn snap(
 
 fn action_bar(st: &EditorState, g: Grab) -> Option<(Rect, Vec<(Rect, &'static str, Act)>)> {
     let r = st.rect_of(g)?;
+    // en: Reset
     let reset = crate::lang::tr!("hud_editor.reset");
+    // en: Delete
     let delete = crate::lang::tr!("hud_editor.delete");
     let items: Vec<(&'static str, Act)> = match g {
         Grab::Element(id) if id.required() => vec![(reset, Act::Reset), ("...", Act::More)],
         Grab::Element(id) => {
             let hide = if st.layout.get(id).visibility == Visibility::Shown {
+                // en: Hide
                 crate::lang::tr!("hud_editor.hide")
             } else {
+                // en: Show
                 crate::lang::tr!("hud_editor.show")
             };
             vec![
                 (hide, Act::Hide),
                 (reset, Act::Reset),
+                // en: Remove
                 (crate::lang::tr!("hud_editor.remove"), Act::Remove),
                 ("...", Act::More),
             ]
@@ -697,6 +699,7 @@ fn action_bar(st: &EditorState, g: Grab) -> Option<(Rect, Vec<(Rect, &'static st
             let first = if st.layout.stack(si).is_some_and(|s| s.home.is_some()) {
                 (reset, Act::Reset)
             } else {
+                // en: Split
                 (crate::lang::tr!("hud_editor.split"), Act::Split)
             };
             vec![first, (delete, Act::Delete), ("...", Act::More)]
@@ -780,7 +783,9 @@ fn tag(p: &mut Painter, text: &str, x: f32, y: f32, vw: f32, color: u32) {
 fn hints(layer: Layer) -> &'static [Key] {
     #[cfg(feature = "mobile_ui")]
     {
+        // en: Drag: move. Drag an edge: resize. Touches here only turn the camera.
         const AREAS: &[Key] = &[Key::of("hud_editor.hint.touch_areas")];
+        // en: Tap: select. Drag: move. Pinch: scale. Hold: options.
         const OTHER: &[Key] = &[Key::of("hud_editor.hint.touch")];
         return match layer {
             Layer::Areas => AREAS,
@@ -790,14 +795,21 @@ fn hints(layer: Layer) -> &'static [Key] {
     #[cfg(not(feature = "mobile_ui"))]
     {
         const EXTRAS: &[Key] = &[
+            // en: Drag: move. Drop on a stack or line: stack. Shift: free.
             Key::of("hud_editor.hint.extras_drag"),
+            // en: Scroll/corner: scale. Right-click: options. Bar: move stack.
             Key::of("hud_editor.hint.extras_scale"),
+            // en: H: hide. Del: remove/delete (Add restores). R: reset.
             Key::of("hud_editor.hint.extras_keys"),
+            // en: Ctrl+Z: undo. Ctrl+Y: redo.
             Key::of("hud_editor.hint.undo_redo"),
         ];
         const OTHER: &[Key] = &[
+            // en: Drag: move. Shift: free. Scroll/corner: scale. Right-click: options.
             Key::of("hud_editor.hint.drag_scale"),
+            // en: H: hide. Del: remove (Add restores). R: reset.
             Key::of("hud_editor.hint.keys"),
+            // en: Ctrl+Z: undo. Ctrl+Y: redo.
             Key::of("hud_editor.hint.undo_redo"),
         ];
         match layer {
@@ -1323,12 +1335,14 @@ fn draw_areas(p: &mut Painter, st: &EditorState, hot: Option<Grab>) {
             (
                 ZOOM_FILL,
                 ZOOM_LINE,
+                // en: Zoom
                 crate::lang::tr!("hud_editor.area.zoom"),
             )
         } else {
             (
                 AREA_FILL,
                 AREA_LINE,
+                // en: Look only
                 crate::lang::tr!("hud_editor.area.look"),
             )
         };
@@ -1395,6 +1409,7 @@ fn draw_boxes(p: &mut Painter, st: &EditorState, hot: Option<Grab>, now: f32, vw
         let bar = bar_rect(r, st.vh);
         p.fill(bar.x, bar.y, bar.w, bar.h, STACK_BAR);
         p.outline(bar.x, bar.y, bar.w, bar.h, STACK);
+        // en: Stack upwards (%s)
         let label = crate::lang::trf!("hud_editor.stack_count", st.layout.members(si).len());
         p.text_plain(&label, bar.x + 2.0, bar.y + 1.0, 0xFFFFFF, false);
         if !TOUCH {
@@ -1427,6 +1442,7 @@ fn draw_boxes(p: &mut Painter, st: &EditorState, hot: Option<Grab>, now: f32, vw
             let name = if shown {
                 id.name().to_owned()
             } else {
+                // en: %s (hidden)
                 crate::lang::trf!("hud_editor.name_hidden", id.name())
             };
             let (tx, ty) = match stack {
@@ -1480,12 +1496,15 @@ fn draw_status(p: &mut Painter, st: &EditorState, vw: f32) {
                 .rect_of(d.grab)
                 .map(|r| format!("{:.0} x {:.0}", r.w, r.h)),
             (_, Some(Landing::Into { .. })) => {
+                // en: Into stack
                 Some(crate::lang::tr!("hud_editor.drop.into").to_owned())
             }
             (_, Some(Landing::Pair { target, .. })) => {
+                // en: New stack with %s
                 Some(crate::lang::trf!("hud_editor.drop.pair", target.name()))
             }
             _ if st.guides.iter().any(Option::is_some) => {
+                // en: Snapped
                 Some(crate::lang::tr!("hud_editor.drop.snapped").to_owned())
             }
             _ => None,
@@ -1506,8 +1525,10 @@ fn draw_menu(p: &mut Painter, st: &mut EditorState, ctx: &ScreenCtx, menu: Menu,
     let row = |i: f32| Rect::new(r.x + 1.0, r.y + 1.0 + i * MENU_ROW, r.w - 2.0, MENU_ROW);
     let title = match menu.grab {
         Grab::Element(id) => id.name().to_owned(),
+        // en: Stack upwards (%s)
         Grab::Stack(si) => crate::lang::trf!("hud_editor.stack_count", st.layout.members(si).len()),
         #[cfg(feature = "mobile_ui")]
+        // en: Look-only area
         Grab::Area(_) => crate::lang::tr!("hud_editor.area.title").to_owned(),
     };
     p.text_plain(&title, r.x + 3.0, r.y + 3.0, 0xFFFF55, true);
@@ -1517,8 +1538,10 @@ fn draw_menu(p: &mut Painter, st: &mut EditorState, ctx: &ScreenCtx, menu: Menu,
     {
         let shown = st.layout.get(id).visibility == Visibility::Shown;
         let text = if shown {
+            // en: Hide
             crate::lang::tr!("hud_editor.hide")
         } else {
+            // en: Show
             crate::lang::tr!("hud_editor.show")
         };
         if button(p, ctx, row(1.0), text) {
@@ -1534,6 +1557,7 @@ fn draw_menu(p: &mut Painter, st: &mut EditorState, ctx: &ScreenCtx, menu: Menu,
         let plus = Rect::new(sr.x + sr.w - 16.0, sr.y, 16.0, sr.h);
         let scale = st.scale_of(target);
         let label = if matches!((menu.grab, target), (Grab::Element(_), Grab::Stack(_))) {
+            // en: Stack %sx
             crate::lang::trf!("hud_editor.stack_scale", format_args!("{scale:.1}"))
         } else {
             format!("{scale:.1}x")
@@ -1549,6 +1573,7 @@ fn draw_menu(p: &mut Painter, st: &mut EditorState, ctx: &ScreenCtx, menu: Menu,
 
     match menu.grab {
         Grab::Element(id) => {
+            // en: Reset
             if button(p, ctx, row(3.0), crate::lang::tr!("hud_editor.reset")) {
                 st.push_undo();
                 st.layout.reset(id);
@@ -1558,6 +1583,7 @@ fn draw_menu(p: &mut Painter, st: &mut EditorState, ctx: &ScreenCtx, menu: Menu,
                 };
                 st.menu = None;
             }
+            // en: Remove
             if !id.required() && button(p, ctx, row(4.0), crate::lang::tr!("hud_editor.remove")) {
                 st.remove(menu.grab);
             }
@@ -1569,22 +1595,26 @@ fn draw_menu(p: &mut Painter, st: &mut EditorState, ctx: &ScreenCtx, menu: Menu,
                     p,
                     ctx,
                     row(3.0),
+                    // en: Reset position
                     crate::lang::tr!("hud_editor.reset_position"),
                 )
             {
                 st.reset(menu.grab);
                 st.menu = None;
             }
+            // en: Split
             if !home && button(p, ctx, row(3.0), crate::lang::tr!("hud_editor.split")) {
                 st.split(si);
                 st.menu = None;
             }
+            // en: Delete
             if button(p, ctx, row(4.0), crate::lang::tr!("hud_editor.delete")) {
                 st.remove(menu.grab);
             }
         }
         #[cfg(feature = "mobile_ui")]
         Grab::Area(_) => {
+            // en: Delete
             if button(p, ctx, row(1.0), crate::lang::tr!("hud_editor.delete")) {
                 st.remove(menu.grab);
             }
@@ -1772,24 +1802,29 @@ pub fn draw(
         }
         match tool {
             Tool::Done => {
+                // en: Done
                 if button(p, ctx, r, crate::lang::tr!("hud_editor.tool.done")) {
                     nav = Some(st.parent);
                 }
             }
             Tool::Undo => {
+                // en: Undo
                 if button(p, ctx, r, crate::lang::tr!("hud_editor.tool.undo")) {
                     st.undo();
                 }
             }
             Tool::Redo => {
+                // en: Redo
                 if button(p, ctx, r, crate::lang::tr!("hud_editor.tool.redo")) {
                     st.redo();
                 }
             }
             Tool::Grid => {
                 let label = if grid > 0.0 {
+                    // en: Grid: %s
                     crate::lang::trf!("hud_editor.tool.grid", format_args!("{grid:.0}"))
                 } else {
+                    // en: Grid: off
                     crate::lang::tr!("hud_editor.tool.grid_off").to_owned()
                 };
                 if button(p, ctx, r, &label) {
@@ -1802,6 +1837,7 @@ pub fn draw(
                     p,
                     ctx,
                     r,
+                    // en: Hint
                     crate::lang::tr!("hud_editor.tool.hint"),
                     st.layout.hints,
                 ) {
@@ -1812,8 +1848,10 @@ pub fn draw(
             #[cfg(feature = "mobile_ui")]
             Tool::Snap => {
                 let label = if st.free {
+                    // en: Snap: off
                     crate::lang::tr!("hud_editor.tool.snap_off")
                 } else {
+                    // en: Snap: on
                     crate::lang::tr!("hud_editor.tool.snap_on")
                 };
                 if button(p, ctx, r, label) {
@@ -1823,7 +1861,9 @@ pub fn draw(
             #[cfg(not(feature = "mobile_ui"))]
             Tool::Gui => {
                 let label = match st.gui_scale {
+                    // en: GUI: Auto
                     0 => crate::lang::tr!("hud_editor.tool.gui_auto").to_owned(),
+                    // en: GUI: %s
                     n => crate::lang::trf!("hud_editor.tool.gui", n),
                 };
                 let right = inside(Some(r)) && input.right_click;
@@ -1835,7 +1875,9 @@ pub fn draw(
             }
             Tool::Add => {
                 let label = match removed.len() {
+                    // en: Add
                     0 => crate::lang::tr!("hud_editor.tool.add").to_owned(),
+                    // en: Add (%s)
                     n => crate::lang::trf!("hud_editor.tool.add_count", n),
                 };
                 if button(p, ctx, r, &label) {
@@ -1845,6 +1887,7 @@ pub fn draw(
             }
             #[cfg(feature = "mobile_ui")]
             Tool::NewArea => {
+                // en: New area
                 if button(p, ctx, r, crate::lang::tr!("hud_editor.tool.new_area")) {
                     st.push_undo();
                     let size = Vec2::new(80.0, 60.0);
@@ -1856,6 +1899,7 @@ pub fn draw(
                 }
             }
             Tool::Reset => {
+                // en: Reset
                 if button(p, ctx, r, crate::lang::tr!("hud_editor.reset")) {
                     st.push_undo();
                     st.layout.reset_layer(layer);
@@ -1905,6 +1949,7 @@ pub fn draw(
         p.fill(r.x, r.y, r.w, r.h, PANEL);
         p.outline(r.x, r.y, r.w, r.h, OUTLINE_HOT);
         p.text_plain(
+            // en: Add back
             crate::lang::tr!("hud_editor.add_back"),
             r.x + 3.0,
             r.y + 3.0,
@@ -1913,6 +1958,7 @@ pub fn draw(
         );
         if removed.is_empty() {
             p.text_plain(
+                // en: Nothing removed
                 crate::lang::tr!("hud_editor.nothing_removed"),
                 r.x + 3.0,
                 r.y + 3.0 + MENU_ROW,

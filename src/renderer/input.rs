@@ -11,6 +11,7 @@ use crate::session::{
     DropRequest, GAME_MASTER_LEVEL, Gamemode, InvAction, MOVE_BACK, MOVE_DESCEND, MOVE_FORWARD,
     MOVE_JUMP, MOVE_LEFT, MOVE_RIGHT, MOVE_SNEAK, MOVE_SPRINT,
 };
+use azalea::movement::LookTurn;
 
 #[derive(Resource, Default)]
 pub(crate) struct CameraAngles {
@@ -149,6 +150,8 @@ pub(crate) fn run_exit_tasks() {
     #[cfg(feature = "replay")]
     crate::replay::record::shutdown();
     crate::client::bot::shutdown_connection();
+    #[cfg(all(feature = "render_lod", not(target_arch = "wasm32")))]
+    crate::client::lod_disk::shutdown();
     #[cfg(singleplayer)]
     crate::singleplayer::backend::shutdown();
 }
@@ -176,10 +179,13 @@ pub(crate) fn save_on_session_end() {
     #[cfg(lua_mods)]
     crate::modules::script::leave();
     crate::modules::pathfinder::reset();
+    crate::modules::fly_follower::reset();
     crate::modules::auto_mine::reset();
     crate::modules::ore_miner::reset();
     crate::modules::builder::reset();
     crate::modules::farmer::reset();
+    crate::modules::villager_roller::reset();
+    crate::modules::auto_breed::reset();
     crate::modules::save();
     #[cfg(feature = "click_gui")]
     crate::gui::clickgui::flush_look();
@@ -202,7 +208,9 @@ fn reset_session_screens(
     state: &mut crate::gui::GuiState,
     #[cfg(feature = "skins")] faces: &mut crate::gui::player_faces::PlayerFaces,
 ) {
-    state.chat.reset_for_session();
+    state
+        .chat
+        .reset_for_session(crate::modules::better_chat::Opts::now().keep_history);
     state.hud = Default::default();
     state.hud_overlays = Default::default();
     state.toasts.clear();
@@ -236,6 +244,7 @@ struct NavPoll {
     code_of_conduct: Option<String>,
     reconfiguring: bool,
     level_loading: Option<crate::session::LevelLoading>,
+    level_ready: bool,
     sleeping: bool,
     dead: bool,
     death_opening: Option<(Option<Vec<crate::text::Span>>, i32, bool)>,
@@ -248,6 +257,7 @@ pub(super) fn apply_gui_nav(
     mut windows: Query<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>,
     mut exit: bevy::ecs::message::MessageWriter<AppExit>,
     mut last_container_id: Local<i32>,
+    mut join_waiting: Local<bool>,
     #[cfg(feature = "skins")] mut faces: ResMut<crate::gui::player_faces::PlayerFaces>,
 ) {
     #[cfg(feature = "budget")]
@@ -269,6 +279,11 @@ pub(super) fn apply_gui_nav(
     }
     if std::mem::take(&mut state.disconnect) {
         state.reconnect.reset();
+        state.connect = None;
+        #[cfg(feature = "lan_discovery")]
+        {
+            state.connect_lan = false;
+        }
         #[cfg(singleplayer)]
         let local = crate::gui::worlds::session::leave(&mut state, false);
         #[cfg(not(singleplayer))]
@@ -281,6 +296,12 @@ pub(super) fn apply_gui_nav(
             #[cfg(feature = "skins")]
             &mut faces,
         );
+    }
+    #[cfg(feature = "replay")]
+    if crate::replay::play::take_rewound() {
+        state.chat.reset_for_session(false);
+        state.hud_overlays = Default::default();
+        state.toasts.clear();
     }
     #[cfg(feature = "online_mode")]
     crate::gui::bannotice::poll(&mut state);
@@ -302,6 +323,7 @@ pub(super) fn apply_gui_nav(
         let death_opening = dead
             && (state.screen == Screen::None
                 || state.screen.is_modal()
+                || state.screen.is_voice_chat()
                 || matches!(
                     state.screen,
                     Screen::Advancements | Screen::Statistics | Screen::GameModeSwitcher
@@ -324,6 +346,10 @@ pub(super) fn apply_gui_nav(
             reopen: std::mem::take(&mut s.session.ui_utils.reopen),
             #[cfg(not(feature = "ui_utils"))]
             reopen: false,
+            #[cfg(lua_mods)]
+            sign_editor_open: (s.session.sign_editor_open)
+                .take_if(|r| r.offered || !crate::modules::script::wants_signs()),
+            #[cfg(not(lua_mods))]
             sign_editor_open: s.session.sign_editor_open.take(),
             signing_prompt: std::mem::take(&mut s.session.chat_signing_prompt),
             server_pack_prompt: std::mem::take(&mut s.session.server_packs.open_prompt),
@@ -337,6 +363,7 @@ pub(super) fn apply_gui_nav(
             code_of_conduct: s.session.code_of_conduct.take(),
             reconfiguring: s.session.reconfiguring,
             level_loading: s.session.level_loading,
+            level_ready: s.session.level_ready,
             sleeping: s.session.sleeping,
             dead,
             death_opening: death_opening.then(|| {
@@ -401,22 +428,40 @@ pub(super) fn apply_gui_nav(
         );
         state.nav = Some(crate::gui::Screen::Disconnected);
         state.disconnect_reason = reason;
+        *join_waiting = false;
         #[cfg(singleplayer)]
         crate::gui::worlds::session::leave(&mut state, true);
     }
-    if state.connect.is_none()
-        && (state.nav == Some(Screen::Disconnected) || state.screen == Screen::Disconnected)
-        && let Some(address) = state
-            .reconnect
-            .due_address(crate::platform::time::Instant::now())
-    {
-        state.connect = Some(address);
+    if state.connect.is_none() {
+        *join_waiting = false;
+        if (state.nav == Some(Screen::Disconnected) || state.screen == Screen::Disconnected)
+            && let Some(address) = state
+                .reconnect
+                .due_address(crate::platform::time::Instant::now())
+        {
+            state
+                .reconnect
+                .connecting(&address, crate::platform::time::Instant::now());
+            state.connect = Some(address);
+        }
     }
-    if let Some(address) = state.connect.take() {
-        state
-            .reconnect
-            .connecting(&address, crate::platform::time::Instant::now());
-        match crate::client::bot::start_bot(address) {
+    if state.connect.is_some() && crate::client::bot::closing() {
+        if !std::mem::replace(&mut *join_waiting, true) {
+            state.level_loading.begin_connect();
+            state.nav = Some(Screen::LevelLoading);
+        }
+    } else if let Some(address) = state.connect.take() {
+        let shown = std::mem::take(&mut *join_waiting);
+        #[cfg(feature = "lan_discovery")]
+        let started = if std::mem::take(&mut state.connect_lan) {
+            crate::client::bot::start_lan(address)
+        } else {
+            crate::client::bot::start_bot(address)
+        };
+        #[cfg(not(feature = "lan_discovery"))]
+        let started = crate::client::bot::start_bot(address);
+        match started {
+            Ok(()) if shown => {}
             Ok(()) => {
                 state.level_loading.begin_connect();
                 state.nav = Some(Screen::LevelLoading);
@@ -463,7 +508,12 @@ pub(super) fn apply_gui_nav(
         let warming = crate::renderer::warmup::holds_level_screen(state.level_loading.opened_at);
         #[cfg(not(target_arch = "wasm32"))]
         let warming = false;
+        #[cfg(feature = "replay")]
+        let stays_down = crate::replay::play::world_shown();
+        #[cfg(not(feature = "replay"))]
+        let stays_down = false;
         match poll.level_loading {
+            Some(_) if stays_down && state.screen != Screen::LevelLoading => {}
             Some(load) if load.id != state.level_loading.shown_id => {
                 state.level_loading.open(load.id, load.reason);
                 state.nav = Some(Screen::LevelLoading);
@@ -471,8 +521,9 @@ pub(super) fn apply_gui_nav(
             None if state.screen == Screen::LevelLoading
                 && state.nav.is_none()
                 && !warming
-                && !state.level_loading.connecting =>
+                && (!state.level_loading.connecting || poll.level_ready) =>
             {
+                state.level_loading.connecting = false;
                 state.nav = Some(Screen::None);
             }
             Some(_)
@@ -503,7 +554,7 @@ pub(super) fn apply_gui_nav(
         let pos = req.pos;
         if state.screen == Screen::SignEdit {
             let mut s = shared.0.lock().unwrap();
-            s.session.sign_update = Some(state.sign_edit.close(None));
+            s.session.sign_updates.push(state.sign_edit.close(None));
         }
         state.sign_edit.open(req);
         state.nav = Some(Screen::SignEdit);
@@ -567,8 +618,13 @@ pub(super) fn apply_gui_nav(
             state.nav = Some(Screen::CodeOfConduct);
         }
     }
+    #[cfg(feature = "replay")]
+    let stays_down = crate::replay::play::world_shown();
+    #[cfg(not(feature = "replay"))]
+    let stays_down = false;
     if state.nav.is_none() {
         if poll.reconfiguring
+            && !stays_down
             && (!state.screen_is_menu() || state.screen == Screen::LevelLoading)
             && !matches!(
                 state.screen,
@@ -617,18 +673,19 @@ pub(super) fn apply_gui_nav(
         return;
     }
     let is_container_screen = |s: Screen| s.is_modal();
+    let closed_by_server = state.screen.is_container() && container_id == 0;
     if is_container_screen(state.screen)
         && !is_container_screen(next)
-        && next != Screen::Dialog
+        && !matches!(next, Screen::Dialog | Screen::SignEdit)
         && !silent_close
+        && !closed_by_server
     {
-        shared
-            .0
-            .lock()
-            .unwrap()
-            .session
-            .inv_actions
-            .push(InvAction::Close);
+        let close = if state.screen.is_container() {
+            InvAction::CloseWindow(container_id)
+        } else {
+            InvAction::Close
+        };
+        shared.0.lock().unwrap().session.inv_actions.push(close);
     }
     if state.screen == Screen::Dialog && next != Screen::Dialog {
         state.dialog.clear();
@@ -644,30 +701,20 @@ pub(super) fn apply_gui_nav(
         s.session.test_instance_pos = None;
         s.session.test_instance_status.clear();
     }
-    if state.screen == Screen::SignEdit && next != Screen::SignEdit {
-        let mut s = shared.0.lock().unwrap();
-        let rev = s
-            .session
-            .block_entities
-            .get(&state.sign_edit.key())
-            .map(|info| info.rev);
-        let update = state.sign_edit.close(rev);
-        if !silent_sign {
-            s.session.sign_update = Some(update);
-        }
-        s.session.sign_edit_open_pos = None;
-    }
+    state.sign_edit.discard = silent_sign;
     enter_screen(next, &mut state, &shared, &mut windows, &buttons);
 }
 
 pub(super) fn mouse_look(
     motion: Res<AccumulatedMouseMotion>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut angles: ResMut<CameraAngles>,
     shared: Res<Shared>,
     camera: Res<CameraView>,
     state: Res<crate::gui::GuiState>,
     view: Res<super::FrameView>,
     time: Res<Time>,
+    mut arrow_bank: Local<Vec2>,
 ) {
     #[cfg(feature = "budget")]
     let _t = crate::diag::budget::timed(crate::diag::budget::Slot::Input);
@@ -679,13 +726,28 @@ pub(super) fn mouse_look(
         let hand = if state.screen.is_open() || !crate::platform::pointer::is_locked() {
             Vec2::ZERO
         } else {
-            hand_turn(
-                motion.delta,
-                &state.options,
-                view.local.is_scoping(),
-                angles.pitch,
-            )
+            #[cfg(feature = "click_gui")]
+            let taken = crate::modules::radial_menu::steer(motion.delta);
+            #[cfg(not(feature = "click_gui"))]
+            let taken = false;
+            if taken {
+                Vec2::ZERO
+            } else {
+                hand_turn(
+                    motion.delta,
+                    &state.options,
+                    view.local.is_scoping(),
+                    angles.pitch,
+                )
+            }
         };
+        let hand = hand
+            + crate::modules::inventory_move::arrows(
+                &keys,
+                &state,
+                time.delta_secs(),
+                &mut arrow_bank,
+            );
         if hand == Vec2::ZERO && !crate::modules::hooks::drives_look() {
             return;
         }
@@ -723,6 +785,7 @@ pub(crate) fn look_scale() -> f32 {
     f32::from_bits(LOOK_SCALE_BITS.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+#[cfg(any(feature = "mobile_ui", feature = "gamepad"))]
 pub(crate) fn look_multiplier() -> f32 {
     look_scale() / TURN_DEGREES_PER_UNIT
 }
@@ -738,22 +801,45 @@ pub(super) fn apply_server_look(
     shared: Res<Shared>,
     camera: Res<CameraView>,
 ) {
-    let Some(look) = shared.0.lock().unwrap().pending_look.take() else {
+    let mut s = shared.0.lock().unwrap();
+    let Some(look) = s.pending_look.take() else {
         return;
     };
     if camera.free() {
         return;
     }
-    let pitch = look.pitch.clamp(-89., 89.);
+    let yaw = look.yaw.apply(angles.yaw);
+    let pitch = look.pitch.apply(angles.pitch).clamp(-89., 89.);
     if look.glide {
-        let turn = crate::util::mth::wrap_degrees(look.yaw - angles.yaw);
+        let turn = crate::util::mth::wrap_degrees(yaw - angles.yaw);
         let tilt = pitch - angles.pitch;
         angles.glide(turn, tilt);
     } else {
-        angles.glides.clear();
+        for glide in &mut angles.glides {
+            if matches!(look.yaw, LookTurn::To(_)) {
+                glide.yaw = 0.0;
+            }
+            if matches!(look.pitch, LookTurn::To(_)) {
+                glide.pitch = 0.0;
+            }
+        }
+        let by = |axis: LookTurn, moved: f32| {
+            if matches!(axis, LookTurn::By(_)) {
+                moved
+            } else {
+                0.0
+            }
+        };
+        let (turn, tilt) = (
+            by(look.yaw, yaw - angles.yaw),
+            by(look.pitch, pitch - angles.pitch),
+        );
+        angles.glide(turn, tilt);
     }
-    angles.yaw = look.yaw;
+    angles.yaw = yaw;
     angles.pitch = pitch;
+    s.camera_yaw = yaw;
+    s.camera_pitch = pitch;
 }
 
 #[derive(Resource, Default)]
@@ -775,6 +861,7 @@ pub(super) fn apply_vehicle_look(
         return;
     };
     if camera.free() {
+        *spread = VehicleTurnSpread::default();
         return;
     }
     if spread.seq != Some(look.seq) {
@@ -790,14 +877,35 @@ pub(super) fn apply_vehicle_look(
     angles.yaw += target - spread.applied;
     spread.applied = target;
     clamp_to_hull(&mut angles, look, partial);
-    s.camera_yaw = angles.yaw;
+    publish_look(&angles, &mut s);
+}
+
+fn publish_look(angles: &CameraAngles, s: &mut crate::session::SharedState) {
+    let (yaw, pitch) = match s.pending_look {
+        Some(look) => (
+            look.yaw.apply(angles.yaw),
+            look.pitch.apply(angles.pitch).clamp(-89., 89.),
+        ),
+        None => (angles.yaw, angles.pitch),
+    };
+    s.camera_yaw = yaw;
+    s.camera_pitch = pitch;
 }
 
 fn clamp_to_hull(angles: &mut CameraAngles, look: crate::session::VehicleLook, partial: f32) {
     let hull = look.boat_yaw - look.turn * (1.0 - partial);
     let delta = crate::util::mth::wrap_degrees(angles.yaw - hull);
     let limit = crate::play::riding::RIDER_YAW_LIMIT;
-    angles.yaw += delta.clamp(-limit, limit) - delta;
+    let clip = delta.clamp(-limit, limit) - delta;
+    angles.yaw += clip;
+    let mut clip = clip;
+    for glide in angles.glides.iter_mut().rev() {
+        if glide.yaw * clip < 0.0 {
+            let taken = clip.abs().min(glide.yaw.abs()).copysign(clip);
+            glide.yaw += taken;
+            clip -= taken;
+        }
+    }
 }
 
 pub(crate) fn apply_look(
@@ -828,8 +936,7 @@ pub(crate) fn apply_look(
     if let Some(look) = s.session.vehicle_look {
         clamp_to_hull(angles, look, super::systems::partial_ticks(&s));
     }
-    s.camera_yaw = angles.yaw;
-    s.camera_pitch = angles.pitch;
+    publish_look(angles, &mut s);
 }
 
 pub(crate) fn bot_movement_input(
@@ -848,7 +955,8 @@ pub(crate) fn bot_movement_input(
     let _t = crate::diag::budget::timed(crate::diag::budget::Slot::Input);
     let toggle_mode = state.options.toggle_sprint;
     let toggle_sneak_mode = state.options.toggle_sneak;
-    if camera.free() || state.screen.is_open() || crate::gui::keyboard_elsewhere() {
+    let allowed = crate::modules::inventory_move::allowed(&state);
+    if camera.free() || allowed == 0 || crate::gui::keyboard_elsewhere() {
         *last_forward_tap = None;
         if !toggle_mode {
             *sprint_latch = false;
@@ -866,7 +974,6 @@ pub(crate) fn bot_movement_input(
     let right = down(Action::Right);
     let jump = down(Action::Jump);
     let sneak_key = down(Action::Sneak);
-    let sprint_key = down(Action::Sprint);
     let sneak = if toggle_sneak_mode {
         if binds.just(Action::Sneak, &keys, &buttons) {
             *sneak_latch = !*sneak_latch;
@@ -876,6 +983,9 @@ pub(crate) fn bot_movement_input(
         *sneak_latch = false;
         sneak_key
     };
+    let shift = allowed & MOVE_SNEAK != 0 && sneak;
+    let sprint_key = down(Action::Sprint);
+    let may_sprint = allowed & MOVE_SPRINT != 0;
 
     let (flying, blind) = {
         let mut s = shared.0.lock().unwrap();
@@ -884,7 +994,8 @@ pub(crate) fn bot_movement_input(
         (s.session.flying, blind)
     };
     let now = time.elapsed_secs();
-    if state.options.double_tap_sprint && binds.just(Action::Forward, &keys, &buttons) {
+    if may_sprint && state.options.double_tap_sprint && binds.just(Action::Forward, &keys, &buttons)
+    {
         if last_forward_tap.is_some_and(|t| now - t <= FLY_DOUBLE_TAP_SECS) {
             *sprint_latch = !toggle_mode || !*sprint_latch;
             *last_forward_tap = None;
@@ -893,7 +1004,7 @@ pub(crate) fn bot_movement_input(
         }
     }
     let sprint = if toggle_mode {
-        if binds.just(Action::Sprint, &keys, &buttons) {
+        if may_sprint && binds.just(Action::Sprint, &keys, &buttons) {
             *sprint_latch = !*sprint_latch;
         }
         *sprint_latch && !sneak
@@ -905,16 +1016,15 @@ pub(crate) fn bot_movement_input(
     };
     let descend = flying && sneak;
 
-    intent.walk(
-        (fwd as u8) * MOVE_FORWARD
-            | (back as u8) * MOVE_BACK
-            | (left as u8) * MOVE_LEFT
-            | (right as u8) * MOVE_RIGHT
-            | (jump as u8) * MOVE_JUMP
-            | (sprint as u8) * MOVE_SPRINT
-            | (descend as u8) * MOVE_DESCEND
-            | (sneak as u8) * MOVE_SNEAK,
-    );
+    let held = (fwd as u8) * MOVE_FORWARD
+        | (back as u8) * MOVE_BACK
+        | (left as u8) * MOVE_LEFT
+        | (right as u8) * MOVE_RIGHT
+        | (jump as u8) * MOVE_JUMP
+        | (sprint as u8) * MOVE_SPRINT
+        | (descend as u8) * MOVE_DESCEND
+        | (shift as u8) * MOVE_SNEAK;
+    intent.walk(held & allowed);
     intent.walk_analog(if local_world() { binds.pad.analog } else { None });
 }
 
@@ -944,12 +1054,15 @@ pub(super) fn flight_toggle_input(
 ) {
     if !state.keybinds.just(Action::Jump, &keys, &buttons)
         || camera.free()
-        || state.screen.is_open()
+        || crate::modules::inventory_move::allowed(&state) & MOVE_JUMP == 0
     {
         return;
     }
     let now = time.elapsed_secs();
-    crate::modules::auto_wind_charge::tap(now);
+    if !state.screen.is_open() {
+        crate::modules::auto_wind_charge::tap(now);
+        crate::modules::air_jump::tap();
+    }
     let doubled = last_tap.is_some_and(|t| now - t <= FLY_DOUBLE_TAP_SECS);
     if !doubled {
         *last_tap = Some(now);
@@ -1015,7 +1128,12 @@ pub(super) fn track_lifecycle(
         match event {
             bevy::window::AppLifecycle::Suspended => {
                 crate::platform::notify::suspended();
+                if let Some(q) = crate::CHUNK_Q.get() {
+                    q.set_paused(true);
+                }
                 crate::client::bot::start_in_background();
+                #[cfg(all(feature = "render_lod", not(target_arch = "wasm32")))]
+                crate::client::lod_disk::flush();
                 #[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
                 crate::audio::devices::set_suspended(true);
                 #[cfg(singleplayer)]
@@ -1023,12 +1141,21 @@ pub(super) fn track_lifecycle(
             }
             bevy::window::AppLifecycle::Running => {
                 crate::platform::notify::resumed();
+                if let Some(q) = crate::CHUNK_Q.get() {
+                    q.set_paused(false);
+                }
                 #[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
                 crate::audio::devices::set_suspended(false);
             }
             _ => {}
         }
     }
+}
+
+pub(super) fn drop_world_caches(#[cfg(resource_packs)] mut state: ResMut<crate::gui::GuiState>) {
+    super::maps::clear();
+    #[cfg(resource_packs)]
+    state.resourcepacks.forget_server();
 }
 
 pub(super) fn web_pointer_lock(
@@ -1233,6 +1360,7 @@ pub(super) fn remember_window_size(
 pub(super) fn poll_module_binds(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
+    shared: Res<Shared>,
     state: Res<crate::gui::GuiState>,
 ) {
     use crate::gui::keybinds::Bound;
@@ -1245,7 +1373,7 @@ pub(super) fn poll_module_binds(
         state.screen.is_open(),
         state.screen == crate::gui::Screen::LuaList,
     );
-    crate::modules::inventory_tweaks::poll_override(&keys, &buttons);
+    crate::modules::inventory_tweaks::poll_keys(&keys, &buttons);
     if state.screen.is_open() {
         return;
     }
@@ -1257,6 +1385,7 @@ pub(super) fn poll_module_binds(
     crate::modules::elytra_swap::poll_key(&keys, &buttons);
     crate::modules::auto_wind_charge::poll_key(&keys, &buttons);
     crate::modules::dash::poll_key(&keys, &buttons);
+    crate::modules::fly_follower::poll_key(&keys, &buttons);
     #[cfg(lua_mods)]
     if crate::modules::script::wants_keys() {
         let pressed = (keys.get_just_pressed().map(|&k| Bound::Key(k)))
@@ -1277,8 +1406,26 @@ pub(super) fn poll_module_binds(
         };
         if pressed {
             store().toggle(id);
+            crate::modules::commands::key_toggled(&shared.0, id);
         }
     }
+}
+
+#[cfg(feature = "click_gui")]
+pub(super) fn poll_radial_menu(
+    keys: Res<ButtonInput<KeyCode>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    shared: Res<Shared>,
+    state: Res<crate::gui::GuiState>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+) {
+    let focused = windows
+        .single()
+        .is_ok_and(|w| crate::platform::keyboard::window_active(w.focused));
+    #[cfg(feature = "mobile_ui")]
+    let focused = focused && crate::mobile::mouse::active();
+    let free = focused && !state.screen.is_open() && !crate::gui::keyboard_elsewhere();
+    crate::modules::radial_menu::poll_key(&keys, &buttons, &shared.0, free);
 }
 
 pub(super) fn toggle_third_person(
@@ -1318,6 +1465,7 @@ pub(super) fn toggle_freecam(
             crate::replay::play::toggle_follow();
         } else {
             crate::modules::freecam::toggle();
+            crate::modules::commands::key_toggled(&shared.0, crate::modules::registry::Id::Freecam);
         }
     }
     let want = crate::modules::freecam::active();
@@ -1330,9 +1478,10 @@ pub(super) fn toggle_freecam(
             view.free_eye = origin.to_world(t.translation);
         }
     } else {
-        let s = shared.0.lock().unwrap();
+        let mut s = shared.0.lock().unwrap();
         angles.yaw = s.camera_yaw;
         angles.pitch = s.camera_pitch;
+        s.pending_look = s.pending_look.filter(|look| look.glide);
     }
 }
 
@@ -1346,12 +1495,14 @@ pub(crate) fn freecam_movement(
     mut touch: ResMut<FreecamTouch>,
 ) {
     let touch = std::mem::take(&mut *touch);
-    if !view.free || state.screen.is_open() {
+    let allowed = crate::modules::inventory_move::allowed(&state);
+    if !view.free || allowed == 0 {
         return;
     }
     let binds = &state.keybinds;
     let down = |action| binds.down(action, &keys, &buttons);
-    let speed = crate::modules::freecam::speed(down(Action::Sprint) || touch.sprint);
+    let sprint = allowed & MOVE_SPRINT != 0 && down(Action::Sprint);
+    let speed = crate::modules::freecam::speed(sprint || touch.sprint);
     let dt = time.delta_secs();
     let eye = &mut view.free_eye;
     let step = |dir: Vec3| (dir * speed * dt).as_dvec3();
@@ -1372,10 +1523,10 @@ pub(crate) fn freecam_movement(
     if down(Action::Left) {
         *eye -= step(right);
     }
-    if down(Action::Jump) || touch.up {
+    if (allowed & MOVE_JUMP != 0 && down(Action::Jump)) || touch.up {
         *eye += step(Vec3::Y);
     }
-    if down(Action::Sneak) || touch.down {
+    if (allowed & MOVE_SNEAK != 0 && down(Action::Sneak)) || touch.down {
         *eye -= step(Vec3::Y);
     }
     if touch.dir != Vec2::ZERO {
@@ -1386,12 +1537,14 @@ pub(crate) fn freecam_movement(
 pub(crate) fn handle_mouse_input(
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
+    mut key_events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     shared: Res<Shared>,
     state: ResMut<crate::gui::GuiState>,
     intent: ResMut<crate::renderer::intent::Intent>,
 ) {
     #[cfg(feature = "budget")]
     let _t = crate::diag::budget::timed(crate::diag::budget::Slot::Input);
+    let key_events: Vec<_> = key_events.read().collect();
     #[cfg(feature = "mobile_ui")]
     if !crate::mobile::mouse::active()
         && !state
@@ -1402,12 +1555,13 @@ pub(crate) fn handle_mouse_input(
     {
         return;
     }
-    handle_mouse_input_desktop(buttons, keys, shared, state, intent);
+    handle_mouse_input_desktop(buttons, keys, &key_events, shared, state, intent);
 }
 
 fn handle_mouse_input_desktop(
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
+    key_events: &[&bevy::input::keyboard::KeyboardInput],
     shared: Res<Shared>,
     mut state: ResMut<crate::gui::GuiState>,
     mut intent: ResMut<crate::renderer::intent::Intent>,
@@ -1420,11 +1574,18 @@ fn handle_mouse_input_desktop(
     state.screen_buttons.retain(|b| buttons.pressed(*b));
     let binds = &state.keybinds;
     let owned = state.screen_buttons.as_slice();
-    let down = |a| binds.down(a, &keys, &buttons) && !binds.screen_owned(a, owned);
-    let just = |a| binds.just(a, &keys, &buttons) && !binds.screen_owned(a, owned);
+    let elsewhere = crate::gui::keyboard_elsewhere();
+    let ours = |a| {
+        !binds.screen_owned(a, owned)
+            && !(elsewhere && matches!(binds.bound(a), crate::gui::keybinds::Bound::Key(_)))
+    };
+    let down = |a| ours(a) && binds.down(a, &keys, &buttons);
+    let just = |a| ours(a) && binds.just(a, &keys, &buttons);
+    let clicked = |a| ours(a) && binds.clicks(a, key_events.iter().copied(), &buttons) > 0;
     intent.hold(down(Action::Attack), down(Action::Use));
     intent.click(just(Action::Attack), just(Action::Use));
-    if just(Action::PickItem) {
+    intent.repeat(clicked(Action::Attack), clicked(Action::Use));
+    if clicked(Action::PickItem) {
         intent.pick(keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight));
     }
 }
@@ -1751,7 +1912,6 @@ pub(super) fn toggle_screen(
     {
         let click_gui = state.keybinds.just(Action::ClickGui, &keys, &buttons);
         if state.screen == Screen::ClickGui {
-            #[cfg(lua_mods)]
             let click_gui = click_gui && !state.clickgui.typing();
             let escape =
                 (state.keybinds.escape_pressed(&keys) || field_escape) && !state.clickgui.escape();
@@ -1841,6 +2001,16 @@ pub(super) fn toggle_screen(
         return;
     }
 
+    #[cfg(voice_chat)]
+    let voice_key = state.keybinds.just(Action::VoiceChat, &keys, &buttons);
+    #[cfg(not(voice_chat))]
+    let voice_key = false;
+    #[cfg(feature = "replay")]
+    let replay_key = crate::replay::active()
+        && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter));
+    #[cfg(not(feature = "replay"))]
+    let replay_key = false;
+
     #[cfg(lua_mods)]
     let lua_escape = close_key && state.screen == Screen::LuaList && state.lua_list.escape();
     #[cfg(not(lua_mods))]
@@ -1867,6 +2037,8 @@ pub(super) fn toggle_screen(
             } else {
                 Some(match state.screen {
                     Screen::Options => state.options_parent,
+                    #[cfg(feature = "render_lod")]
+                    Screen::LodOptions => Screen::VideoSettings,
                     #[cfg(feature = "shader_support")]
                     Screen::ShaderPacks => Screen::VideoSettings,
                     #[cfg(feature = "shader_support")]
@@ -1880,6 +2052,8 @@ pub(super) fn toggle_screen(
                     Screen::GamepadSettings => Screen::Controls,
                     #[cfg(feature = "gamepad")]
                     Screen::RadialMenuEditor => Screen::GamepadSettings,
+                    #[cfg(all(feature = "mobile_ui", target_os = "android"))]
+                    Screen::GyroSettings => Screen::Controls,
                     #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
                     Screen::ExportAssets => Screen::ManageStorage,
                     Screen::ExportLog => Screen::ManageStorage,
@@ -1986,6 +2160,10 @@ pub(super) fn toggle_screen(
         } else {
             None
         }
+    } else if state.screen.is_voice_chat() {
+        (close_key || voice_key).then_some(Screen::None)
+    } else if state.screen.is_replay_controls() {
+        (close_key || replay_key).then_some(Screen::None)
     } else if close_key
         && matches!(
             state.screen,
@@ -2041,6 +2219,10 @@ pub(super) fn toggle_screen(
     } else if state.keybinds.just(Action::Advancements, &keys, &buttons) {
         state.advancements.parent = Screen::None;
         Some(Screen::Advancements)
+    } else if voice_key {
+        voice_chat_screen()
+    } else if replay_key {
+        replay_controls_screen()
     } else if state.keybinds.just(Action::Chat, &keys, &buttons) {
         state.chat.open("");
         Some(Screen::Chat)
@@ -2062,20 +2244,38 @@ pub(super) fn toggle_screen(
     };
 
     let Some(next) = next else { return };
-    if next == Screen::None
-        && !matches!(state.screen, Screen::Chat | Screen::Pause)
-        && !state.screen.is_options()
-        && !state.screen.is_local_overlay()
-    {
-        shared
-            .0
-            .lock()
-            .unwrap()
-            .session
-            .inv_actions
-            .push(InvAction::Close);
+    if next == Screen::None && state.screen.is_modal() {
+        let mut s = shared.0.lock().unwrap();
+        let close = if state.screen.is_container() {
+            InvAction::CloseWindow(s.session.container_id)
+        } else {
+            InvAction::Close
+        };
+        s.session.inv_actions.push(close);
     }
     enter_screen(next, &mut state, &shared, &mut windows, &buttons);
+}
+
+fn voice_chat_screen() -> Option<crate::gui::Screen> {
+    #[cfg(voice_chat)]
+    {
+        Some(crate::gui::Screen::VoiceChat)
+    }
+    #[cfg(not(voice_chat))]
+    {
+        None
+    }
+}
+
+fn replay_controls_screen() -> Option<crate::gui::Screen> {
+    #[cfg(feature = "replay")]
+    {
+        Some(crate::gui::Screen::ReplayControls)
+    }
+    #[cfg(not(feature = "replay"))]
+    {
+        None
+    }
 }
 
 fn is_in_world_game_rules(screen: crate::gui::Screen) -> bool {
@@ -2112,12 +2312,12 @@ fn debug_feedback(session: &mut crate::session::SessionState, key: &str) {
         },
         Span::colored(crate::gui::tooltip::translate(key, &[]), 0xFF_FFFF),
     ];
-    session.chat_incoming.push(crate::session::ChatEntry {
-        spans,
-        events: None,
-        tag: crate::session::ChatTag::System,
-        original: None,
-    });
+    session
+        .chat_incoming
+        .push(crate::session::ChatEntry::client(
+            crate::session::ChatTag::System,
+            spans,
+        ));
 }
 
 fn open_gamemode_switcher(
@@ -2266,15 +2466,20 @@ pub(super) fn handle_keybinds(
         state.tab_list_held = held;
     }
 
-    if state.screen.is_open() {
-        return;
-    }
-
     #[cfg(feature = "replay")]
-    if crate::replay::active() {
+    if crate::replay::active()
+        && (!state.screen.is_open() || state.screen.is_replay_controls())
+        && !crate::gui::keyboard_elsewhere()
+    {
         use crate::replay::play;
         if keys.just_pressed(KeyCode::KeyP) {
-            play::toggle_pause();
+            play::play_pause();
+        }
+        if keys.just_pressed(KeyCode::Home) {
+            play::seek(0);
+        }
+        if keys.just_pressed(KeyCode::End) {
+            play::seek_end();
         }
         if keys.just_pressed(KeyCode::ArrowLeft) {
             play::seek_by(-5_000);
@@ -2288,11 +2493,20 @@ pub(super) fn handle_keybinds(
         if keys.just_pressed(KeyCode::Period) {
             play::step_speed(true);
         }
-        if keys.just_pressed(KeyCode::KeyC)
-            && !state.keybinds.just(Action::Freecam, &keys, &buttons)
-        {
+        let c = keys.just_pressed(KeyCode::KeyC);
+        let freecam = state.keybinds.just(Action::Freecam, &keys, &buttons);
+        let follow = if state.screen.is_open() {
+            c || freecam
+        } else {
+            c && !freecam
+        };
+        if follow {
             play::toggle_follow();
         }
+    }
+
+    if state.screen.is_open() {
+        return;
     }
 
     if state.keybinds.just(Action::ToggleGui, &keys, &buttons) {

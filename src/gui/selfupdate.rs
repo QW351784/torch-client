@@ -1,17 +1,22 @@
 use crate::client::self_update::{self, Stage};
 use crate::client::update_checker::{RELEASES_URL, available};
-use crate::gui::assetdownload::{bar, of_total};
+use crate::gui::assetdownload::of_total;
 use crate::gui::confirmlink::draw_box;
 use crate::gui::painter::Painter;
 use crate::gui::tooltip::label;
-use crate::gui::widgets::{Button, WIDGET_HEIGHT};
+use crate::gui::widgets::{Button, WIDGET_HEIGHT, bar};
 use crate::gui::{GuiState, Screen, ScreenCtx};
 use crate::lang::{Key, tr, trf};
 
+// en: Update available
 const TITLE: Key = Key::of("selfupdate.title");
+// en: The update failed
 const FAILED_TITLE: Key = Key::of("selfupdate.failed_title");
+// en: Don't show me again
 const DONT_SHOW: Key = Key::of("selfupdate.dont_show");
+// en: Try Again
 const TRY_AGAIN: Key = Key::of("selfupdate.try_again");
+// en: Releases Page
 const RELEASES_PAGE: Key = Key::of("selfupdate.releases_page");
 
 const ROW_BUTTON_W: f32 = 120.0;
@@ -28,8 +33,10 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     match self_update::stage() {
         Stage::Idle => prompt(p, state, ctx),
         Stage::Asking | Stage::Downloading => downloading(p, ctx),
+        // en: Installing
         Stage::Installing => status(p, ctx, tr!("selfupdate.installing")),
         Stage::Done => {
+            // en: Restarting
             status(p, ctx, tr!("selfupdate.restarting"));
             state.quit = true;
         }
@@ -42,7 +49,9 @@ fn prompt(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         state.nav = Some(Screen::Title);
         return;
     };
+    // en: Torch Client %s is out, and this is %s.\nDownload and install it now?\nThe client restarts when it finishes.
     let message = trf!("selfupdate.prompt", tag, env!("CARGO_PKG_VERSION"));
+    // en: Don't show me again skips every release up to %s.
     let warning = trf!("selfupdate.skip_warning", tag);
     let buttons = [
         label!("gui.yes").to_owned(),
@@ -80,6 +89,7 @@ fn downloading(p: &mut Painter, ctx: &ScreenCtx) {
         0.0
     };
     p.text_centered(
+        // en: Downloading the update
         tr!("selfupdate.downloading"),
         cx,
         mid - 30.0,

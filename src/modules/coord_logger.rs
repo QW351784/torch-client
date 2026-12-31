@@ -28,9 +28,12 @@ static SESSION: AtomicU32 = AtomicU32::new(0);
 fn event_name(id: u32) -> Option<(&'static str, bool)> {
     let s = store();
     Some(match id {
+        // en: Wither spawned
         1023 => (tr!("modmsg.coord_logger.wither"), s.flag(setting::WITHER)),
+        // en: Ender dragon died
         1028 => (tr!("modmsg.coord_logger.dragon"), s.flag(setting::DRAGON)),
         1038 => (
+            // en: End portal opened
             tr!("modmsg.coord_logger.end_portal"),
             s.flag(setting::END_PORTAL),
         ),
@@ -40,13 +43,21 @@ fn event_name(id: u32) -> Option<(&'static str, bool)> {
 
 fn compass(bearing: f64) -> &'static str {
     const NAMES: [Key; 8] = [
+        // en: N
         Key::of("modmsg.coord_logger.compass.n"),
+        // en: NE
         Key::of("modmsg.coord_logger.compass.ne"),
+        // en: E
         Key::of("modmsg.coord_logger.compass.e"),
+        // en: SE
         Key::of("modmsg.coord_logger.compass.se"),
+        // en: S
         Key::of("modmsg.coord_logger.compass.s"),
+        // en: SW
         Key::of("modmsg.coord_logger.compass.sw"),
+        // en: W
         Key::of("modmsg.coord_logger.compass.w"),
+        // en: NW
         Key::of("modmsg.coord_logger.compass.nw"),
     ];
     NAMES[((bearing / 45.0).round() as usize) % 8].get()
@@ -71,10 +82,12 @@ pub fn packet(shared: &SharedMutex, packet: &ClientboundGamePacket) {
     let d = [at[0] - me[0], at[1] - me[1], at[2] - me[2]];
     let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
 
+    // en: %1$s at %2$s %3$s %4$s
     let exact = trf!("modmsg.coord_logger.at", name, p.pos.x, p.pos.y, p.pos.z);
     let text = if !p.global_event {
         exact
     } else if dist < NEAR {
+        // en: %s, or in another dimension (that is about where you stand)
         trf!("modmsg.coord_logger.other_dimension", exact)
     } else if (dist - CLAMP).abs() <= CLAMP_SLACK {
         let bearing = d[0].atan2(-d[2]).to_degrees().rem_euclid(360.0);
@@ -91,6 +104,7 @@ pub fn packet(shared: &SharedMutex, packet: &ClientboundGamePacket) {
             ADDED.store(true, Relaxed);
         }
         let (bearing_text, yaw_text) = (format!("{bearing:.0}"), format!("{yaw:.1}"));
+        // en: bearing %1$s° (%2$s), yaw %3$s
         let direction = trf!(
             "modmsg.coord_logger.bearing",
             bearing_text,
@@ -98,8 +112,10 @@ pub fn packet(shared: &SharedMutex, packet: &ClientboundGamePacket) {
             yaw_text
         );
         if dist < CLAMP {
+            // en: %1$s, or further along %2$s
             trf!("modmsg.coord_logger.further", exact, direction)
         } else {
+            // en: %1$s more than 32 blocks away, direction only: %2$s
             trf!("modmsg.coord_logger.far", name, direction)
         }
     } else {

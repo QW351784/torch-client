@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use super::frame_view::FrameView;
+use super::scene_layer::{LayerKind, SceneLayer};
 use crate::renderer::RenderOrigin;
 use crate::session::{BreakingBlock, TargetedBlock};
 
@@ -12,10 +13,8 @@ use crate::session::{BreakingBlock, TargetedBlock};
 pub(super) struct BlockOutline {
     pub(super) entity: Entity,
     pub(super) mesh: Handle<Mesh>,
-    pub(super) material: Handle<StandardMaterial>,
     pub(super) fill_entity: Entity,
     pub(super) fill_mesh: Handle<Mesh>,
-    pub(super) fill_material: Handle<StandardMaterial>,
     pub(super) shown: Option<TargetedBlock>,
     pub(super) custom_mesh: bool,
 }
@@ -29,7 +28,7 @@ pub(crate) struct BlockOutlineFillMarker;
 #[derive(Resource)]
 pub struct BreakOverlay {
     pub(super) pool: Vec<(Entity, Handle<Mesh>)>,
-    pub material: Handle<StandardMaterial>,
+    pub(super) layer: SceneLayer,
     pub(super) shown: Option<Vec<BreakingBlock>>,
 }
 
@@ -52,8 +51,11 @@ pub(super) struct ChunkBorderOverlay {
 #[derive(Component)]
 pub(super) struct ChunkBorderMarker;
 
-#[derive(Resource, Clone)]
-pub(crate) struct LineMaterial(pub(crate) Handle<StandardMaterial>);
+pub(crate) fn flat_layer(tint: LinearRgba) -> SceneLayer {
+    let mut layer = SceneLayer::new(LayerKind::Flat, None);
+    layer.params[0] = tint.to_vec4();
+    layer
+}
 
 #[cfg(feature = "click_gui")]
 #[derive(Resource)]
@@ -108,11 +110,10 @@ pub(crate) fn line_mesh(positions: Vec<[f32; 3]>, colors: Option<Vec<[f32; 4]>>)
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; n]);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32, 0.0]; n]);
 
-    if let Some(colors) = colors {
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
-    } else if cfg!(feature = "shader_support") {
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32, 1.0, 1.0, 1.0]; n]);
-    }
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_COLOR,
+        colors.unwrap_or_else(|| vec![[1.0; 4]; n]),
+    );
 
     mesh
 }
@@ -265,6 +266,7 @@ pub(super) fn outline_ribbon_mesh(
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32, 0.0]; n]);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; n]);
     mesh.insert_indices(Indices::U32(indices));
     mesh
 }
@@ -310,8 +312,13 @@ pub(super) fn outline_fill_mesh(boxes: &[[f32; 6]]) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32, 0.0]; n]);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; n]);
     mesh.insert_indices(Indices::U32(indices));
     mesh
+}
+
+fn argb_linear(argb: u32) -> Vec4 {
+    argb_color(argb).to_linear().to_vec4()
 }
 
 fn argb_color(argb: u32) -> Color {
@@ -540,7 +547,6 @@ fn quads_mesh(quads: Vec<([[f32; 3]; 4], [f32; 3], [[f32; 2]; 4])>) -> Mesh {
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::default(),
     );
-    #[cfg(feature = "shader_support")]
     mesh.insert_attribute(
         Mesh::ATTRIBUTE_COLOR,
         vec![[1.0f32, 1.0, 1.0, 1.0]; pos.len()],
@@ -602,7 +608,7 @@ pub(super) fn update_break_overlay(
                     &mut commands,
                     &mut meshes,
                     mesh,
-                    overlay.material.clone(),
+                    overlay.layer.clone(),
                     BreakOverlayMarker,
                 );
                 commands.entity(spawned.0).insert((
@@ -622,19 +628,17 @@ pub(super) fn update_break_overlay(
     overlay.shown = Some(view.breaking.clone());
 }
 
-#[allow(clippy::too_many_arguments, reason = "outline stroke and fill need their own queries")]
 pub(super) fn update_block_outline(
     view: Res<FrameView>,
     state: Res<crate::gui::GuiState>,
     mut outline: ResMut<BlockOutline>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     mut stroke_targets: Query<
-        (&mut Transform, &mut Visibility),
+        (&mut Transform, &mut Visibility, &mut SceneLayer),
         (With<BlockOutlineMarker>, Without<BlockOutlineFillMarker>),
     >,
     mut fill_targets: Query<
-        (&mut Transform, &mut Visibility),
+        (&mut Transform, &mut Visibility, &mut SceneLayer),
         (With<BlockOutlineFillMarker>, Without<BlockOutlineMarker>),
     >,
     origin: Res<RenderOrigin>,
@@ -650,7 +654,7 @@ pub(super) fn update_block_outline(
     if target.is_none() && outline.shown.is_none() {
         return;
     }
-    let (Ok((mut stroke_transform, mut stroke_visibility)), Ok((mut fill_transform, mut fill_visibility))) = (
+    let (Ok((mut stroke_transform, mut stroke_visibility, mut stroke_layer)), Ok((mut fill_transform, mut fill_visibility, mut fill_layer))) = (
         stroke_targets.get_mut(outline.entity),
         fill_targets.get_mut(outline.fill_entity),
     ) else {
@@ -672,9 +676,7 @@ pub(super) fn update_block_outline(
                 .map(|w| (w.physical_width(), w.physical_height()))
                 .unwrap_or((1920, 1080));
             if settings.custom {
-                if let Some(mut mat) = materials.get_mut(&outline.material) {
-                    mat.base_color = argb_color(settings.stroke().map_or(0x6600_0000, |s| s.0));
-                }
+                stroke_layer.params[0] = argb_linear(settings.stroke().map_or(0x6600_0000, |s| s.0));
                 let tan_half_fov = projection
                     .single()
                     .ok()
@@ -698,9 +700,7 @@ pub(super) fn update_block_outline(
                 }
                 outline.custom_mesh = true;
             } else {
-                if let Some(mut mat) = materials.get_mut(&outline.material) {
-                    mat.base_color = Color::srgba(0.0, 0.0, 0.0, 0.4);
-                }
+                stroke_layer.params[0] = Color::srgba(0.0, 0.0, 0.0, 0.4).to_linear().to_vec4();
                 if (shape_changed || outline.custom_mesh)
                     && let Some(mut mesh) = meshes.get_mut(&outline.mesh)
                 {
@@ -713,9 +713,7 @@ pub(super) fn update_block_outline(
                 *mesh = outline_fill_mesh(&t.boxes);
             }
             if let Some(argb) = settings.fill_argb() {
-                if let Some(mut mat) = materials.get_mut(&outline.fill_material) {
-                    mat.base_color = argb_color(argb);
-                }
+                fill_layer.params[0] = argb_linear(argb);
                 *fill_visibility = Visibility::Visible;
             } else {
                 *fill_visibility = Visibility::Hidden;
@@ -775,9 +773,6 @@ const FACES: [Face; 6] = {
 
 #[cfg(feature = "click_gui")]
 fn esp_mesh(frame: &crate::modules::esp::EspFrame, origin: RenderOrigin) -> Mesh {
-    use crate::renderer::esp_material::{ATTRIBUTE_COLOR, ATTRIBUTE_PACKED};
-    use bevy::mesh::VertexAttributeValues;
-
     let guess = frame.boxes.len() * 3;
     let mut positions: Vec<[f32; 3]> = Vec::with_capacity(guess * 4);
     let mut colors: Vec<[u8; 4]> = Vec::with_capacity(guess * 4);
@@ -826,10 +821,8 @@ fn esp_mesh(frame: &crate::modules::esp::EspFrame, origin: RenderOrigin) -> Mesh
     }
 
     let mut mesh = empty_esp_mesh();
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-    mesh.insert_attribute(ATTRIBUTE_COLOR, VertexAttributeValues::Unorm8x4(colors));
-    mesh.insert_attribute(ATTRIBUTE_PACKED, VertexAttributeValues::Uint32(packed));
-    mesh.insert_indices(Indices::U32(indices));
+    mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    put_esp_buffers(&mut mesh, (positions, colors, packed, indices));
     mesh
 }
 
@@ -927,9 +920,7 @@ fn world_draw_mesh(
     through: bool,
     origin: RenderOrigin,
 ) -> Mesh {
-    use crate::renderer::esp_material::{ATTRIBUTE_COLOR, ATTRIBUTE_PACKED};
     use crate::renderer::world_draw::Shape;
-    use bevy::mesh::VertexAttributeValues;
 
     let mut positions: Vec<[f32; 3]> = Vec::new();
     let mut colors: Vec<[u8; 4]> = Vec::new();
@@ -985,11 +976,33 @@ fn world_draw_mesh(
         }
     }
     let mut mesh = empty_esp_mesh();
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-    mesh.insert_attribute(ATTRIBUTE_COLOR, VertexAttributeValues::Unorm8x4(colors));
-    mesh.insert_attribute(ATTRIBUTE_PACKED, VertexAttributeValues::Uint32(packed));
-    mesh.insert_indices(Indices::U32(indices));
+    mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    put_esp_buffers(&mut mesh, (positions, colors, packed, indices));
     mesh
+}
+
+#[cfg(feature = "click_gui")]
+fn show_nodes(
+    nodes: &[crate::renderer::world_draw::Node],
+    tested: &(Entity, Handle<Mesh>),
+    through: &(Entity, Handle<Mesh>),
+    origin: RenderOrigin,
+    meshes: &mut ResMut<Assets<Mesh>>,
+    targets: &mut Query<&mut Visibility, With<WorldDrawMarker>>,
+) {
+    for (through, (entity, mesh)) in [(false, tested), (true, through)] {
+        let any = nodes.iter().any(|n| n.through == through);
+        if let Ok(mut visibility) = targets.get_mut(*entity) {
+            *visibility = if any {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+        }
+        if any && let Some(mut m) = meshes.get_mut(mesh) {
+            *m = world_draw_mesh(nodes, through, origin);
+        }
+    }
 }
 
 #[cfg(feature = "click_gui")]
@@ -1011,23 +1024,52 @@ pub(super) fn update_world_draw(
     }
     *shown_origin = *origin;
     let nodes = scene.as_deref().map_or(&[][..], Vec::as_slice);
-    for (through, (entity, mesh)) in [
-        (false, overlay.tested.clone()),
-        (true, overlay.through.clone()),
-    ] {
-        let any = nodes.iter().any(|n| n.through == through);
-        if let Ok(mut visibility) = targets.get_mut(entity) {
-            *visibility = if any {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            };
-        }
-        if any && let Some(mut m) = meshes.get_mut(&mesh) {
-            *m = world_draw_mesh(nodes, through, *origin);
-        }
-    }
+    show_nodes(
+        nodes,
+        &overlay.tested,
+        &overlay.through,
+        *origin,
+        &mut meshes,
+        &mut targets,
+    );
     overlay.shown = scene;
+}
+
+#[cfg(feature = "click_gui")]
+#[derive(Resource)]
+pub(super) struct TrajectoryOverlay {
+    pub(super) tested: (Entity, Handle<Mesh>),
+    pub(super) through: (Entity, Handle<Mesh>),
+    pub(super) shown: bool,
+}
+
+#[cfg(feature = "click_gui")]
+#[allow(clippy::too_many_arguments, reason = "a Bevy system's parameters")]
+pub(super) fn update_trajectory(
+    shared: Res<super::systems::Shared>,
+    view: Res<FrameView>,
+    camera: Res<super::input::CameraView>,
+    gui: Res<crate::gui::GuiState>,
+    origin: Res<RenderOrigin>,
+    mut overlay: ResMut<TrajectoryOverlay>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut targets: Query<&mut Visibility, With<WorldDrawMarker>>,
+) {
+    let accent = gui.clickgui.look().accent();
+    let nodes =
+        crate::modules::trajectories::nodes(&view, &shared.0, camera.first_person(), accent);
+    if nodes.is_empty() && !overlay.shown {
+        return;
+    }
+    overlay.shown = !nodes.is_empty();
+    show_nodes(
+        &nodes,
+        &overlay.tested,
+        &overlay.through,
+        *origin,
+        &mut meshes,
+        &mut targets,
+    );
 }
 
 #[cfg(feature = "click_gui")]
@@ -1117,6 +1159,9 @@ pub(super) fn update_player_esp(
 
     let white = [0xFF, 0xFF, 0xFF];
     let accent = gui.clickgui.look().accent();
+    if cfg.locator {
+        crate::modules::locator_esp::note_accent(accent);
+    }
     let accent = [(accent >> 16) as u8, (accent >> 8) as u8, accent as u8];
     let rgb = |c: u32| [(c >> 16) as u8, (c >> 8) as u8, c as u8];
 
@@ -1138,6 +1183,21 @@ pub(super) fn update_player_esp(
                 let size = [e.bounding_box_width(), e.bounding_box_height()];
                 players.push((e.position(view.partial), size, rgb(c)));
             }
+        }
+    }
+
+    if cfg.locator
+        && let Some(markers) = crate::modules::locator_esp::markers()
+    {
+        use crate::modules::locator_esp::{SIZE, drawn_feet};
+        let eye = view.camera_world.to_array();
+        for m in markers.iter() {
+            let friend = cfg.friend_color && crate::modules::friends::is_friend(&m.name);
+            players.push((
+                drawn_feet(m.feet, eye),
+                SIZE,
+                if friend { accent } else { white },
+            ));
         }
     }
 

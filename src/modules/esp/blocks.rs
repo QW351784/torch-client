@@ -55,10 +55,15 @@ static TINTS: &[Tint] = &[
 pub(in crate::modules) const LAVA_RGB: u32 = 0xFF_00_00;
 
 static GROUPS: [Key; 5] = [
+    // en: Ores
     Key::of("lists.blocks.group.ores"),
+    // en: Storage
     Key::of("lists.blocks.group.storage"),
+    // en: Spawners
     Key::of("lists.blocks.group.spawners"),
+    // en: Notable
     Key::of("lists.blocks.group.notable"),
+    // en: Other
     Key::of("lists.blocks.group.other"),
 ];
 
@@ -194,8 +199,12 @@ fn shared() -> &'static (Vec<&'static str>, Vec<(u32, u32)>) {
 }
 
 fn build_with(on: fn(&str) -> bool, color: fn(&str) -> u32) -> Built {
-    let (names, keys) = shared();
-    let entries = names
+    (entries(on, color), shared().1.clone())
+}
+
+fn entries(on: impl Fn(&str) -> bool, color: impl Fn(&str) -> u32) -> Vec<Entry> {
+    shared()
+        .0
         .iter()
         .map(|n| Entry {
             group: group_of(n),
@@ -204,8 +213,7 @@ fn build_with(on: fn(&str) -> bool, color: fn(&str) -> u32) -> Built {
             on: on(n),
             color: color(n),
         })
-        .collect();
-    (entries, keys.clone())
+        .collect()
 }
 
 #[cfg(lua_mods)]
@@ -214,24 +222,13 @@ pub(crate) fn mod_list(
     title: &'static str,
     on: impl Fn(&str) -> bool,
 ) -> &'static BitList {
-    let (names, _) = shared();
-    let entries = names
-        .iter()
-        .map(|n| Entry {
-            group: group_of(n),
-            label: Cow::Borrowed(*n),
-            shown: Key::NONE,
-            on: on(n),
-            color: 0,
-        })
-        .collect();
     BitList::dynamic(
         key,
         title,
         XRAY.width,
         &GROUPS,
         PRESETS,
-        (entries, Vec::new()),
+        (entries(on, |_| 0), Vec::new()),
     )
 }
 
@@ -244,10 +241,6 @@ pub(crate) fn is_row(id: &str) -> bool {
     ids().binary_search(&id).is_ok()
 }
 
-fn build_xray() -> Built {
-    build_with(is_ore, color_of)
-}
-
 fn build_ores() -> Built {
     build_with(is_ore, color_of)
 }
@@ -258,16 +251,18 @@ fn build_storage() -> Built {
 
 pub static XRAY: BitList = BitList::new(
     "blocks",
+    // en: Blocks
     Key::of("lists.blocks.title.blocks"),
     214.0,
     &GROUPS,
     true,
     PRESETS,
-    build_xray,
+    build_ores,
 );
 
 pub static ORES: BitList = BitList::new(
     "ore_esp",
+    // en: Ores
     Key::of("lists.blocks.title.ores"),
     214.0,
     &GROUPS,
@@ -282,6 +277,7 @@ fn build_scaffold() -> Built {
 
 pub static SCAFFOLD: BitList = BitList::new(
     "scaffold_blocks",
+    // en: Filter blocks
     Key::of("lists.blocks.title.filter"),
     214.0,
     &GROUPS,
@@ -296,6 +292,7 @@ fn build_block_esp() -> Built {
 
 pub static BLOCK_ESP: BitList = BitList::new(
     "block_esp",
+    // en: Blocks
     Key::of("lists.blocks.title.blocks"),
     214.0,
     &GROUPS,
@@ -306,6 +303,7 @@ pub static BLOCK_ESP: BitList = BitList::new(
 
 pub static STORAGE: BitList = BitList::new(
     "storage_esp",
+    // en: Storage
     Key::of("lists.blocks.title.storage"),
     214.0,
     &GROUPS,

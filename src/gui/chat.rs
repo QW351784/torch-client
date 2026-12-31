@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -5,10 +6,12 @@ use crate::gui::ScreenCtx;
 use crate::gui::clickevent::{self, Followup};
 use crate::gui::confirmlink;
 use crate::gui::painter::{Painter, argb};
-use crate::gui::render::{GuiInput, clipboard_set};
+use crate::gui::render::GuiInput;
+use crate::platform::clipboard::set as clipboard_set;
 use crate::gui::suggestions::{self, GHOST_COLOR};
 use crate::gui::widgets::{TextBox, blink_on, byte_at, char_slice, draw_caret};
-use crate::session::{ChatEntry, ChatTag, SharedMutex};
+use crate::modules::better_chat;
+use crate::session::{ChatEntry, ChatFrom, ChatTag, SharedMutex};
 use crate::text::events::{self, Events, Hover, SpanEvent};
 use crate::text::{Font, Span, Style};
 
@@ -44,6 +47,7 @@ const INPUT_TAP_SCALE_KEYBOARD_UP: f32 = 2.0;
 const MAX_HISTORY: usize = 100;
 const SCROLL_LINES: i32 = 7;
 const MAX_MESSAGE_LEN: usize = 256;
+const MAX_CLIENT_COMMAND_LEN: usize = 4096;
 const TAG_ICON_SIZE: f32 = 9.0;
 const TAG_ICON_RESERVE: f32 = TAG_ICON_SIZE + 4.0 + 2.0;
 
@@ -54,6 +58,8 @@ const SELECTION_BG: u32 = 0xFFFF_FFFF;
 const SECURE_INDICATOR: u32 = crate::text::GREEN;
 
 const MODIFIED_INDICATOR: u32 = crate::text::GOLD;
+const MENTION_TINT: u32 = crate::text::YELLOW;
+const MENTION_ALPHA: f32 = 0.25;
 
 const INPUT_TEXT_X: f32 = 4.0;
 const INPUT_H: f32 = 12.0;
@@ -105,26 +111,40 @@ fn local_time_now() -> (u8, u8) {
 
 #[derive(Clone)]
 struct Message {
-    spans: Vec<Span>,
-    events: Events,
-    tag: ChatTag,
-    original: Option<Arc<str>>,
-    added_tick: u32,
-    time: (u8, u8),
-    repeats: u32,
-    wrapped: usize,
-}
-
-struct Line {
     id: u64,
     spans: Vec<Span>,
     events: Events,
     tag: ChatTag,
     original: Option<Arc<str>>,
     added_tick: u32,
+    time: (u8, u8),
+    arrived: i64,
+    repeats: u32,
+    mention: bool,
+    wrapped: usize,
+}
+
+impl Message {
+    fn same_as(&self, other: &Message) -> bool {
+        self.tag == other.tag
+            && self.spans == other.spans
+            && self.original == other.original
+            && self.events == other.events
+    }
+}
+
+struct Line {
+    id: u64,
+    message: u64,
+    spans: Vec<Span>,
+    events: Events,
+    tag: ChatTag,
+    original: Option<Arc<str>>,
+    added_tick: u32,
     end_of_entry: bool,
+    mention: bool,
     /// The whole message's text, without timestamp or repeat count, for copy on click.
-    message: Arc<str>,
+    whole: Arc<str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -146,7 +166,10 @@ pub struct ChatState {
     dragging: bool,
     wrapped_at: f32,
     wrapped_fonts: u32,
+    opts: better_chat::Opts,
+    filter: better_chat::Filter,
     next_id: u64,
+    next_message: u64,
     just_opened: bool,
     offered: Option<(Caret, Caret)>,
     warning: Option<(String, u32)>,
@@ -181,12 +204,18 @@ impl Default for ChatState {
             history_buffer: String::new(),
             scroll: 0,
             new_message_since_scroll: false,
-            field: suggestions::Field::new(TextBox::new(MAX_MESSAGE_LEN, "")),
+            field: suggestions::Field::new(TextBox::new(MAX_MESSAGE_LEN, "").longer_for(
+                MAX_CLIENT_COMMAND_LEN,
+                crate::modules::commands::is_builtin_line,
+            )),
             selection: None,
             dragging: false,
             wrapped_at: 0.0,
             wrapped_fonts: 0,
+            opts: better_chat::Opts::OFF,
+            filter: Default::default(),
             next_id: 0,
+            next_message: 0,
             just_opened: false,
             offered: None,
             warning: None,
@@ -225,11 +254,21 @@ impl ChatState {
         }
     }
 
-    pub fn reset_for_session(&mut self) {
+    pub fn reset_for_session(&mut self, keep_messages: bool) {
         let history = std::mem::take(&mut self.history);
+        let mut messages = VecDeque::new();
+        if keep_messages {
+            messages = std::mem::take(&mut self.messages);
+            for m in &mut messages {
+                m.events = better_chat::carry_over(&m.events);
+            }
+        }
         *self = ChatState {
             history_pos: history.len(),
             history,
+            messages,
+            next_message: self.next_message,
+            opts: self.opts,
             ..Default::default()
         };
     }
@@ -302,7 +341,7 @@ impl ChatState {
         self.search_filter = next;
         self.scroll = 0;
         self.new_message_since_scroll = false;
-        self.rewrap(font, qol);
+        self.rewrap_qol(font, qol);
     }
 
     pub fn dismiss_link_prompt(&mut self) -> bool {
@@ -342,7 +381,11 @@ impl ChatState {
         }
     }
 
-    pub fn push_entries(
+    pub fn push_entries(&mut self, entries: Vec<ChatEntry>, font: &Font, tick: u32) {
+        self.push_entries_qol(entries, font, tick, ChatQol::default());
+    }
+
+    pub fn push_entries_qol(
         &mut self,
         entries: Vec<ChatEntry>,
         font: &Font,
@@ -350,7 +393,7 @@ impl ChatState {
         qol: ChatQol,
     ) {
         for e in entries {
-            let spoken: String = e.spans.iter().map(|s| s.text.as_str()).collect();
+            let spoken = plain_text(&e.spans);
             if !spoken.is_empty() {
                 match e.tag {
                     ChatTag::System | ChatTag::Error => {
@@ -361,57 +404,130 @@ impl ChatState {
                     }
                 }
             }
-            let msg = Message {
-                spans: e.spans,
-                events: e.events,
-                tag: e.tag,
-                original: e.original.map(Arc::from),
-                added_tick: tick,
-                time: local_time_now(),
-                repeats: 1,
-                wrapped: 0,
-            };
-            self.push_message(msg, font, qol);
+            self.push_message(e, font, tick, qol);
         }
     }
 
-    fn push_message(&mut self, msg: Message, font: &Font, qol: ChatQol) {
+    fn push_message(&mut self, mut entry: ChatEntry, font: &Font, tick: u32, qol: ChatQol) {
         #[cfg(not(target_arch = "wasm32"))]
-        crate::diag::session_log::chat(
-            &msg.spans
-                .iter()
-                .map(|s| s.text.as_str())
-                .collect::<String>(),
-        );
+        crate::diag::session_log::chat(&plain_text(&entry.spans));
+        if entry.from != ChatFrom::Client {
+            if self.opts.filter && self.filter.hides(&entry.spans) {
+                return;
+            }
+            if self.opts.anti_clear {
+                entry.spans = better_chat::squeeze(entry.spans);
+                if better_chat::blank(&entry.spans)
+                    && self
+                        .messages
+                        .front()
+                        .is_some_and(|m| better_chat::blank(&m.spans))
+                {
+                    return;
+                }
+            }
+        }
+        if entry.mention && self.opts.mention_sound {
+            better_chat::ding();
+        }
+        let msg = Message {
+            id: self.next_message,
+            spans: entry.spans,
+            events: entry.events,
+            tag: entry.tag,
+            original: entry.original.map(Arc::from),
+            added_tick: tick,
+            time: local_time_now(),
+            arrived: crate::platform::time::unix_time().as_secs() as i64,
+            repeats: 1,
+            mention: entry.mention,
+            wrapped: 0,
+        };
+        self.next_message += 1;
         let repeats_last = qol.compact
             && msg.original.is_none()
             && self.messages.front().is_some_and(|last| {
                 last.original.is_none() && last.tag == msg.tag && last.spans == msg.spans
             });
-        if repeats_last {
-            let mut last = self.messages.pop_front().unwrap();
-            let shown = last.wrapped.min(self.lines.len());
-            self.lines.drain(..shown);
-            last.repeats += 1;
-            last.added_tick = msg.added_tick;
-            last.time = msg.time;
-            let (scroll, new_since) = (self.scroll, self.new_message_since_scroll);
-            self.scroll = 0;
-            last.wrapped = self.wrap_into_display(&last, font, qol);
-            self.scroll = scroll;
-            self.new_message_since_scroll = new_since;
-            if scroll > 0 {
-                self.scroll_by(last.wrapped as i32 - shown as i32);
-            }
-            self.messages.push_front(last);
+        let repeat_at = if repeats_last {
+            Some(0)
+        } else {
+            self.find_repeat(&msg)
+        };
+        if let Some(at) = repeat_at {
+            self.push_repeat(at, msg, font, qol);
             return;
         }
         let mut msg = msg;
         msg.wrapped = self.wrap_into_display(&msg, font, qol);
         self.messages.push_front(msg);
-        while self.messages.len() > MAX_HISTORY {
-            self.messages.pop_back();
+        self.messages.truncate(self.cap());
+    }
+
+    fn cap(&self) -> usize {
+        MAX_HISTORY + self.opts.extra
+    }
+
+    fn trim(&mut self) {
+        let cap = self.cap();
+        self.messages.truncate(cap);
+        self.lines.truncate(cap);
+        self.scroll_by(0);
+    }
+
+    fn find_repeat(&self, msg: &Message) -> Option<usize> {
+        if self.opts.depth == 0 || !better_chat::worded(&msg.spans) {
+            return None;
         }
+        self.messages
+            .iter()
+            .take(self.opts.depth)
+            .position(|m| m.same_as(msg))
+    }
+
+    fn push_repeat(&mut self, at: usize, mut msg: Message, font: &Font, qol: ChatQol) {
+        let Some(old) = self.messages.remove(at) else {
+            return;
+        };
+        msg.repeats = old.repeats.saturating_add(1);
+        msg.mention |= old.mention;
+        msg.time = old.time;
+
+        let first = self
+            .lines
+            .iter()
+            .position(|l| l.message == old.id)
+            .unwrap_or(self.lines.len());
+        let count = self
+            .lines
+            .iter()
+            .skip(first)
+            .take_while(|l| l.message == old.id)
+            .count();
+        let gone = |c: Caret| {
+            self.lines
+                .range(first..first + count)
+                .any(|l| l.id == c.line)
+        };
+        if self.selection.is_some_and(|(a, b)| gone(a) || gone(b)) {
+            self.selection = None;
+        }
+        self.lines.drain(first..first + count);
+
+        let view = std::mem::take(&mut self.scroll);
+        msg.wrapped = self.wrap_into_display(&msg, font, qol);
+        if view > 0 {
+            let below = view.saturating_sub(first).min(count);
+            let added = self
+                .lines
+                .iter()
+                .take_while(|l| l.message == msg.id)
+                .count();
+            self.new_message_since_scroll = true;
+            self.scroll = view - below;
+            self.scroll_by(added as i32);
+        }
+        self.messages.push_front(msg);
     }
 
     fn push_error(&mut self, text: &str, font: &Font, tick: u32) {
@@ -419,20 +535,14 @@ impl ChatState {
             italic: true,
             ..Style::colored(0xFF5555)
         };
-        let msg = Message {
-            spans: vec![Span {
+        let entry = ChatEntry::client(
+            ChatTag::Error,
+            vec![Span {
                 text: text.to_string(),
                 style,
             }],
-            events: None,
-            tag: ChatTag::Error,
-            original: None,
-            added_tick: tick,
-            time: local_time_now(),
-            repeats: 1,
-            wrapped: 0,
-        };
-        self.push_message(msg, font, ChatQol::default());
+        );
+        self.push_message(entry, font, tick, ChatQol::default());
     }
 
     fn wrap_into_display(&mut self, msg: &Message, font: &Font, qol: ChatQol) -> usize {
@@ -461,10 +571,14 @@ impl ChatState {
             displayed.insert(
                 0,
                 Span::colored(
+                    // en: [%s]\s
                     crate::lang::trf!("modmsg.chat.timestamp", format!("{h:02}:{m:02}")),
                     crate::text::GRAY,
                 ),
             );
+        } else if let Some(stamp) = self.opts.stamp {
+            let time = stamp.text(crate::platform::time::local_secs(msg.arrived));
+            displayed.insert(0, Span::colored(time, crate::text::GRAY));
         }
         if msg.repeats > 1 {
             displayed.push(Span::colored(
@@ -487,30 +601,35 @@ impl ChatState {
             }
             self.lines.push_front(Line {
                 id: self.next_id,
+                message: msg.id,
                 spans,
                 events: msg.events.clone(),
                 tag: msg.tag,
                 original: msg.original.clone(),
                 added_tick: msg.added_tick,
                 end_of_entry: i == count - 1,
-                message: whole.clone(),
+                mention: msg.mention,
+                whole: whole.clone(),
             });
             self.next_id += 1;
             debug_assert!(
                 self.lines.len() < 2 || self.lines[0].id > self.lines[1].id,
                 "chat lines must stay descending by id; `ChatState::rank` binary-searches them"
             );
-            while self.lines.len() > MAX_HISTORY {
-                self.lines.pop_back();
-            }
+            self.lines.truncate(self.cap());
         }
         count
     }
 
-    fn rewrap(&mut self, font: &Font, qol: ChatQol) {
+    fn rewrap(&mut self, font: &Font) {
+        self.rewrap_qol(font, ChatQol::default());
+    }
+
+    fn rewrap_qol(&mut self, font: &Font, qol: ChatQol) {
         let mut messages = std::mem::take(&mut self.messages);
         self.lines.clear();
         self.selection = None;
+        self.reset_scroll();
         for msg in messages.iter_mut().rev() {
             msg.wrapped = self.wrap_into_display(msg, font, qol);
         }
@@ -631,7 +750,7 @@ impl ChatState {
         let mut x = MESSAGE_INDENT;
         for span in &line.spans {
             for c in span.text.chars() {
-                x += font.advance(c, span.style.bold);
+                x += font.advance_in(c, span.style);
                 if mx < x {
                     return events::get(&line.events, span.style);
                 }
@@ -671,12 +790,14 @@ impl ChatState {
 }
 
 fn normalize(s: &str) -> String {
-    s.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(MAX_MESSAGE_LEN)
-        .collect()
+    let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let builtin = crate::modules::commands::is_builtin_line(&line);
+    let max = if builtin {
+        MAX_CLIENT_COMMAND_LEN
+    } else {
+        MAX_MESSAGE_LEN
+    };
+    line.chars().take(max).collect()
 }
 
 pub(in crate::gui) fn plain_text(spans: &[Span]) -> String {
@@ -688,7 +809,7 @@ fn char_offsets(font: &Font, spans: &[Span]) -> Vec<f32> {
     let mut x = 0.0;
     for span in spans {
         for c in span.text.chars() {
-            x += font.advance(c, span.style.bold);
+            x += font.advance_in(c, span.style);
             out.push(x);
         }
     }
@@ -837,22 +958,33 @@ pub fn draw(
     let width = chat_width(ctx.vw);
     let fonts = crate::renderer::reload::generation();
     let qol_changed = chat.qol_timestamps != qol.timestamps;
-    if chat.wrapped_at != width || chat.wrapped_fonts != fonts || qol_changed {
+    let opts = better_chat::Opts::now();
+    let restamped = chat.opts.stamp != opts.stamp;
+    let shrunk = opts.extra < chat.opts.extra;
+    chat.opts = opts;
+    if shrunk {
+        chat.trim();
+    }
+    if chat.wrapped_at != width || chat.wrapped_fonts != fonts || qol_changed || restamped {
         chat.wrapped_at = width;
         chat.wrapped_fonts = fonts;
         chat.qol_timestamps = qol.timestamps;
         if !chat.messages.is_empty() {
             let font = &p.atlas.font;
-            chat.rewrap(font, qol);
+            chat.rewrap_qol(font, qol);
         }
     }
 
     if !incoming.is_empty() {
+        if opts.filter {
+            chat.filter.refresh();
+        }
         let font = &p.atlas.font;
-        chat.push_entries(incoming, font, tick, qol);
+        chat.push_entries_qol(incoming, font, tick, qol);
     }
     if let Some(reason) = error {
         let font = &p.atlas.font;
+        // en: Message not sent: %s
         chat.push_error(&crate::lang::trf!("gui.chat.not_sent", reason), font, tick);
         chat.warning = Some((reason, tick));
     }
@@ -1096,7 +1228,7 @@ fn handle_input(p: &mut Painter, chat: &mut ChatState, ctx: &ScreenCtx, shared: 
                 && chat.copy_on_click
                 && let Some(line) = chat.line_under(m.y, bottom)
             {
-                clipboard_set(&line.message);
+                clipboard_set(&line.whole);
                 consumed.click = true;
                 chat.mobile_last_tap = None;
             } else if input.left_click {
@@ -1106,7 +1238,7 @@ fn handle_input(p: &mut Painter, chat: &mut ChatState, ctx: &ScreenCtx, shared: 
                 });
                 if doubled && let Some(caret) = hit {
                     if let Some(line) = chat.lines.iter().find(|l| l.id == caret.line) {
-                        clipboard_set(&plain_text(&line.spans));
+                        crate::platform::clipboard::set(&plain_text(&line.spans));
                     }
                     chat.mobile_flash = Some((caret.line, p.frame + MOBILE_FLASH_FRAMES));
                     chat.mobile_last_tap = None;
@@ -1149,7 +1281,7 @@ fn handle_input(p: &mut Painter, chat: &mut ChatState, ctx: &ScreenCtx, shared: 
                 && chat.copy_on_click
                 && let Some(line) = chat.line_under(m.y, bottom)
             {
-                clipboard_set(&line.message);
+                clipboard_set(&line.whole);
                 consumed.click = true;
             } else if input.left_click && !over_input {
                 match chat.line_at(&p.atlas.font, m.x, m.y, bottom) {
@@ -1205,7 +1337,7 @@ fn handle_input(p: &mut Painter, chat: &mut ChatState, ctx: &ScreenCtx, shared: 
     }
 
     if input.copy && chat.has_selection() {
-        clipboard_set(&chat.selected_text());
+        crate::platform::clipboard::set(&chat.selected_text());
     }
     let selection = chat.ordered_selection().filter(|(a, b)| a != b);
     if selection != chat.offered {
@@ -1284,6 +1416,15 @@ fn draw_lines(
             LINE_HEIGHT,
             argb(alpha * BG_ALPHA, 0x000000),
         );
+        if line.mention {
+            p.fill(
+                0.0,
+                entry_top,
+                chat.wrapped_at + MESSAGE_INDENT + 8.0,
+                LINE_HEIGHT,
+                argb(alpha * MENTION_ALPHA, MENTION_TINT),
+            );
+        }
 
         #[cfg(feature = "mobile_ui")]
         if let Some((id, until)) = chat.mobile_flash
@@ -1357,6 +1498,7 @@ fn draw_lines(
             argb(BG_ALPHA, 0x000000),
         );
         let label = [Span::colored(
+            // en: Search chat:
             crate::lang::tr!("modmsg.chat.search"),
             crate::text::YELLOW,
         )];
@@ -1394,6 +1536,7 @@ fn draw_line_text(
             text: s.text,
             style: Style {
                 color: 0x000000,
+                shadow: crate::text::Shadow::NONE,
                 ..s.style
             },
         })
@@ -1611,13 +1754,15 @@ pub(crate) mod tests {
         for i in 0..30u64 {
             chat.lines.push_front(Line {
                 id: i,
+                message: i,
                 spans: Vec::new(),
                 events: None,
                 tag: ChatTag::Secure,
                 original: None,
                 added_tick: 0,
                 end_of_entry: true,
-                message: Arc::from(""),
+                mention: false,
+                whole: Arc::from(""),
             });
         }
         chat.scroll_by(7);
@@ -1662,7 +1807,7 @@ pub(crate) mod tests {
         chat.lines.push_front(line(0, "hello"));
         chat.scroll = 3;
         chat.field.input.set_text("half typed");
-        chat.reset_for_session();
+        chat.reset_for_session(false);
         assert_eq!(chat.history.len(), 1);
         assert_eq!(chat.history_pos, 1);
         assert!(chat.lines.is_empty());
@@ -1673,13 +1818,15 @@ pub(crate) mod tests {
     fn line(id: u64, text: &str) -> Line {
         Line {
             id,
+            message: id,
             spans: vec![Span::new(text)],
             events: None,
             tag: ChatTag::Secure,
             original: None,
             added_tick: 0,
             end_of_entry: true,
-            message: Arc::from(text),
+            mention: false,
+            whole: Arc::from(text),
         }
     }
 
@@ -1716,6 +1863,8 @@ pub(crate) mod tests {
                     events: None,
                     tag: ChatTag::Secure,
                     original: None,
+                    from: ChatFrom::Server,
+                    mention: false,
                 })
                 .collect(),
             &atlas.font,
@@ -2032,34 +2181,369 @@ pub(crate) mod tests {
         assert!(chat.field.suggest.list.is_some(), "the popup should be up");
     }
 
-    #[test]
-    fn chat_qol_compacts_repeated_messages_and_rewraps_timestamps() {
-        use crate::gui::atlas::build_gui_atlas;
-        let atlas = build_gui_atlas(&crate::assets_root());
-        let mut chat = ChatState::default();
-        let entry = || ChatEntry {
-            spans: vec![Span::new("hello")],
+    fn entry(text: &str) -> ChatEntry {
+        ChatEntry {
+            spans: vec![Span::new(text)],
             events: None,
             tag: ChatTag::System,
             original: None,
+            from: ChatFrom::Server,
+            mention: false,
+        }
+    }
+
+    fn compact(depth: usize) -> ChatState {
+        ChatState {
+            opts: better_chat::Opts {
+                depth,
+                ..better_chat::Opts::OFF
+            },
+            ..Default::default()
+        }
+    }
+
+    fn font() -> Font {
+        Font::load(&crate::assets_root()).0
+    }
+
+    fn push(chat: &mut ChatState, font: &Font, texts: &[&str]) {
+        chat.push_entries(texts.iter().map(|t| entry(t)).collect(), font, 0);
+        let ids: Vec<u64> = chat.lines.iter().map(|l| l.id).collect();
+        assert!(
+            ids.is_sorted_by(|a, b| a > b),
+            "ids must stay descending: {ids:?}"
+        );
+        assert!(chat.scroll <= chat.lines.len());
+    }
+
+    fn rows(chat: &ChatState) -> Vec<String> {
+        chat.lines
+            .iter()
+            .rev()
+            .map(|l| plain_text(&l.spans))
+            .collect()
+    }
+
+    fn rows_of(chat: &ChatState, message: u64) -> Vec<String> {
+        chat.lines
+            .iter()
+            .filter(|l| l.message == message)
+            .map(|l| plain_text(&l.spans))
+            .collect()
+    }
+
+    #[test]
+    fn repeats_merge_within_the_depth() {
+        let font = font();
+        let mut chat = compact(2);
+        push(&mut chat, &font, &["a", "a", "b", "a"]);
+        assert_eq!(rows(&chat), ["b", "a (x3)"]);
+        push(&mut chat, &font, &["c", "d", "a"]);
+        assert_eq!(rows(&chat), ["b", "a (x3)", "c", "d", "a"]);
+        push(&mut chat, &font, &["a (x3)"]);
+        assert_eq!(chat.messages.len(), 6);
+    }
+
+    #[test]
+    fn off_merges_nothing() {
+        let font = font();
+        let mut chat = ChatState::default();
+        push(&mut chat, &font, &["a", "a", "", ""]);
+        assert_eq!(rows(&chat), ["a", "a", "", ""]);
+    }
+
+    #[test]
+    fn spacing_and_rules_do_not_merge() {
+        let font = font();
+        let mut chat = compact(20);
+        push(&mut chat, &font, &["", "a", "", " "]);
+        assert_eq!(rows(&chat), ["", "a", "", " "]);
+        let mut chat = compact(20);
+        push(&mut chat, &font, &["-----", "Welcome", "-----"]);
+        assert_eq!(rows(&chat), ["-----", "Welcome", "-----"]);
+    }
+
+    #[test]
+    fn only_the_same_message_merges() {
+        use crate::play::dialog::Click;
+        let font = font();
+        let link = |command: &str| {
+            let mut e = entry("[Accept]");
+            e.spans[0].style.event = 1;
+            let click = Some(Click::RunCommand(command.into()));
+            e.events = Some(Arc::from(vec![SpanEvent {
+                click,
+                hover: None,
+                insertion: None,
+            }]));
+            e
         };
+        let mut chat = compact(20);
+        chat.push_entries(vec![link("/a"), link("/b"), link("/b")], &font, 0);
+        assert_eq!(chat.messages.len(), 2);
+        assert_eq!(chat.messages[0].repeats, 2);
+
+        let signed = |by: &str, tag| ChatEntry {
+            original: Some(by.into()),
+            tag,
+            ..entry("x")
+        };
+        let mut chat = compact(20);
+        chat.push_entries(
+            vec![
+                signed("x", ChatTag::Secure),
+                signed("y", ChatTag::Secure),
+                signed("x", ChatTag::Modified),
+                entry("x"),
+                signed("x", ChatTag::Secure),
+            ],
+            &font,
+            0,
+        );
+        assert_eq!(chat.messages.len(), 4);
+        assert_eq!(chat.messages[0].repeats, 2);
+    }
+
+    #[test]
+    fn a_repeat_after_a_rewrap_takes_only_its_own_lines() {
+        let font = font();
+        let long: Vec<String> = ["a", "b", "c"].map(|n| format!("{n} ").repeat(60)).into();
+        let long: Vec<&str> = long.iter().map(String::as_str).collect();
+        let mut chat = compact(20);
+        push(&mut chat, &font, &long);
+        chat.wrapped_at = 100.0;
+        chat.rewrap(&font);
+        let (a, c) = (rows_of(&chat, 0), rows_of(&chat, 2));
+        assert!(a.len() > 2);
+        push(&mut chat, &font, &[long[1]]);
+        assert_eq!(rows_of(&chat, 0), a);
+        assert_eq!(rows_of(&chat, 2), c);
+        assert!(rows_of(&chat, 1).is_empty());
+        let b = rows_of(&chat, 3);
+        assert_eq!(chat.lines.len(), a.len() + b.len() + c.len());
+        assert!(b[0].ends_with("(x2)"), "{b:?}");
+    }
+
+    #[test]
+    fn a_repeat_of_a_trimmed_message_comes_back() {
+        let font = font();
+        let mut chat = compact(20);
+        let tall = format!("x{}", "\nx".repeat(119));
+        push(&mut chat, &font, &["a", &tall]);
+        assert!(rows_of(&chat, 0).is_empty());
+        push(&mut chat, &font, &["a"]);
+        assert_eq!(chat.lines.len(), MAX_HISTORY);
+        assert_eq!(plain_text(&chat.lines[0].spans), "a (x2)");
+        push(&mut chat, &font, &[&tall]);
+        assert_eq!(chat.lines.len(), MAX_HISTORY);
+        assert_eq!(chat.messages.len(), 2);
+    }
+
+    #[test]
+    fn a_repeat_holds_the_scrolled_view() {
+        let font = font();
+        let names: Vec<String> = (0..40).map(|i| format!("m{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut chat = compact(100);
+        chat.field.input.focused = true;
+        push(&mut chat, &font, &names);
+        chat.scroll_by(7);
+        for (repeat, scroll) in [("m39", 7), ("m0", 8), ("m25", 9)] {
+            push(&mut chat, &font, &[repeat]);
+            assert_eq!(chat.scroll, scroll);
+            assert_eq!(plain_text(&chat.lines[chat.scroll].spans), "m32");
+            assert!(chat.new_message_since_scroll);
+        }
+        chat.scroll_by(1000);
+        let bottom = plain_text(&chat.lines[chat.scroll].spans);
+        push(&mut chat, &font, &["m39"]);
+        assert_eq!(plain_text(&chat.lines[chat.scroll].spans), bottom);
+        chat.reset_scroll();
+        push(&mut chat, &font, &["m39"]);
+        chat.scroll_by(1);
+        push(&mut chat, &font, &["m39"]);
+        assert_eq!(chat.scroll, 1);
+    }
+
+    #[test]
+    fn a_repeat_drops_a_selection_on_its_lines() {
+        let font = font();
+        let mut chat = compact(20);
+        push(&mut chat, &font, &["a", "b"]);
+        let on = |chat: &ChatState, i: usize| Caret {
+            line: chat.lines[i].id,
+            ch: 0,
+        };
+        chat.selection = Some((
+            on(&chat, 1),
+            Caret {
+                ch: 1,
+                ..on(&chat, 1)
+            },
+        ));
+        push(&mut chat, &font, &["b"]);
+        assert_eq!(chat.selected_text(), "a");
+        push(&mut chat, &font, &["a"]);
+        assert_eq!(chat.selection, None);
+    }
+
+    #[test]
+    fn the_time_goes_in_front_and_stays_out_of_the_match() {
+        use better_chat::Stamp;
+        let font = font();
+        let mut chat = compact(20);
+        chat.opts.stamp = Some(Stamp::Minutes);
+        let time = |chat: &ChatState, stamp: Stamp| {
+            stamp.text(crate::platform::time::local_secs(chat.messages[0].arrived))
+        };
+        push(&mut chat, &font, &["hi"]);
+        chat.messages[0].arrived = 0;
+        push(&mut chat, &font, &["hi"]);
+        assert_ne!(chat.messages[0].arrived, 0, "the newest time");
+        assert_eq!(
+            rows(&chat),
+            [format!("{}hi (x2)", time(&chat, Stamp::Minutes))]
+        );
+        assert_eq!(chat.lines[0].spans[0].style.event, 0, "the time is no link");
+        assert_eq!(plain_text(&chat.messages[0].spans), "hi");
+
+        chat.opts.stamp = Some(Stamp::Seconds);
+        chat.rewrap(&font);
+        assert_eq!(
+            rows(&chat),
+            [format!("{}hi (x2)", time(&chat, Stamp::Seconds))]
+        );
+        chat.opts.stamp = None;
+        chat.rewrap(&font);
+        assert_eq!(rows(&chat), ["hi (x2)"]);
+    }
+
+    #[test]
+    fn longer_history_raises_and_lowers_the_cap() {
+        let font = font();
+        let names: Vec<String> = (0..160).map(|i| format!("m{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut chat = ChatState::default();
+        chat.opts.extra = 50;
+        push(&mut chat, &font, &names);
+        assert_eq!((chat.messages.len(), chat.lines.len()), (150, 150));
+        chat.scroll_by(1000);
+        let oldest = Caret {
+            line: chat.lines[149].id,
+            ch: 0,
+        };
+        chat.selection = Some((
+            oldest,
+            Caret {
+                line: chat.lines[0].id,
+                ch: 1,
+            },
+        ));
+        chat.opts.extra = 0;
+        chat.trim();
+        assert_eq!((chat.messages.len(), chat.lines.len()), (100, 100));
+        assert_eq!(chat.scroll, 100 - chat.lines_per_page());
+        assert!(!chat.has_selection());
+        assert_eq!(plain_text(&chat.lines[0].spans), "m159");
+    }
+
+    #[test]
+    fn kept_messages_outlive_the_session() {
+        let font = font();
+        let mut chat = compact(20);
+        push(&mut chat, &font, &["a", "a", "b"]);
+        chat.add_recent("typed");
+        chat.scroll = 1;
+        chat.field.input.set_text("half typed");
+        chat.reset_for_session(true);
+        assert_eq!(
+            (chat.messages.len(), chat.lines.len(), chat.scroll),
+            (2, 0, 0)
+        );
+        assert!(chat.field.input.text.is_empty());
+        assert_eq!(chat.history.len(), 1);
+        chat.wrapped_at = CHAT_WIDTH;
+        chat.rewrap(&font);
+        push(&mut chat, &font, &["c"]);
+        assert_eq!(rows(&chat), ["a (x2)", "b", "c"]);
+        assert_eq!(
+            chat.messages[0].id, 3,
+            "ids go on, so no line is claimed twice"
+        );
+    }
+
+    #[test]
+    fn anti_clear_keeps_one_blank() {
+        let font = font();
+        let mut chat = ChatState::default();
+        chat.opts.anti_clear = true;
+        push(
+            &mut chat,
+            &font,
+            &["a", "", " ", "\n\n", "b", "", "c\n\n\n\nd"],
+        );
+        assert_eq!(rows(&chat), ["a", "", "b", "", "c", " ", " d"]);
+    }
+
+    #[test]
+    fn the_filter_spares_the_client() {
+        let font = font();
+        let mut chat = ChatState::default();
+        chat.filter = better_chat::Filter::parse("spam".into());
+        push(&mut chat, &font, &["Spam"]);
+        assert_eq!(chat.messages.len(), 1, "switched off");
+        chat.opts.filter = true;
+        push(&mut chat, &font, &["more SPAM", "fine"]);
+        chat.push_entries(
+            vec![ChatEntry {
+                from: ChatFrom::Client,
+                ..entry("spam list")
+            }],
+            &font,
+            0,
+        );
+        chat.push_error("spam not sent", &font, 0);
+        assert_eq!(rows(&chat), ["Spam", "fine", "spam list", "spam not sent"]);
+    }
+
+    #[test]
+    fn a_repeated_mention_stays_marked() {
+        let font = font();
+        let mut chat = compact(20);
+        chat.push_entries(
+            vec![ChatEntry {
+                mention: true,
+                ..entry("hi you")
+            }],
+            &font,
+            0,
+        );
+        push(&mut chat, &font, &["hi you", "other"]);
+        assert!(chat.lines[1].mention);
+        assert!(!chat.lines[0].mention);
+    }
+
+    #[test]
+    fn chat_qol_compacts_repeated_messages_and_rewraps_timestamps() {
+        let font = font();
+        let mut chat = ChatState::default();
         let qol = ChatQol {
             timestamps: true,
             compact: true,
             copy: false,
             search: false,
         };
-        chat.push_entries(vec![entry(), entry(), entry()], &atlas.font, 0, qol);
+        chat.push_entries_qol(vec![entry("hello"), entry("hello"), entry("hello")], &font, 0, qol);
         assert_eq!(chat.messages.len(), 1);
         assert_eq!(chat.messages[0].repeats, 3);
         assert_eq!(chat.lines.len(), 1);
         let text = plain_text(&chat.lines[0].spans);
         assert!(text.starts_with('['), "timestamp prefix expected: {text}");
         assert!(text.ends_with(" (x3)"), "repeat count expected: {text}");
-        assert_eq!(&*chat.lines[0].message, "hello");
+        assert_eq!(&*chat.lines[0].whole, "hello");
 
-        chat.rewrap(
-            &atlas.font,
+        chat.rewrap_qol(
+            &font,
             ChatQol {
                 timestamps: false,
                 ..qol
@@ -2071,8 +2555,7 @@ pub(crate) mod tests {
 
     #[test]
     fn chat_qol_does_not_compact_signed_or_different_messages() {
-        use crate::gui::atlas::build_gui_atlas;
-        let atlas = build_gui_atlas(&crate::assets_root());
+        let font = font();
         let qol = ChatQol {
             timestamps: false,
             compact: true,
@@ -2081,56 +2564,30 @@ pub(crate) mod tests {
         };
         let mut chat = ChatState::default();
         let signed = |name: &str| ChatEntry {
-            spans: vec![Span::new(name)],
-            events: None,
-            tag: ChatTag::Secure,
             original: Some(name.to_owned()),
+            tag: ChatTag::Secure,
+            ..entry(name)
         };
-        chat.push_entries(vec![signed("a"), signed("a")], &atlas.font, 0, qol);
+        chat.push_entries_qol(vec![signed("a"), signed("a")], &font, 0, qol);
         assert_eq!(chat.messages.len(), 2);
         let mut chat = ChatState::default();
-        chat.push_entries(
-            vec![
-                ChatEntry {
-                    spans: vec![Span::new("a")],
-                    events: None,
-                    tag: ChatTag::System,
-                    original: None,
-                },
-                ChatEntry {
-                    spans: vec![Span::new("b")],
-                    events: None,
-                    tag: ChatTag::System,
-                    original: None,
-                },
-            ],
-            &atlas.font,
-            0,
-            qol,
-        );
+        chat.push_entries_qol(vec![entry("a"), entry("b")], &font, 0, qol);
         assert_eq!(chat.messages.len(), 2);
     }
 
     #[test]
     fn chat_qol_search_filters_and_restores_draft() {
-        use crate::gui::atlas::build_gui_atlas;
-        let atlas = build_gui_atlas(&crate::assets_root());
+        let font = font();
         let mut chat = ChatState::default();
-        let entry = |text: &str| ChatEntry {
-            spans: vec![Span::new(text)],
-            events: None,
-            tag: ChatTag::System,
-            original: None,
-        };
         let qol = ChatQol {
             timestamps: false,
             compact: false,
             copy: false,
             search: true,
         };
-        chat.push_entries(
+        chat.push_entries_qol(
             vec![entry("apple"), entry("banana"), entry("pineapple")],
-            &atlas.font,
+            &font,
             0,
             qol,
         );
@@ -2140,7 +2597,7 @@ pub(crate) mod tests {
         assert_eq!(chat.field.input.text, "");
         chat.field.input.set_text("APP");
         let query = chat.field.input.text.clone();
-        chat.set_search(&atlas.font, Some(&query), qol);
+        chat.set_search(&font, Some(&query), qol);
         assert_eq!(chat.lines.len(), 2);
         let shown: Vec<String> = chat.lines.iter().map(|l| plain_text(&l.spans)).collect();
         assert!(shown.iter().any(|t| t == "apple"));
@@ -2150,7 +2607,7 @@ pub(crate) mod tests {
         chat.stop_search();
         assert!(!chat.search_active());
         assert_eq!(chat.field.input.text, "draft text");
-        chat.set_search(&atlas.font, None, qol);
+        chat.set_search(&font, None, qol);
         assert_eq!(chat.lines.len(), 3);
     }
 }

@@ -266,6 +266,7 @@ impl State {
             Some(version) => {
                 let search = Search::start(version, mode, bedrock, ignore_hash);
                 if search.is_none() {
+                    // en: Seed Cracker: could not start the search thread
                     tell(shared, RED, crate::lang::tr!("seed_cracker.no_thread"));
                     hud::off();
                 }
@@ -276,6 +277,7 @@ impl State {
                 tell(
                     shared,
                     RED,
+                    // en: Seed Cracker: off, it has no tables for protocol %s
                     crate::lang::trf!("seed_cracker.no_tables", protocol),
                 );
                 hud::off();
@@ -319,6 +321,7 @@ impl State {
             .iter()
             .collect();
         if cells.is_empty() {
+            // en: Seed Cracker: no Overworld bedrock cells read yet; load chunks in the Overworld first
             tell(shared, RED, crate::lang::tr!("seed_cracker.export.none"));
             return;
         }
@@ -333,6 +336,7 @@ impl State {
         say(
             shared,
             GREEN,
+            // en: Seed Cracker: copied %s Overworld bedrock cells and the hashed seed
             crate::lang::trf!("seed_cracker.export.copied", cells.len()),
         );
         #[cfg(not(target_arch = "wasm32"))]
@@ -342,11 +346,13 @@ impl State {
                 Ok(()) => say(
                     shared,
                     GRAY,
+                    // en: Seed Cracker: also saved to %s
                     crate::lang::trf!("seed_cracker.export.saved", path.display()),
                 ),
                 Err(e) => tell(
                     shared,
                     RED,
+                    // en: Seed Cracker: could not save %s: %s
                     crate::lang::trf!("seed_cracker.export.failed", path.display(), e),
                 ),
             }
@@ -372,6 +378,9 @@ impl State {
         if let Some(c) = cache::load(hash) {
             let n = self.take_in(c.finds);
             if n > 0 {
+                // en: Seed Cracker: %s find restored from the cache
+                // en: Seed Cracker: %s finds restored from the cache
+                // en: Seed Cracker: %s finds restored from the cache
                 say(shared, GRAY, crate::lang::trn!("seed_cracker.restored", n));
             }
             if let Some(seed) = c.seed
@@ -421,6 +430,7 @@ impl State {
                 .and_then(|v| Search::start(v, mode, bedrock, ignore_hash));
             self.applied = Some((mode, bedrock, ignore_hash));
             if self.search.is_none() {
+                // en: Seed Cracker: could not start the search thread
                 tell(shared, RED, crate::lang::tr!("seed_cracker.no_thread"));
             }
         }
@@ -492,8 +502,10 @@ impl State {
         }
         if self.applied.is_some() {
             let text = if ignored {
+                // en: Seed Cracker: ignoring the server's hashed seed; reading geodes
                 crate::lang::tr!("seed_cracker.hash_ignored")
             } else {
+                // en: Seed Cracker: using the server's hashed seed again; geodes are dropped
                 crate::lang::tr!("seed_cracker.hash_trusted")
             };
             tell(shared, YELLOW, text);
@@ -511,6 +523,7 @@ impl State {
                 say(
                     shared,
                     YELLOW,
+                    // en: Seed Cracker: bedrock trusted; the structure sightings are dropped and structures are no longer read until %scracker clear
                     crate::lang::trf!("seed_cracker.trusted.bedrock", prefix),
                 );
             }
@@ -519,9 +532,11 @@ impl State {
                 say(
                     shared,
                     YELLOW,
+                    // en: Seed Cracker: structures trusted; bedrock is dropped and no longer read until %scracker clear
                     crate::lang::trf!("seed_cracker.trusted.structures", prefix),
                 );
             }
+            // en: Seed Cracker: there is no conflict between bedrock and structures to answer
             None => say(shared, GRAY, crate::lang::tr!("seed_cracker.trusted.none")),
         }
         if trust.is_some() {
@@ -576,6 +591,7 @@ impl State {
             Err(field_err) => match Cache::parse(&crate::platform::clipboard::get()) {
                 Ok(share) => share,
                 Err(_) if field.trim().is_empty() => {
+                    // en: Seed Cracker: paste a friend's share into Friend's share first
                     tell(shared, RED, crate::lang::tr!("seed_cracker.import.empty"));
                     return;
                 }
@@ -583,6 +599,7 @@ impl State {
                     tell(
                         shared,
                         RED,
+                        // en: Seed Cracker: that is not a share: %s
                         crate::lang::trf!("seed_cracker.import.not_share", field_err),
                     );
                     return;
@@ -594,6 +611,9 @@ impl State {
 
         if self.target == Some(share.hash) {
             let n = self.take_in(share.finds);
+            // en: Seed Cracker: %2$s of the friend's %1$s find were new
+            // en: Seed Cracker: %2$s of the friend's %1$s finds were new
+            // en: Seed Cracker: %2$s of the friend's %1$s finds were new
             let text = crate::lang::trn!("seed_cracker.import.merged", total, n);
             say(shared, AQUA, text);
         } else {
@@ -601,8 +621,14 @@ impl State {
             let n = self.take_in(share.finds);
             let prefix = store().text(prefix_setting::PREFIX);
             let text = if self.foreign {
+                // en: Seed Cracker: switched to the friend's world (hashed seed %2$s), %3$s of %1$s find new; this world's finds are kept, and it is not scanned until %4$scracker clear or the next join
+                // en: Seed Cracker: switched to the friend's world (hashed seed %2$s), %3$s of %1$s finds new; this world's finds are kept, and it is not scanned until %4$scracker clear or the next join
+                // en: Seed Cracker: switched to the friend's world (hashed seed %2$s), %3$s of %1$s finds new; this world's finds are kept, and it is not scanned until %4$scracker clear or the next join
                 crate::lang::trn!("seed_cracker.import.foreign", total, share.hash, n, prefix)
             } else {
+                // en: Seed Cracker: back to this server's world, %2$s of the friend's %1$s find new
+                // en: Seed Cracker: back to this server's world, %2$s of the friend's %1$s finds new
+                // en: Seed Cracker: back to this server's world, %2$s of the friend's %1$s finds new
                 crate::lang::trn!("seed_cracker.import.back", total, n)
             };
             say(shared, YELLOW, text);
@@ -619,6 +645,7 @@ impl State {
         let request = take_request();
         if self.search.is_none() {
             if IMPORT.swap(false, Relaxed) || request.is_some() {
+                // en: Seed Cracker: off, this server's version is not supported
                 tell(shared, RED, crate::lang::tr!("seed_cracker.unsupported"));
             }
             return;
@@ -659,10 +686,12 @@ impl State {
                 self.scanned.clear();
                 self.backlog = true;
                 self.redraw = true;
+                // en: Seed Cracker: cleared; loaded chunks are scanned again
                 tell(shared, YELLOW, crate::lang::tr!("seed_cracker.cleared"));
             }
             Some(Request::Restart) => {
                 self.send(Cmd::Restart);
+                // en: Seed Cracker: searching again
                 tell(shared, YELLOW, crate::lang::tr!("seed_cracker.restarted"));
             }
             Some(Request::TrustBedrock) => self.send(Cmd::Resolve(Trust::Bedrock)),
@@ -855,6 +884,7 @@ impl State {
                 );
                 let label = label.to_lowercase();
                 let text = match decorator_bits {
+                    // en: Seed Cracker: %s at chunk %s, %s (%s structure bits, %s decoration bits)
                     Some(dec) => crate::lang::trf!(
                         "seed_cracker.added.both",
                         label,
@@ -863,6 +893,7 @@ impl State {
                         structure_bits,
                         dec
                     ),
+                    // en: Seed Cracker: %s at chunk %s, %s (%s structure bits)
                     None => crate::lang::trf!(
                         "seed_cracker.added",
                         label,
@@ -881,11 +912,13 @@ impl State {
             Out::Event(event) => self.event(shared, event),
             Out::Hint { hint, cells } => {
                 if let Some(text) = hint_text(hint, cells) {
+                    // en: Seed Cracker: %s
                     tell(shared, GRAY, crate::lang::trf!("seed_cracker.chat", text));
                 }
             }
             Out::BandFull { band, cells } => {
                 let text = bedrock_progress(band, cells);
+                // en: Seed Cracker: %s
                 tell(shared, GRAY, crate::lang::trf!("seed_cracker.chat", text));
             }
             Out::Resolved(trust) => self.answered(shared, trust),
@@ -897,54 +930,73 @@ impl State {
         match event {
             Event::PillarSeeds(seeds) => {
                 let text =
+                    // en: Seed Cracker: %s pillar seed%s
+                    // en: Seed Cracker: %s pillar seeds%s
+                    // en: Seed Cracker: %s pillar seeds%s
                     crate::lang::trn!("seed_cracker.pillar_seeds", seeds.len(), listed(&seeds));
                 tell(shared, AQUA, text)
             }
             Event::PillarsInconsistent => tell(
                 shared,
                 RED,
+                // en: Seed Cracker: the End's spikes fit no pillar seed, so they are ignored; the overworld can still crack it
                 crate::lang::tr!("seed_cracker.pillars_inconsistent"),
             ),
             Event::Started(stage) => tell(
                 shared,
                 GRAY,
+                // en: Seed Cracker: %s
                 crate::lang::trf!("seed_cracker.started", stage_name(stage)),
             ),
             Event::LiftedLowParts(n) => {
+                // en: Seed Cracker: %s low part left after the lift filter
+                // en: Seed Cracker: %s low parts left after the lift filter
+                // en: Seed Cracker: %s low parts left after the lift filter
                 let text = crate::lang::trn!("seed_cracker.lifted", n);
                 tell(shared, GRAY, text)
             }
             Event::StructureSeeds(seeds) => {
                 let text =
+                    // en: Seed Cracker: %s structure seed%s
+                    // en: Seed Cracker: %s structure seeds%s
+                    // en: Seed Cracker: %s structure seeds%s
                     crate::lang::trn!("seed_cracker.structure_seeds", seeds.len(), listed(&seeds));
                 tell(shared, AQUA, text)
             }
             Event::NoStructureSeed => tell(
                 shared,
                 RED,
+                // en: Seed Cracker: no result: a sighting is wrong, run %scracker clear
                 crate::lang::trf!("seed_cracker.no_structure_seed", prefix),
             ),
             Event::WorldSeeds(seeds) => self.world_seeds(shared, &seeds),
             Event::HashMismatch => {
+                // en: Seed Cracker: no world seed matches the server's hashed seed; dungeons, desert wells and end gateways can pick it instead, and geodes too with Ignore server hash on
                 tell(shared, RED, crate::lang::tr!("seed_cracker.hash_mismatch"))
             }
             Event::NoWorldSeed => tell(
                 shared,
                 RED,
+                // en: Seed Cracker: no world seed fits the decorations: a sighting is wrong, run %scracker clear
                 crate::lang::trf!("seed_cracker.no_world_seed", prefix),
             ),
             Event::BandSeeds(band, n) => {
+                // en: Seed Cracker: the %2$s bedrock leaves %1$s candidate
+                // en: Seed Cracker: the %2$s bedrock leaves %1$s candidates
+                // en: Seed Cracker: the %2$s bedrock leaves %1$s candidates
                 let text = crate::lang::trn!("seed_cracker.band_seeds", n, band_name(band));
                 tell(shared, AQUA, text)
             }
             Event::BedrockOverflow(band) => tell(
                 shared,
                 RED,
+                // en: Seed Cracker: the %1$s bedrock fits too many seeds to use, so it is set aside; structures can still find the seed, or run %2$scracker clear to read the bedrock again
                 crate::lang::trf!("seed_cracker.bedrock_overflow", band_name(band), prefix),
             ),
             Event::BedrockInconsistent => tell(
                 shared,
                 RED,
+                // en: Seed Cracker: the Nether's bedrock fits no seed, so it is not used: a cell was misread or the server changes its terrain; run %scracker clear to read it again
                 crate::lang::trf!("seed_cracker.bedrock_inconsistent", prefix),
             ),
             Event::BedrockConflict => conflict_prompt(shared, &prefix),
@@ -958,6 +1010,7 @@ impl State {
                     say(
                         shared,
                         YELLOW,
+                        // en: Seed Cracker: the find at chunk %s, %s does not fit the seed the server's hashed seed confirms, so it is ignored; the server may change its structures
                         crate::lang::trf!("seed_cracker.sighting_ignored", s.chunk_x, s.chunk_z),
                     );
                 }
@@ -970,6 +1023,7 @@ impl State {
             tell(
                 shared,
                 AQUA,
+                // en: Seed Cracker: %s world seeds%s
                 crate::lang::trf!("seed_cracker.world_seeds", seeds.len(), listed(seeds)),
             );
             return;
@@ -982,6 +1036,7 @@ impl State {
         let events: Vec<SpanEvent> = vec![SpanEvent {
             click: Some(Click::CopyToClipboard(text.clone())),
             hover: Some(Hover::Lines(vec![vec![Span::colored(
+                // en: Click to copy
                 crate::lang::tr!("seed_cracker.click_to_copy"),
                 GRAY,
             )]])),
@@ -991,6 +1046,7 @@ impl State {
         style.underline = true;
         style.event = 1;
         let spans = vec![
+            // en: Seed Cracker: world seed\s
             Span::colored(crate::lang::tr!("seed_cracker.world_seed"), WHITE),
             Span {
                 text: text.clone(),
@@ -1005,6 +1061,7 @@ impl State {
         let s = store();
         if s.flag(setting::SEND) {
             s.set_text_at(xray_setting::SEED.0 as usize, &text);
+            // en: Seed Cracker: sent to Seed Xray's Seed setting
             tell(shared, GRAY, crate::lang::tr!("seed_cracker.sent_to_xray"));
         }
     }
@@ -1037,16 +1094,19 @@ impl State {
 
 fn warn_hidden(shared: &SharedMutex) {
     use crate::gui::toast::{SystemId, ToastEvent};
+    // en: Seed Cracker: this server hides its hashed seed (0); the world seed needs dungeons, desert wells or end gateways, or geodes with Ignore server hash on
     say(shared, YELLOW, crate::lang::tr!("seed_cracker.hidden_hash"));
     crate::session::queue_toasts(
         shared,
         [ToastEvent::System {
             id: SystemId::HiddenHashedSeed,
             title: vec![Span::colored(
+                // en: Seed Cracker: hashed seed is 0
                 crate::lang::tr!("seed_cracker.hidden_hash.toast_title"),
                 YELLOW,
             )],
             message: vec![Span::colored(
+                // en: The server hides it. The world seed needs dungeons, desert wells, end gateways, or geodes with Ignore server hash on.
                 crate::lang::tr!("seed_cracker.hidden_hash.toast_message"),
                 WHITE,
             )],
@@ -1056,17 +1116,21 @@ fn warn_hidden(shared: &SharedMutex) {
 }
 
 fn conflict_prompt(shared: &SharedMutex, prefix: &str) {
+    // en: Seed Cracker: bedrock and the structure sightings point at different seeds. Servers that change their structure seeds cause this, and bedrock is then the one to trust.
     say(shared, RED, crate::lang::tr!("seed_cracker.conflict"));
     let choices = [
         (
+            // en: [Trust bedrock]
             crate::lang::tr!("seed_cracker.conflict.bedrock"),
             "cracker trust bedrock",
         ),
         (
+            // en: [Trust structures]
             crate::lang::tr!("seed_cracker.conflict.structures"),
             "cracker trust structures",
         ),
         (
+            // en: [Clear and rescan]
             crate::lang::tr!("seed_cracker.conflict.clear"),
             "cracker clear",
         ),
@@ -1078,6 +1142,7 @@ fn conflict_prompt(shared: &SharedMutex, prefix: &str) {
             spans.push(Span::colored(" ", WHITE));
         }
         let line = format!("{prefix}{command}");
+        // en: Click, then press Enter to run %s
         let hover = crate::lang::trf!("seed_cracker.conflict.hover", line);
         let mut style = Style::colored(YELLOW);
         style.underline = true;
@@ -1113,6 +1178,7 @@ pub fn tick(bot: &azalea::Client, shared: &SharedMutex) {
     match EDGE.poll(store()) {
         Phase::Off => {
             if IMPORT.swap(false, Relaxed) {
+                // en: Seed Cracker: turn it on to import a share
                 tell(shared, RED, crate::lang::tr!("seed_cracker.import.off"));
             }
             return;

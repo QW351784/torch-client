@@ -1790,7 +1790,7 @@ fn parse_args() -> Result<Args, String> {
     let assets_root = crate_root.join("reference").join("minecraft-26.3").join("assets").join("minecraft");
     let source_root = crate_root.join("reference").join("minecraft-26.3").join("net").join("minecraft");
     let azalea_root = crate_root.join("vendor").join("azalea");
-    let output_root = crate_root.join("src").join("generated_items.rs");
+    let output_root = crate_root.join("src").join("items").join("generated.rs");
     let mut args = Args {
         assets: env::var_os("MINECRAFT_ASSETS")
             .map(PathBuf::from)
@@ -1810,7 +1810,7 @@ fn parse_args() -> Result<Args, String> {
         };
         if flag == "-h" || flag == "--help" {
             println!(
-                "Generate Rust item metadata and creative-tab tables from vanilla Minecraft data.\n\n    python3 gen_items.py [--assets PATH] [--source PATH] [--azalea PATH] [--output PATH]\n    --assets <crate>/reference/minecraft-26.3/assets/minecraft\n    --source <crate>/reference/minecraft-26.3/net/minecraft\n    --azalea <crate>/vendor/azalea\n    --output <crate>/src/generated_items.rs\n    item id list      <assets>/items/*.json\n    display names     <assets>/lang/en_us.json\n    is_block          <assets>/blockstates/<id>.json\n    max_stack         <azalea>/azalea-inventory/src/default_components/generated.rs\n    max_damage        same\n    rarity            <source>/world/item/Items.java  (.rarity(Rarity.X))\n    rarity colours    <source>/world/item/Rarity.java + <source>/network/chat/TextColor.java\n    creative tabs     <source>/world/item/CreativeModeTabs.java"
+                "Generate Rust item metadata and creative-tab tables from vanilla Minecraft data.\n\n    python3 gen_items.py [--assets PATH] [--source PATH] [--azalea PATH] [--output PATH]\n    --assets <crate>/reference/minecraft-26.3/assets/minecraft\n    --source <crate>/reference/minecraft-26.3/net/minecraft\n    --azalea <crate>/vendor/azalea\n    --output <crate>/src/items/generated.rs\n    item id list      <assets>/items/*.json\n    display names     <assets>/lang/en_us.json\n    is_block          <assets>/blockstates/<id>.json\n    max_stack         <azalea>/azalea-inventory/src/default_components/generated.rs\n    max_damage        same\n    rarity            <source>/world/item/Items.java  (.rarity(Rarity.X))\n    rarity colours    <source>/world/item/Rarity.java + <source>/network/chat/TextColor.java\n    creative tabs     <source>/world/item/CreativeModeTabs.java"
             );
             std::process::exit(0);
         }

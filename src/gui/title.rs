@@ -11,13 +11,18 @@ const LANGUAGE_X_OFFSET: f32 = 124.0;
 #[cfg(feature = "asset_download")]
 const LANGUAGE_ICON: (f32, f32) = (15.0, 15.0);
 #[cfg(not(singleplayer))]
+// en: Singleplayer (coming soon)
 const SINGLEPLAYER_SOON: Key = Key::of("title.singleplayer_soon");
 #[cfg(not(singleplayer))]
+// en: "singleplayer" cargo feature for early access
 const SINGLEPLAYER_FEATURE_TIP: Key = Key::of("title.singleplayer_feature_tip");
 #[cfg(singleplayer)]
+// en: Experimental - SteelMC - Missing features
 const SINGLEPLAYER_TIP: Key = Key::of("title.singleplayer_tip");
 #[cfg(all(singleplayer, not(target_arch = "wasm32")))]
+// en: The singleplayer library was not found next to the game.
 const SINGLEPLAYER_MISSING_TIP: Key = Key::of("singleplayer.library_missing");
+// en: Edit Profile
 const EDIT_PROFILE: Key = Key::of("title.edit_profile");
 const PROFILE_LABEL_PAD: f32 = 8.0;
 
@@ -192,9 +197,21 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     #[cfg(all(feature = "update_checker", not(target_arch = "wasm32")))]
     if let Some(tag) = crate::client::update_checker::available() {
+        // en: Update available: %s
         let label = crate::lang::trf!("title.update_available", tag);
         if link(p, ctx, &label, 0xFFFF00, false, 2.0, ctx.vh - 30.0) {
             crate::platform::url::open(crate::client::update_checker::RELEASES_URL);
+        }
+    }
+
+    #[cfg(feature = "mobile_ui")]
+    {
+        #[cfg(feature = "tutorial")]
+        let tutorial = crate::gui::tutorial::running();
+        #[cfg(not(feature = "tutorial"))]
+        let tutorial = false;
+        if !tutorial && state.nav.is_none() && crate::gui::touchchoice::owed() {
+            state.nav = Some(Screen::TouchChoice);
         }
     }
 
@@ -229,8 +246,10 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         const W: f32 = 90.0;
         if crate::platform::fullscreen::available() {
             let label = if crate::platform::fullscreen::is_fullscreen() {
+                // en: Exit Fullscreen
                 crate::lang::tr!("title.exit_fullscreen")
             } else {
+                // en: Fullscreen
                 crate::lang::tr!("title.fullscreen")
             };
             if Button::new(ctx.vw - W - 4.0, 4.0, W, WIDGET_HEIGHT, label).draw(p, ctx) {
@@ -302,7 +321,9 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     }
 }
 
+// en: Not affiliated with Mojang or Microsoft.
 const DISCLAIMER: Key = Key::of("title.disclaimer");
+// en: (Open Credits)
 const CREDITS: Key = Key::of("title.open_credits");
 
 fn credits_link(p: &mut Painter, ctx: &ScreenCtx, x: f32, y: f32) -> bool {
@@ -349,6 +370,7 @@ pub(crate) fn link(
     clicked
 }
 
+// en: Eagler mode (wss:// enabled)
 const EAGLER_MODE: Key = Key::of("title.eagler_mode");
 
 fn session_splash(merge: bool) -> Option<String> {

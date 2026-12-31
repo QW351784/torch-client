@@ -4,13 +4,26 @@ use bevy::math::DVec3;
 use bevy::prelude::*;
 
 use crate::blocks::direction::Direction;
-use crate::entities::feed::EntityAnim;
+use crate::entities::animation::EntityAnim;
 use crate::renderer::anim::AnimSample;
 use crate::renderer::environment::BiomeLayer;
 use crate::session::{BreakingBlock, Gamemode, SharedState, TargetedBlock};
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FrameViewSystems;
+
+fn local_anim(session: &crate::session::SessionState) -> &crate::renderer::anim::HumanoidAnim {
+    #[cfg(feature = "replay")]
+    if crate::replay::play::following()
+        && let Some(crate::session::Spectate {
+            target: crate::session::SpectateTarget::Player(anim),
+            ..
+        }) = &session.spectate
+    {
+        return anim;
+    }
+    &session.local_anim
+}
 
 #[derive(Resource, Default)]
 pub struct FrameView {
@@ -29,6 +42,8 @@ pub struct FrameView {
     pub eye_height: f32,
     pub camera_eye_height: f32,
     pub spectate: Option<crate::session::SpectateFrame>,
+    #[cfg(feature = "post_effects")]
+    pub spectated_effect: Option<(i32, &'static str)>,
     pub cart_ride: Option<crate::util::minecart_lerp::CartRide>,
     pub cart_camera: bool,
     pub sleeping: bool,
@@ -120,6 +135,15 @@ impl FrameView {
         self.eye_height = super::systems::session_eye_height(session);
         self.camera_eye_height = session.camera_eye.sample(self.camera_partial);
         self.spectate = session.spectate.as_ref().map(|v| v.frame(partial));
+        #[cfg(feature = "post_effects")]
+        {
+            self.spectated_effect = session.spectate.as_ref().and_then(|v| match &v.target {
+                crate::session::SpectateTarget::Entity(anim) => {
+                    super::post_effect::mob_effect(anim.kind).map(|effect| (v.id, effect))
+                }
+                crate::session::SpectateTarget::Player(_) => None,
+            });
+        }
         self.cart_ride = session.cart_ride.as_ref().map(|c| c.ride.clone());
         self.cart_camera = session.cart_ride.as_ref().is_some_and(|c| c.plain);
         self.sleeping = session.sleeping;
@@ -206,7 +230,7 @@ impl FrameView {
                 self.block_entities_version = session.block_entities_version;
                 self.block_entities = session.block_entities.clone();
             }
-            self.local = session.local_anim.sample(partial);
+            self.local = local_anim(session).sample(partial);
             if self.breaking != session.breaking {
                 self.breaking = session.breaking.clone();
             }
@@ -246,6 +270,10 @@ impl FrameView {
 
     pub fn world_delta(&self, frame: f32) -> f32 {
         if !self.world_run.frozen {
+            #[cfg(feature = "replay")]
+            if crate::replay::active() {
+                return frame * 0.05 / crate::replay::play::tick_secs();
+            }
             return frame;
         }
         const MAX_DELTA: f64 = 0.25;

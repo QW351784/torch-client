@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::gui::options::LAYOUT;
 use crate::gui::painter::Painter;
 use crate::gui::widgets::{
-    self, Button, FOOTER_GAP, FOOTER_W, WIDGET_HEIGHT, WIDGET_WIDTH_BIG, centered_row_x,
+    self, BAR_H, Button, FOOTER_GAP, FOOTER_W, WIDGET_HEIGHT, WIDGET_WIDTH_BIG, centered_row_x,
 };
 use crate::gui::{GuiState, Screen, ScreenCtx};
 use crate::lang::Key;
@@ -105,23 +105,26 @@ impl Benchmark {
     }
 }
 
+// en: Benchmark
 const TITLE: Key = Key::of("benchmark.title");
+// en: Running benchmark
 const RUNNING: Key = Key::of("benchmark.running");
+// en: Measuring CPU
 const MEASURING_CPU: Key = Key::of("benchmark.measuring_cpu");
+// en: Measuring GPU
 const MEASURING_GPU: Key = Key::of("benchmark.measuring_gpu");
+// en: Cancel
 const CANCEL: Key = Key::of("benchmark.cancel");
+// en: Copy
 const COPY: Key = Key::of("benchmark.copy");
+// en: Copied
 const COPIED: Key = Key::of("benchmark.copied");
+// en: Done
 const DONE: Key = Key::of("benchmark.done");
 
 const COPIED_FOR: Duration = Duration::from_secs(2);
 
-const BAR_W: f32 = 220.0;
-const BAR_H: f32 = 10.0;
 const BAR_GAP: f32 = 8.0;
-const BAR_TRACK: u32 = 0xFF0A_0A0C;
-const BAR_FILL: u32 = 0xFF4C_C46A;
-const BAR_EDGE: u32 = 0xFF6E_6E7A;
 const STRIP: u32 = 0xA000_0000;
 const STRIP_PAD: f32 = 6.0;
 
@@ -137,8 +140,11 @@ const GREY: u32 = 0xA0A0A0;
 const LIGHT: u32 = 0xE0E0E0;
 
 const DROP_ORDER: [Key; 3] = [RUN_TIME, RANGE, ONE_TILE];
+// en: Run time
 const RUN_TIME: Key = Key::of("benchmark.row.run_time");
+// en: Range
 const RANGE: Key = Key::of("benchmark.row.range");
+// en: One tile
 const ONE_TILE: Key = Key::of("benchmark.row.one_tile");
 
 pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
@@ -174,7 +180,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
             y += LINE_HEIGHT;
             p.text_centered(stage, ctx.vw / 2.0, y, GREY, true);
             y += LINE_HEIGHT + BAR_GAP;
-            bar(p, ctx, y, state.benchmark.progress);
+            widgets::bar(p, ctx, y, state.benchmark.progress.clamp(0.0, 1.0));
 
             let x = widgets::centered_x(ctx.vw);
             if Button::new(x, footer_y, WIDGET_WIDTH_BIG, WIDGET_HEIGHT, CANCEL.get()).draw(p, ctx)
@@ -222,9 +228,12 @@ fn draw_result(p: &mut Painter, ctx: &ScreenCtx, r: &BenchResult) {
     let scores = Scores::new(r);
     let (headline, sub) = match (scores.overall, scores.gpu) {
         (Some(overall), Some(gpu)) => (
+            // en: Score %s
             crate::lang::trf!("benchmark.score", overall),
+            // en: CPU %s   GPU %s
             Some(crate::lang::trf!("benchmark.score_parts", scores.cpu, gpu)),
         ),
+        // en: CPU score %s
         _ => (crate::lang::trf!("benchmark.cpu_score", scores.cpu), None),
     };
     let mut rows = table_rows(r);
@@ -274,7 +283,9 @@ fn table_rows(r: &BenchResult) -> Vec<(Key, String)> {
     let c = &r.cpu;
     let mut rows = vec![
         (
+            // en: Meshing
             const { Key::of("benchmark.row.meshing") },
+            // en: %s ms per section
             trf!(
                 "benchmark.ms_per_section",
                 format!("{:.3}", c.ms_per_section)
@@ -282,6 +293,7 @@ fn table_rows(r: &BenchResult) -> Vec<(Key, String)> {
         ),
         (
             RANGE,
+            // en: %s to %s ms
             trf!(
                 "benchmark.range_ms",
                 format!("{:.3}", c.best_ms),
@@ -289,7 +301,9 @@ fn table_rows(r: &BenchResult) -> Vec<(Key, String)> {
             ),
         ),
         (
+            // en: Throughput
             const { Key::of("benchmark.row.throughput") },
+            // en: %s sections/s
             trf!(
                 "benchmark.sections_per_second",
                 format!("{:.0}", 1000.0 / c.ms_per_section)
@@ -306,13 +320,18 @@ fn table_rows(r: &BenchResult) -> Vec<(Key, String)> {
         } => {
             let load = format!("{load:.1}");
             let tiles = if at_cap {
+                // en: %s tiles (at cap)
                 trf!("benchmark.tiles_at_cap", load)
             } else {
+                // en: %s tiles
                 trf!("benchmark.tiles", load)
             };
+            // en: GPU load
             rows.push((const { Key::of("benchmark.row.gpu_load") }, tiles));
             rows.push((
+                // en: Triangles
                 const { Key::of("benchmark.row.triangles") },
+                // en: %sM per frame at %s ms
                 trf!(
                     "benchmark.triangles_per_frame",
                     format!("{:.1}", millions(triangles_per_frame)),
@@ -321,20 +340,26 @@ fn table_rows(r: &BenchResult) -> Vec<(Key, String)> {
             ));
             rows.push((
                 ONE_TILE,
+                // en: %s ms per frame
                 trf!("benchmark.ms_per_frame", format!("{baseline_ms:.1}")),
             ));
         }
         GpuResult::Unmeasurable { baseline_ms } => {
             rows.push((
+                // en: GPU
                 const { Key::of("benchmark.row.gpu") },
+                // en: not measurable (%s ms with one tile)
                 trf!("benchmark.gpu_unmeasurable", format!("{baseline_ms:.1}")),
             ));
         }
     }
+    // en: Device
     rows.push((const { Key::of("benchmark.row.device") }, r.adapter.clone()));
+    // en: System
     rows.push((const { Key::of("benchmark.row.system") }, system(r.cores)));
     rows.push((
         RUN_TIME,
+        // en: %s s
         trf!("benchmark.seconds", format!("{:.0}", r.seconds)),
     ));
     rows
@@ -403,15 +428,4 @@ fn system(cores: Option<u32>) -> String {
 fn block_top(ctx: &ScreenCtx, h: f32) -> f32 {
     let (_, content_y, _, content_h) = LAYOUT.content_rect(ctx.vw, ctx.vh);
     (content_y + (content_h - h) * 0.5).floor().max(content_y)
-}
-
-fn bar(p: &mut Painter, ctx: &ScreenCtx, y: f32, frac: f32) {
-    let w = BAR_W.min(ctx.vw - 40.0).max(60.0).floor();
-    let x = ((ctx.vw - w) * 0.5).floor();
-    p.fill(x, y, w, BAR_H, BAR_TRACK);
-    let filled = ((w - 2.0) * frac.clamp(0.0, 1.0)).floor();
-    if filled >= 1.0 {
-        p.fill(x + 1.0, y + 1.0, filled, BAR_H - 2.0, BAR_FILL);
-    }
-    p.outline(x, y, w, BAR_H, BAR_EDGE);
 }

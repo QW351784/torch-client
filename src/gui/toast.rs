@@ -104,17 +104,12 @@ impl AdvancementFrame {
 pub enum SystemId {
     NarratorToggle,
     WorldBackup,
-    PackLoadFailure,
     WorldAccessFailure,
     PackCopyFailure,
-    FileDropFailure,
-    PeriodicNotification,
-    LowDiskSpace,
-    ChunkLoadFailure,
-    ChunkSaveFailure,
     UnsecureServerWarning,
     HiddenHashedSeed,
     ShaderPackLoad,
+    ProfileReadOnly,
 }
 
 pub enum ToastEvent {

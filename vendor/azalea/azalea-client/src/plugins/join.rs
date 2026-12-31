@@ -55,7 +55,6 @@ pub struct StartJoinServerEvent {
 #[derive(Clone, Component, Debug)]
 pub struct ConnectOpts {
     pub address: ResolvedAddr,
-    pub server_proxy: Option<Proxy>,
     pub sessionserver_proxy: Option<Proxy>,
 }
 
@@ -139,6 +138,8 @@ pub static NEXT_TRANSFER: Mutex<Option<ServerCookies>> = Mutex::new(None);
 
 pub static USE_TRANSPORT: atomic::AtomicBool = atomic::AtomicBool::new(false);
 
+pub static LAN_SERVER: atomic::AtomicBool = atomic::AtomicBool::new(false);
+
 async fn create_conn_and_send_intention_packet(
     opts: ConnectOpts,
     intention: ClientIntention,
@@ -152,8 +153,6 @@ async fn create_conn_and_send_intention_packet(
     #[cfg(not(target_arch = "wasm32"))]
     let mut conn = if use_transport {
         azalea_protocol::connect::transport::open(opts.address.clone()).await?
-    } else if let Some(proxy) = opts.server_proxy {
-        Connection::new_with_proxy(&opts.address.socket, proxy).await?
     } else {
         Connection::new(&opts.address.socket).await?
     };

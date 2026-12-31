@@ -5,8 +5,11 @@ use crate::gui::widgets::{Button, WIDGET_HEIGHT};
 use crate::gui::{GuiState, Screen, ScreenCtx};
 use crate::lang::Key;
 
+// en: Export Log
 const TITLE: Key = Key::of("log_export.title");
+// en: Copy to Clipboard
 const COPY: Key = Key::of("log_export.copy");
+// en: Report a Bug on GitHub
 const REPORT: Key = Key::of("log_export.report");
 const ROW_SPACING: f32 = 4.0;
 const LINE_H: f32 = 12.0;
@@ -26,6 +29,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let cx = ctx.vw / 2.0;
 
     p.text_centered(
+        // en: Copy it into a bug report, or send it to whoever is helping you.
         crate::lang::tr!("log_export.info_1"),
         cx,
         top,
@@ -34,6 +38,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     );
     #[cfg(target_os = "android")]
     p.text_centered(
+        // en: It is also in the Files app: Torch Client > logs.
         crate::lang::tr!("log_export.info_android"),
         cx,
         top + LINE_H,
@@ -42,6 +47,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     );
     #[cfg(not(target_os = "android"))]
     p.text_centered(
+        // en: Only this session: restarting the game starts a new log.
         crate::lang::tr!("log_export.info_session"),
         cx,
         top + LINE_H,
@@ -77,6 +83,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         crate::platform::clipboard::set(&text);
         crate::platform::url::open(&export::issue_url(&full));
         state.log_export.line = Some((
+            // en: The log is copied too: paste it over the Logs box if it was cut
             crate::lang::tr!("log_export.report_opened").to_owned(),
             false,
         ));
@@ -100,16 +107,24 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
 fn copied(kept: usize, total: usize) -> String {
     if kept == total {
+        // en: Copied %s line
+        // en: Copied %s lines
+        // en: Copied %s lines
         crate::lang::trn!("log_export.copied", total)
     } else {
+        // en: Copied the newest %2$s of %1$s line
+        // en: Copied the newest %2$s of %1$s lines
+        // en: Copied the newest %2$s of %1$s lines
         crate::lang::trn!("log_export.copied_cut", total, kept)
     }
 }
 
 fn save_label() -> String {
     #[cfg(target_os = "android")]
+    // en: Share...
     return crate::lang::tr!("log_export.share").to_owned();
     #[cfg(not(target_os = "android"))]
+    // en: Save to File
     crate::lang::tr!("log_export.save").to_owned()
 }
 
@@ -120,7 +135,9 @@ fn save() -> (String, bool) {
         export::full().as_bytes(),
         "text/plain",
     ) {
+        // en: Saved to your downloads
         Ok(()) => (crate::lang::tr!("log_export.downloaded").to_owned(), false),
+        // en: Could not save: %s
         Err(e) => (crate::lang::trf!("log_export.save_failed", e), true),
     }
 }
@@ -132,8 +149,10 @@ fn save() -> (String, bool) {
             if let Some(dir) = path.parent() {
                 crate::platform::url::open_folder(dir);
             }
+            // en: Saved %s
             (crate::lang::trf!("log_export.saved", path.display()), false)
         }
+        // en: Could not save: %s
         Err(e) => (crate::lang::trf!("log_export.save_failed", e), true),
     }
 }
@@ -143,13 +162,16 @@ fn save() -> (String, bool) {
     let full = export::full();
     match export::write_file(&full) {
         Ok(path) if crate::platform::gamefiles::share(&path, "Torch Client log") => {
+            // en: Opened the share menu
             (crate::lang::tr!("log_export.shared").to_owned(), false)
         }
         Ok(_) => {
             let (text, _, _) = export::for_clipboard(&full);
             crate::platform::clipboard::set(&text);
+            // en: Nothing to share with, so the log is copied instead
             (crate::lang::tr!("log_export.share_failed").to_owned(), true)
         }
+        // en: Could not save: %s
         Err(e) => (crate::lang::trf!("log_export.save_failed", e), true),
     }
 }

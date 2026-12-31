@@ -249,7 +249,7 @@ impl ClickGuiState {
                 name,
                 (tx + (tw - lw) * 0.5).floor(),
                 text_y(ty, th),
-                if on { theme::TEXT_ON } else { look.text() },
+                if on { look.text_on() } else { look.text() },
                 look.shadow,
             );
             if self.press(ui, tx, ty, tw, th, active) {
@@ -310,6 +310,7 @@ impl ClickGuiState {
         self.record(Focus::On(Window::Overlay), fx, y, fw, h);
         self.band = (fy, fy + fh);
 
+        // en: Done
         let done = crate::lang::tr!("clickgui.done");
         let bw = (p.atlas.font.width_str(done) + 2.0 * TAB_PAD).floor();
         let (bx, by) = (fx + PAD, y + ((HEAD_H - BUTTON_H) * 0.5).floor());
@@ -326,7 +327,7 @@ impl ClickGuiState {
             done,
             bx + TAB_PAD,
             text_y(by, BUTTON_H),
-            theme::TEXT_ON,
+            look.text_on(),
             look.shadow,
         );
         let nx = bx + bw + 6.0;
@@ -393,6 +394,7 @@ impl ClickGuiState {
             y + PAD,
             sw,
             FIELD_H,
+            // en: Search modules
             crate::lang::tr!("clickgui.panel.search_hint"),
         );
         self.close_button(p, ui, active);
@@ -482,6 +484,7 @@ impl ClickGuiState {
             p.rounded_rect(bx, by, bw, bh, TAB_RADIUS, fill);
             let ty = text_y(by, bh);
             let (name, armed) = if sel == FAVORITES {
+                // en: Favorites
                 let name = crate::lang::tr!("clickgui.panel.favorites");
                 (name, favs.iter().filter(|&&id| store().armed(id)).count())
             } else {
@@ -496,10 +499,10 @@ impl ClickGuiState {
             if armed > 0 {
                 self.number(armed as f32, 0);
                 nw = p.atlas.font.width_str(&self.scratch);
-                let dim = if on { theme::TEXT_ON } else { look.text_dim() };
+                let dim = if on { look.text_on() } else { look.text_dim() };
                 p.text_plain(&self.scratch, bx + bw - 5.0 - nw, ty, dim, look.shadow);
             }
-            let text = if on { theme::TEXT_ON } else { look.text() };
+            let text = if on { look.text_on() } else { look.text() };
             self.label(p, name, bx + 5.0, ty, bw - 14.0 - nw, text);
             if self.press(ui, bx, by, bw, bh, active) {
                 self.pick_category(sel);
@@ -567,8 +570,10 @@ impl ClickGuiState {
         self.matches = matches;
         if n == 0 {
             let line = if searching {
+                // en: No match
                 crate::lang::tr!("clickgui.no_match")
             } else {
+                // en: Nothing this mode allows
                 crate::lang::tr!("clickgui.panel.nothing_allowed")
             };
             self.label(p, line, x + 8.0, y + PAD + 2.0, w - 16.0, look.text_dim());
@@ -667,6 +672,7 @@ impl ClickGuiState {
         self.band = (y, y + h);
         let top = y - scroll;
 
+        // en: Back
         let back = crate::lang::tr!("clickgui.back");
         let (bx, by) = (x + PAD, top + ((HEAD_H - BUTTON_H) * 0.5).floor());
         let bw = (p.atlas.font.width_str(back) + 2.0 * TAB_PAD).floor();
@@ -693,7 +699,7 @@ impl ClickGuiState {
         let ink = if starred {
             look.accent()
         } else {
-            0xFF00_0000 | look.text_dim()
+            look.text_dim()
         };
         theme::star(
             p,

@@ -1,4 +1,5 @@
 pub(crate) mod biome_color;
+pub(crate) mod biome_zoom;
 pub(crate) mod block_model;
 pub(crate) mod bytes;
 pub(crate) mod calendar;
@@ -16,21 +17,26 @@ pub(crate) mod javarandom;
 #[cfg(any(feature = "multi_language", test))]
 #[cfg_attr(not(feature = "multi_language"), allow(dead_code))]
 pub(crate) mod keyboard_layout;
+pub(crate) mod lead;
 pub(crate) mod level_events;
 pub(crate) mod map_color;
 pub(crate) mod minecart_lerp;
+#[cfg(any(lua_mods, all(feature = "skins", not(target_arch = "wasm32"))))]
+pub(crate) mod mojang;
 pub(crate) mod mth;
 pub(crate) mod named_cycle;
 #[cfg(any(feature = "shader_support", resource_packs, lua_mods))]
 #[cfg_attr(not(any(feature = "shader_support", resource_packs)), allow(dead_code))]
 pub(crate) mod pack;
 pub(crate) mod particle_assets;
-pub(crate) mod particles;
+pub(crate) mod percent;
 pub(crate) mod placeholders;
 pub(crate) mod projectile;
 pub(crate) mod rail;
 pub(crate) mod reload;
 pub mod snbt;
+#[cfg(any(test, target_os = "android", target_arch = "wasm32"))]
+pub(crate) mod utf16;
 pub(crate) mod variants;
 #[cfg_attr(not(feature = "multiversion"), allow(dead_code))]
 pub(crate) mod wire;

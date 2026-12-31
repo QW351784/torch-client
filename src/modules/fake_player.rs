@@ -1,5 +1,5 @@
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering::Relaxed};
 
 use azalea::Client;
 use azalea::ecs::entity::Entity as AzEntity;
@@ -118,6 +118,7 @@ pub fn request(r: Request) {
 
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 static METER: Mutex<Meter> = Mutex::new(Meter::NEW);
+static EXTRA_ENDS: AtomicU32 = AtomicU32::new(0);
 static BLASTS: Mutex<Vec<(Vec3, f32)>> = Mutex::new(Vec::new());
 
 fn is_dummy(id: i32) -> bool {
@@ -209,6 +210,12 @@ impl Meter {
             ServerboundGamePacket::MovePlayerStatusOnly(p) => self.moved(None, p.flags.on_ground),
             ServerboundGamePacket::ClientTickEnd(_) => {
                 self.positions = 0;
+                if EXTRA_ENDS
+                    .try_update(Relaxed, Relaxed, |n| n.checked_sub(1))
+                    .is_ok()
+                {
+                    return true;
+                }
                 self.charge = self.charge.saturating_add(1);
                 let slot = self.slot.unwrap_or(0);
                 let kind = self.kinds[usize::from(slot.min(8))];
@@ -270,6 +277,12 @@ pub fn install() {
     let _ = azalea::packet::game::set_outgoing_game_filter(outgoing);
 }
 
+pub(crate) fn extra_tick_end() {
+    if COUNT.load(Relaxed) > 0 {
+        EXTRA_ENDS.fetch_add(1, Relaxed);
+    }
+}
+
 pub(crate) fn incoming(packet: &ClientboundGamePacket) {
     if COUNT.load(Relaxed) == 0 {
         return;
@@ -292,6 +305,7 @@ pub(crate) fn names() -> Vec<String> {
 
 fn forget() {
     COUNT.store(0, Relaxed);
+    EXTRA_ENDS.store(0, Relaxed);
     *METER.lock().unwrap() = Meter::NEW;
     BLASTS.lock().unwrap().clear();
     NAMES.lock().unwrap().clear();
@@ -614,7 +628,7 @@ impl Fake {
         };
 
         let (min, max) = self.bounds();
-        let moved = crate::play::entity_feed::collide_box(world, min, max, self.vel);
+        let moved = crate::play::entity_collect::collide_box(world, min, max, self.vel);
         for i in 0..3 {
             self.pos[i] += moved[i];
         }
@@ -789,6 +803,7 @@ fn strike(f: &mut Fake, hit: &Hit, by: &Striker) -> (u32, String) {
     if gap >= SERVER_REACH * SERVER_REACH {
         return (
             RED,
+            // en: %1$s is %2$s blocks away: a server refuses that hit
             trf!(
                 "commands.fakeplayer.far",
                 f.name,
@@ -816,8 +831,10 @@ fn strike(f: &mut Fake, hit: &Hit, by: &Striker) -> (u32, String) {
         }
         if arm.axe {
             f.stunned = SHIELD_DOWN;
+            // en: %s blocked an axe: shield down for 5 seconds
             return (GREEN, trf!("commands.fakeplayer.stunned", f.name));
         }
+        // en: %s blocked it
         return (RED, trf!("commands.fakeplayer.blocked", f.name));
     }
     let def = defense(f.id);
@@ -829,6 +846,7 @@ fn strike(f: &mut Fake, hit: &Hit, by: &Striker) -> (u32, String) {
         )
     });
     let Some((dealt, whole)) = dealt else {
+        // en: %s took nothing: too soon after the last hit, and no harder
         return (RED, trf!("commands.fakeplayer.immune", f.name));
     };
     if whole {
@@ -848,15 +866,18 @@ fn strike(f: &mut Fake, hit: &Hit, by: &Striker) -> (u32, String) {
     drop(m);
     let mut how = String::new();
     if smash {
+        // en: , smash
         how.push_str(tr!("commands.fakeplayer.smash"));
     }
     if crit {
+        // en: , critical
         how.push_str(tr!("commands.fakeplayer.critical"));
     }
     let charge = format!("{:.0}", charge * 100.0);
     let (dealt, fell) = (format!("{dealt:.1}"), format!("{:.1}", hit.fall));
     (
         GREEN,
+        // en: %1$s took %2$s (charge %3$s%%, fall %4$s%5$s), %6$s left
         trf!(
             "commands.fakeplayer.hit",
             f.name,
@@ -910,10 +931,12 @@ fn explode(f: &mut Fake, world: &azalea_world::World, center: Vec3, power: f32) 
         f.vel[i] += away[i] / length * push;
     }
     if blocked {
+        // en: %s blocked it
         return Some(trf!("commands.fakeplayer.blocked", f.name));
     }
     let (dealt, _) = dealt?;
     let (dealt, power) = (format!("{dealt:.1}"), format!("{power:.1}"));
+    // en: %1$s took %2$s from a blast of power %3$s, %4$s left
     Some(trf!(
         "commands.fakeplayer.blast",
         f.name,
@@ -997,7 +1020,7 @@ pub(crate) fn tick(bot: &Client, shared: &SharedMutex) {
         let min = [feet[0] - w, feet[1], feet[2] - w];
         let max = [feet[0] + w, feet[1] + HEIGHT, feet[2] + w];
         let go = [d[0] * NEAR, 0.0, d[2] * NEAR];
-        let moved = crate::play::entity_feed::collide_box(&world.read(), min, max, go);
+        let moved = crate::play::entity_collect::collide_box(&world.read(), min, max, go);
         [feet[0] + moved[0], feet[1], feet[2] + moved[2]]
     };
     for i in gone {
@@ -1136,6 +1159,7 @@ pub(crate) fn tick(bot: &Client, shared: &SharedMutex) {
     let wait = WARN.load(Relaxed);
     if doubled && wait == 0 {
         WARN.store(WARN_TICKS as usize, Relaxed);
+        // en: Two position packets in one tick: a 26.3 server kicks for that
         out.push((RED, tr!("commands.fakeplayer.doubled").to_string()));
     } else if wait > 0 {
         WARN.store(wait - 1, Relaxed);
@@ -1164,6 +1188,7 @@ fn settle(bot: &Client, f: &mut Fake, out: &mut Vec<(u32, String)>) {
             },
         );
         f.send_equipment(&mut ecs, bot.entity);
+        // en: %1$s used a totem, %2$s more
         out.push((RED, trf!("commands.fakeplayer.popped", f.name, f.totems)));
     } else {
         f.dead = Some(0);
@@ -1175,6 +1200,7 @@ fn settle(bot: &Client, f: &mut Fake, out: &mut Vec<(u32, String)>) {
                 event_id: 3,
             },
         );
+        // en: %s died
         out.push((GREEN, trf!("commands.fakeplayer.died", f.name)));
     }
 }
@@ -1217,7 +1243,8 @@ fn closer_spot(
                 continue;
             }
             let (min, max) = ([x - w, y, z - w], [x + w, y + HEIGHT, z + w]);
-            let drop = crate::play::entity_feed::collide_box(world, min, max, [0.0, -1.0, 0.0])[1];
+            let drop =
+                crate::play::entity_collect::collide_box(world, min, max, [0.0, -1.0, 0.0])[1];
             if drop > -1.0 {
                 return Some([x, y + drop, z]);
             }
@@ -1244,6 +1271,7 @@ fn answer(
 ) {
     let me = bot.entity;
     let found = |fakes: &[Fake], who: &Option<String>| fakes.iter().any(|f| f.is(who));
+    // en: No such fake player
     let none = || (RED, tr!("commands.fakeplayer.none").to_string());
     match r {
         Request::Spawn(name) => {
@@ -1255,11 +1283,13 @@ fn answer(
                     .unwrap_or_default()
             });
             if fakes.iter().any(|f| f.name.eq_ignore_ascii_case(&name)) {
+                // en: There is already a fake player called %s
                 out.push((RED, trf!("commands.fakeplayer.taken", name)));
                 return;
             }
             let f = Fake::new(name, ahead);
             f.spawn(&mut bot.ecs.write(), me);
+            // en: Spawned %s. The server cannot see it, so a mace hit on it does not break your fall: test those in creative
             out.push((GREEN, trf!("commands.fakeplayer.spawned", f.name)));
             fakes.push(f);
             COUNT.store(fakes.len(), Relaxed);
@@ -1274,6 +1304,7 @@ fn answer(
                     return true;
                 }
                 f.despawn(&mut ecs, me);
+                // en: Removed %s
                 out.push((GREEN, trf!("commands.fakeplayer.removed", f.name)));
                 false
             });
@@ -1287,6 +1318,7 @@ fn answer(
                 .enumerate()
                 .any(|(j, f)| j != i && f.name.eq_ignore_ascii_case(&to))
             {
+                // en: There is already a fake player called %s
                 return out.push((RED, trf!("commands.fakeplayer.taken", to)));
             }
             let f = &mut fakes[i];
@@ -1297,6 +1329,7 @@ fn answer(
                 f.renew();
                 f.spawn(&mut ecs, me);
             }
+            // en: %1$s is now %2$s
             out.push((GREEN, trf!("commands.fakeplayer.renamed", old, f.name)));
         }
         Request::Change(change, who) => {
@@ -1321,14 +1354,17 @@ fn answer(
                     f.send_data(&mut ecs, me);
                     f.send_equipment(&mut ecs, me);
                 }
+                // en: Changed %s
                 out.push((GREEN, trf!("commands.fakeplayer.changed", f.name)));
             }
         }
         Request::Place(place, who) => {
             let failed = || match place {
                 Place::Freecam if super::freecam::eye().is_none() => {
+                    // en: Failed: Freecam is off
                     (RED, tr!("commands.fakeplayer.no_freecam").to_string())
                 }
+                // en: Failed: no valid spot there
                 _ => (RED, tr!("commands.fakeplayer.no_spot").to_string()),
             };
             if !found(fakes, &who) {
@@ -1342,6 +1378,7 @@ fn answer(
                     return out.push(failed());
                 };
                 (f.pos, f.vel) = (pos, [0.0; 3]);
+                // en: Changed %s
                 out.push((GREEN, trf!("commands.fakeplayer.changed", f.name)));
             }
         }
@@ -1352,6 +1389,7 @@ fn answer(
             for f in fakes.iter() {
                 out.push((
                     GREEN,
+                    // en: %1$s: %2$s health, %3$s totems
                     trf!("commands.fakeplayer.line", f.name, f.left(), f.totems),
                 ));
             }

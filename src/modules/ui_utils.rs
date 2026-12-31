@@ -13,7 +13,7 @@ use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::MouseButton;
 use parking_lot::Mutex;
 
-use super::chat_math::{GREEN, RED, show_local_colored};
+use super::chat_math::{RED, say, tell};
 use super::registry::{Id, ui_utils as setting};
 use super::{Edge, Phase, store};
 use crate::gui::keybinds::Bound;
@@ -178,10 +178,6 @@ fn take_actions(shared: &SharedMutex) -> (Vec<Action>, Option<(i32, u32)>) {
     (actions, horse)
 }
 
-fn say(shared: &SharedMutex, text: &str, color: u32) {
-    show_local_colored(&mut shared.lock().unwrap().session, text, color);
-}
-
 fn apply(bot: &Client, shared: &SharedMutex, action: Action, horse: Option<(i32, u32)>) {
     match action {
         Action::CloseSilently => {
@@ -193,7 +189,7 @@ fn apply(bot: &Client, shared: &SharedMutex, action: Action, horse: Option<(i32,
         Action::Desync => {
             let container_id = match horse {
                 Some((id, _)) => id,
-                None => bot.component::<Inventory>().map(|i| i.id).unwrap_or(0),
+                None => crate::play::inventory_bridge::window_id(bot),
             };
             bot.write_packet(ServerboundContainerClose { container_id });
         }
@@ -231,15 +227,19 @@ fn flush(bot: &Client, shared: &SharedMutex) {
         for packet in packets {
             send_bypass(bot, packet);
         }
-        say(shared, &trf!("modmsg.ui_utils.sent", n), GREEN);
+        // en: Sent %s packets.
+        tell(shared, &trf!("modmsg.ui_utils.sent", n));
     } else {
-        say(shared, &trf!("modmsg.ui_utils.dropped", n), RED);
+        // en: Dropped %s packets (Send packets is off).
+        say(shared, RED, &trf!("modmsg.ui_utils.dropped", n));
     }
 }
 
 fn disconnect(shared: &SharedMutex) {
     let mut s = shared.lock().unwrap();
+    // en: Disconnected
     let status = tr!("modmsg.ui_utils.status_disconnected").to_string();
+    // en: Disconnecting (UI-UTILS)
     let reason = crate::text::parse_formatted(tr!("modmsg.ui_utils.disconnect_reason"));
     s.end_session(status, Some(reason));
     s.disconnect_requested = true;
@@ -247,7 +247,8 @@ fn disconnect(shared: &SharedMutex) {
 
 fn save(bot: &Client, shared: &SharedMutex, horse: bool) {
     if horse {
-        say(shared, tr!("modmsg.ui_utils.mount_no_save"), RED);
+        // en: UI Utils: a mount's inventory cannot be saved.
+        say(shared, RED, tr!("modmsg.ui_utils.mount_no_save"));
         return;
     }
     let saved = bot.component::<Inventory>().ok().and_then(|inv| {
@@ -263,9 +264,11 @@ fn save(bot: &Client, shared: &SharedMutex, horse: bool) {
     match saved {
         Some(saved) => {
             *SAVED.lock() = Some(saved);
-            say(shared, tr!("modmsg.ui_utils.saved"), GREEN);
+            // en: UI Utils: GUI saved.
+            tell(shared, tr!("modmsg.ui_utils.saved"));
         }
-        None => say(shared, tr!("modmsg.ui_utils.nothing_to_save"), RED),
+        // en: UI Utils: no server container is open to save.
+        None => say(shared, RED, tr!("modmsg.ui_utils.nothing_to_save")),
     }
 }
 
@@ -289,7 +292,8 @@ fn restore(bot: &Client, shared: &SharedMutex) {
         })
     };
     let Some((id, menu, title, state_id, crafter)) = saved else {
-        say(shared, tr!("modmsg.ui_utils.no_saved"), RED);
+        // en: UI Utils: no saved GUI.
+        say(shared, RED, tr!("modmsg.ui_utils.no_saved"));
         return;
     };
     let live = bot
@@ -413,7 +417,10 @@ fn wake_up(bot: &Client) {
             *look = LookDirection::new(yaw, 0.0);
         }
         ecs.entity_mut(entity)
-            .insert(azalea::movement::ServerSetLook);
+            .insert(azalea::movement::ServerSetLook {
+                yaw: azalea::movement::LookTurn::To(yaw),
+                pitch: azalea::movement::LookTurn::To(0.0),
+            });
     }
     if let Some(mut pose) = ecs.get_mut::<Pose>(entity) {
         *pose = Pose::Standing;
@@ -639,6 +646,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sha
                 row_y(0),
                 COL_W,
                 WIDGET_HEIGHT,
+                // en: Close without packet
                 tr!("modmsg.ui_utils.close_without_packet"),
             );
             if close.draw(p, ctx) {
@@ -650,6 +658,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sha
                 row_y(1),
                 COL_W,
                 WIDGET_HEIGHT,
+                // en: Disconnect
                 tr!("modmsg.ui_utils.disconnect"),
             );
             if disconnect.draw(p, ctx) {
@@ -662,6 +671,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sha
                 row_y(0),
                 COL_W,
                 WIDGET_HEIGHT,
+                // en: Client wake up
                 tr!("modmsg.ui_utils.wake_up"),
             );
             if wake.draw(p, ctx) {
@@ -699,6 +709,7 @@ fn draw_full(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sh
         row_y(0),
         COL_W,
         WIDGET_HEIGHT,
+        // en: Close without packet
         tr!("modmsg.ui_utils.close_without_packet"),
     );
     if close.draw(p, &bctx) {
@@ -716,6 +727,7 @@ fn draw_full(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sh
         row_y(1),
         COL_W,
         WIDGET_HEIGHT,
+        // en: De-sync
         tr!("modmsg.ui_utils.desync"),
     )
     .draw(p, &bctx)
@@ -724,8 +736,10 @@ fn draw_full(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sh
     }
     let send = SEND.load(Relaxed);
     let label = if send {
+        // en: Send packets: true
         tr!("modmsg.ui_utils.send_packets_on")
     } else {
+        // en: Send packets: false
         tr!("modmsg.ui_utils.send_packets_off")
     };
     if Button::new(COL_X, row_y(2), COL_W, WIDGET_HEIGHT, label).draw(p, &bctx) {
@@ -733,8 +747,10 @@ fn draw_full(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sh
     }
     let delay = DELAY.load(Relaxed);
     let label = if delay {
+        // en: Delay packets: true
         tr!("modmsg.ui_utils.delay_packets_on")
     } else {
+        // en: Delay packets: false
         tr!("modmsg.ui_utils.delay_packets_off")
     };
     if Button::new(COL_X, row_y(3), COL_W, WIDGET_HEIGHT, label).draw(p, &bctx) {
@@ -749,12 +765,14 @@ fn draw_full(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sh
         row_y(4),
         COL_W,
         WIDGET_HEIGHT,
+        // en: Save GUI
         tr!("modmsg.ui_utils.save_gui"),
     )
     .draw(p, &bctx)
     {
         push(shared, Action::Save);
     }
+    // en: Disconnect and send packets
     let label = tr!("modmsg.ui_utils.disconnect_and_send");
     if Button::new(COL_X, row_y(5), WIDE_W, WIDGET_HEIGHT, label).draw(p, &bctx) {
         push(shared, Action::DisconnectAndSend);
@@ -764,6 +782,7 @@ fn draw_full(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sh
         row_y(6),
         COL_W,
         WIDGET_HEIGHT,
+        // en: Fabricate packet
         tr!("modmsg.ui_utils.fabricate"),
     )
     .draw(p, &bctx)
@@ -775,6 +794,7 @@ fn draw_full(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sh
         row_y(7),
         COL_W,
         WIDGET_HEIGHT,
+        // en: Copy GUI Title JSON
         tr!("modmsg.ui_utils.copy_title"),
     )
     .draw(p, &bctx)
@@ -785,6 +805,7 @@ fn draw_full(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sh
 
     if screen.is_modal() {
         p.text_plain(
+            // en: Sync Id: %s
             &trf!("modmsg.ui_utils.readout.sync_id", sync_id),
             READOUT_X,
             5.0,
@@ -792,6 +813,7 @@ fn draw_full(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, shared: &Sh
             false,
         );
         p.text_plain(
+            // en: Revision: %s
             &trf!("modmsg.ui_utils.readout.revision", state_id),
             READOUT_X,
             35.0,
@@ -854,6 +876,7 @@ fn draw_chat(p: &mut Painter, ui: &mut Overlay, ctx: &ScreenCtx, shared: &Shared
 }
 
 fn chat_box() -> TextBox {
+    // en: Chat ...
     TextBox::bordered(256, tr!("modmsg.ui_utils.chat_hint"))
 }
 
@@ -909,26 +932,34 @@ impl Form {
         let fields = match kind {
             FormKind::Click => vec![
                 (
+                    // en: Sync Id:
                     const { Key::of("modmsg.ui_utils.field.sync_id") },
                     field(&sync_id.to_string()),
                 ),
                 (
+                    // en: Revision:
                     const { Key::of("modmsg.ui_utils.field.revision") },
                     field(&state_id.to_string()),
                 ),
+                // en: Slot:
                 (const { Key::of("modmsg.ui_utils.field.slot") }, field("")),
+                // en: Button:
                 (const { Key::of("modmsg.ui_utils.field.button") }, field("")),
+                // en: Times to send:
                 (const { Key::of("modmsg.ui_utils.field.times") }, field("1")),
             ],
             FormKind::Button => vec![
                 (
+                    // en: Sync Id:
                     const { Key::of("modmsg.ui_utils.field.sync_id") },
                     field(&sync_id.to_string()),
                 ),
                 (
+                    // en: Button Id:
                     const { Key::of("modmsg.ui_utils.field.button_id") },
                     field(""),
                 ),
+                // en: Times to send:
                 (const { Key::of("modmsg.ui_utils.field.times") }, field("1")),
             ],
             FormKind::Choose => Vec::new(),
@@ -966,12 +997,16 @@ impl Form {
         p.fill(x, y, FORM_W, h, 0xE010_1010);
         p.outline(x, y, FORM_W, h, 0xFFA0_A0A0);
         let title = match self.kind {
+            // en: Choose Packet
             FormKind::Choose => tr!("modmsg.ui_utils.form.choose"),
+            // en: Click Slot Packet
             FormKind::Click => tr!("modmsg.ui_utils.form.click"),
+            // en: Button Click Packet
             FormKind::Button => tr!("modmsg.ui_utils.form.button"),
         };
         p.text_centered(title, x + FORM_W / 2.0, y + 8.0, 0xFFFFFF, true);
 
+        // en: Close
         let label = tr!("modmsg.ui_utils.form.close");
         let close = Button::new(
             x + FORM_W - 60.0,
@@ -990,6 +1025,7 @@ impl Form {
                 y + 30.0,
                 105.0,
                 WIDGET_HEIGHT,
+                // en: Click Slot
                 tr!("modmsg.ui_utils.form.click_slot"),
             );
             let button = Button::new(
@@ -997,6 +1033,7 @@ impl Form {
                 y + 30.0,
                 105.0,
                 WIDGET_HEIGHT,
+                // en: Button Click
                 tr!("modmsg.ui_utils.form.button_click"),
             );
             if click.draw(p, ctx) {
@@ -1018,6 +1055,7 @@ impl Form {
         for row in 0..rows {
             if action_row == Some(row) {
                 p.text_plain(
+                    // en: Action:
                     tr!("modmsg.ui_utils.form.action"),
                     x + 10.0,
                     row_at + 6.0,
@@ -1039,8 +1077,10 @@ impl Form {
 
         let buttons_y = y + h - 26.0 - 16.0;
         let delay_label = if self.delay {
+            // en: Delay: on
             tr!("modmsg.ui_utils.form.delay_on")
         } else {
+            // en: Delay: off
             tr!("modmsg.ui_utils.form.delay_off")
         };
         if Button::new(x + 70.0, buttons_y, 75.0, WIDGET_HEIGHT, delay_label).draw(p, ctx) {
@@ -1051,6 +1091,7 @@ impl Form {
             buttons_y,
             55.0,
             WIDGET_HEIGHT,
+            // en: Send
             tr!("modmsg.ui_utils.form.send"),
         )
         .draw(p, ctx)
@@ -1099,6 +1140,7 @@ impl Form {
         };
         let Some(forged) = forged else {
             return (
+                // en: Invalid arguments!
                 const { Key::of("modmsg.ui_utils.form.invalid") },
                 BAD,
                 until,
@@ -1106,12 +1148,14 @@ impl Form {
         };
         if !in_world {
             return (
+                // en: You must be connected to a server!
                 const { Key::of("modmsg.ui_utils.form.not_connected") },
                 BAD,
                 until,
             );
         }
         push(shared, Action::Forge(forged));
+        // en: Sent successfully!
         (const { Key::of("modmsg.ui_utils.form.sent") }, GOOD, until)
     }
 }

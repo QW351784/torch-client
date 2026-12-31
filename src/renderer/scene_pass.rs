@@ -30,9 +30,11 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 
 use crate::renderer::ssaa::{MenuBlur, SceneImage};
 
+const ALWAYS: bool = cfg!(target_arch = "wasm32");
+
 pub fn build(app: &mut App) {
-    let merged = crate::platform::env::flag("MC_MERGED_PASS");
-    let skip_copy = crate::platform::env::flag("MC_SKIP_SCENE_COPY");
+    let merged = ALWAYS || crate::platform::env::flag("MC_MERGED_PASS");
+    let skip_copy = ALWAYS || crate::platform::env::flag("MC_SKIP_SCENE_COPY");
     let state = |on: bool| if on { "on" } else { "off" };
     crate::log_info!(
         "render",
@@ -220,6 +222,17 @@ fn merged_main_pass(
         draw_transparent(&mut pass, world, view_entity, phase);
     }
     span.end(&mut pass);
+    drop(pass);
+
+    #[cfg(all(target_arch = "wasm32", not(feature = "webgpu")))]
+    if camera.viewport.is_some() {
+        ctx.command_encoder()
+            .begin_render_pass(&RenderPassDescriptor {
+                label: Some("reset_viewport_pass_3d"),
+                color_attachments: &[Some(target.get_color_attachment())],
+                ..Default::default()
+            });
+    }
 }
 
 fn depth_store(depth: &ViewDepthTexture) -> StoreOp {
@@ -245,9 +258,7 @@ fn open_pass<'a>(
         label: Some(label),
         color_attachments: &[Some(target.get_color_attachment())],
         depth_stencil_attachment: Some(depth.get_attachment(store)),
-        timestamp_writes: None,
-        occlusion_query_set: None,
-        multiview_mask: None,
+        ..Default::default()
     })
 }
 
@@ -296,6 +307,7 @@ fn draw_transparent<'w>(
 fn skip_scene_copy(
     scene: Option<Res<SceneImage>>,
     blur: Option<Res<MenuBlur>>,
+    #[cfg(feature = "post_effects")] post: Option<Res<crate::renderer::post_effect::PostChain>>,
     #[cfg(feature = "benchmark_feature")] bench: Option<
         Res<crate::renderer::benchmark::BenchImage>,
     >,
@@ -308,6 +320,10 @@ fn skip_scene_copy(
     let benchmark = bench.is_some_and(|b| b.0.is_some());
     #[cfg(not(feature = "benchmark_feature"))]
     let benchmark = false;
+    #[cfg(feature = "post_effects")]
+    let post = post.is_some_and(|p| p.active());
+    #[cfg(not(feature = "post_effects"))]
+    let post = false;
 
     let on_image =
         |target: &RenderTarget| matches!(target, RenderTarget::Image(t) if t.handle == *handle);
@@ -317,6 +333,7 @@ fn skip_scene_copy(
             && (hdr || tonemapping.is_some_and(|t| *t != Tonemapping::None))
     });
     if blur.is_some_and(|b| b.0)
+        || post
         || benchmark
         || crate::renderer::terrain::pack_drawing()
         || post_processed

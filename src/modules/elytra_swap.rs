@@ -14,16 +14,17 @@ use bevy::input::mouse::MouseButton;
 
 use super::auto_totem::{Landing, landing};
 use super::feedback::Feedback;
+use super::hands::{self, Owner};
 use super::hotbar::Restore;
-use super::lead::Track;
+use super::lead::track;
 use super::registry::{Id, auto_mace, elytra_swap as setting};
 use super::sent::box_distance;
-use super::throws::Armed;
+use super::throws::{self, Armed};
 use super::{Edge, Phase, Store, delay_ticks, store};
 use crate::gui::keybinds::Bound;
 use crate::play::elytra::can_glide_using;
 use crate::play::interaction::is_using_item;
-use crate::session::{Gamemode, SharedMutex};
+use crate::session::SharedMutex;
 use crate::util::fall::airborne_path;
 
 const HORIZON: usize = 30;
@@ -62,7 +63,6 @@ struct Run {
     sent: Option<(Wear, i64)>,
     flew: bool,
     ground: Option<i64>,
-    tracks: Vec<Track>,
     miss: Option<(i32, f64)>,
     feedback: Feedback,
 }
@@ -74,7 +74,6 @@ impl Run {
         sent: None,
         flew: false,
         ground: None,
-        tracks: Vec::new(),
         miss: None,
         feedback: Feedback::NEW,
     };
@@ -140,9 +139,7 @@ pub fn tick(bot: &Client, shared: &SharedMutex) {
         Phase::Off => return,
         Phase::Stopped => {
             let run = std::mem::replace(&mut *RUN.lock().unwrap(), Run::IDLE);
-            if let Some(r) = run.restore {
-                r.put_back(bot);
-            }
+            Restore::end(run.restore, bot);
             BUSY.store(false, Relaxed);
             return;
         }
@@ -166,23 +163,12 @@ pub fn tick(bot: &Client, shared: &SharedMutex) {
     if run.job.is_none() && !is_using_item() {
         Restore::release(&mut run.restore, bot, now, true);
     }
-    BUSY.store(run.job.is_some() || run.restore.is_some(), Relaxed);
+    let busy = run.job.is_some() || run.restore.is_some();
+    throws::hold_hand(&BUSY, Owner::ElytraSwap, busy, now);
 }
 
 fn allowed(bot: &Client, shared: &SharedMutex) -> bool {
-    let free = {
-        let st = shared.lock().unwrap();
-        !super::hands_off(&st)
-            && matches!(
-                st.session.gamemode,
-                Gamemode::Survival | Gamemode::Adventure
-            )
-            && !st.session.flying
-    };
-    free && !super::freecam::active()
-        && !is_using_item()
-        && crate::client::tracking::local_vehicle_id().is_none()
-        && !super::eats(bot, shared)
+    throws::on_foot(shared) && !super::eats(bot, shared)
 }
 
 fn decide(
@@ -212,13 +198,11 @@ fn decide(
         run.sent = None;
     }
     if !kit.glider || on_ground {
-        run.tracks.clear();
         run.miss = None;
     }
     if run.sent.is_some()
         || run.restore.is_some()
-        || super::throws::busy()
-        || super::auto_mace::swinging()
+        || hands::taken(Owner::ElytraSwap, now, hands::ANY)
     {
         return None;
     }
@@ -232,8 +216,10 @@ fn decide(
         };
         if slot.is_none() && feedback {
             let line = if to == Wear::Armour {
+                // en: ElytraSwap: no chestplate in your hotbar
                 crate::lang::tr!("modmsg.elytra_swap.no_armour")
             } else {
+                // en: ElytraSwap: no elytra in your hotbar
                 crate::lang::tr!("modmsg.elytra_swap.no_elytra")
             };
             run.feedback.event(shared, now, line);
@@ -264,6 +250,7 @@ fn decide(
     }
     if to == Wear::Armour && !pressed && !on_ground && feedback {
         run.feedback
+            // en: ElytraSwap: dropping on your target
             .event(shared, now, crate::lang::tr!("modmsg.elytra_swap.drop"));
     }
     let switch = delay_ticks(s.range(setting::SWITCH));
@@ -285,7 +272,6 @@ fn step(bot: &Client, shared: &SharedMutex, run: &mut Run, job: Job, now: i64) -
     if job.armed.throw(bot, shared) {
         run.sent = Some((job.to, now + super::auto_web::ping_ticks(bot) + ANSWER));
         run.flew = false;
-        run.tracks.clear();
         run.miss = None;
     }
     None
@@ -315,7 +301,6 @@ fn plan(bot: &Client, s: &Store, run: &mut Run, vel: [f64; 3], gliding: bool) ->
     let reach = s.num(auto_mace::RANGE) as f64 - SLACK;
 
     let mut best: Option<(i32, f64)> = None;
-    let mut tracks = Vec::with_capacity(run.tracks.len());
     super::nearby::each(bot, |e| {
         if !e.health.is_some_and(|h| h > 0.0)
             || !super::entities::kind_enabled(e.kind)
@@ -323,14 +308,9 @@ fn plan(bot: &Client, s: &Store, run: &mut Run, vel: [f64; 3], gliding: bool) ->
         {
             return;
         }
-        let b = &e.physics.bounding_box;
-        let (min, max) = ([b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]);
+        let (min, max) = super::auto_web::corners(&e.physics.bounding_box);
         let at = [(min[0] + max[0]) * 0.5, min[1], (min[2] + max[2]) * 0.5];
-        let track = match run.tracks.iter().find(|t| t.id == e.id) {
-            Some(track) => track.then(at),
-            None => Track::new(e.id, at),
-        };
-        tracks.push(track);
+        let track = track(e.id, at);
         let mut speed = track.speed();
         if !e.world.get::<FallFlying>(e.entity).is_some_and(|f| **f) {
             speed[1] = 0.0;
@@ -342,7 +322,6 @@ fn plan(bot: &Client, s: &Store, run: &mut Run, vel: [f64; 3], gliding: bool) ->
             best = Some((e.id, miss));
         }
     });
-    run.tracks = tracks;
 
     let last = std::mem::replace(&mut run.miss, best);
     best.is_some_and(|(id, miss)| {

@@ -1,18 +1,25 @@
+pub(super) mod course;
 pub(super) mod solve;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use azalea::Client;
+use azalea::entity::metadata::FallFlying;
 use azalea::entity::{LastSentPosition, LookDirection, Physics};
-use azalea_registry::builtin::ItemKind;
+use azalea_inventory::ItemStack;
+use azalea_inventory::components::ChargedProjectiles;
+use azalea_registry::builtin::{EntityKind, ItemKind};
 
+use self::course::{Course, Gait};
 use self::solve::Shot;
+use super::auto_web::corners;
 use super::outline::{Box3, Outline};
 use super::registry::{Id, auto_bow as setting, options};
 use super::sent::{Look, box_distance, centre, cos_toward, ray_entry, sent_view, view_vector};
-use super::{Edge, Phase, Store, delay_ticks, roll, store};
-use crate::session::{CameraAim, SharedMutex};
+use super::{Edge, Phase, delay_ticks, roll_range, store};
+use crate::session::{CameraAim, SharedMutex, SlotStack};
+use crate::util::lead::{MOB_INTERVAL, PLAYER_INTERVAL, Track};
 use crate::util::projectile::{self, ARROW, ROCKET};
 
 options! {
@@ -33,6 +40,9 @@ const OVERSHOOT: f64 = 4.0;
 
 const UNDERSHOOT: f64 = 64.0;
 
+const TELEPORT_WALKING: f64 = 1.0;
+const TELEPORT_FLYING: f64 = 10.0;
+
 static EDGE: Edge = Edge::new(Id::AutoBow);
 
 static RUN: Mutex<Run> = Mutex::new(Run::IDLE);
@@ -45,6 +55,7 @@ struct Run {
     turn: f32,
     outline: Outline,
     sent: Option<(i64, [f64; 3])>,
+    track: Option<Track>,
 }
 
 impl Run {
@@ -54,7 +65,24 @@ impl Run {
         turn: 0.0,
         outline: Outline::new(OWNER, false),
         sent: None,
+        track: None,
     };
+
+    fn follow(&mut self, t: &Target) -> Track {
+        let (min, max) = t.bounds;
+        let feet = [(min[0] + max[0]) * 0.5, min[1], (min[2] + max[2]) * 0.5];
+        let teleport = if t.gait.floats {
+            TELEPORT_FLYING
+        } else {
+            TELEPORT_WALKING * t.gait.interval as f64
+        };
+        let track = match self.track.filter(|track| track.id == t.id) {
+            Some(track) => track.then_within(feet, teleport),
+            None => Track::sent_every(t.gait.interval, t.id, feet),
+        };
+        self.track = Some(track);
+        track
+    }
 
     fn motion(&mut self, bot: &Client) -> [f64; 3] {
         let now = crate::client::tracking::client_ticks();
@@ -182,7 +210,22 @@ pub fn use_gate(bot: &Client, shared: &SharedMutex, held: bool, clicked: bool) -
             | (_, State::Drawing | State::Loaded)
             | (ShootMode::Release, State::Loading { .. })
     );
-    let Some(target) = engaged.then(|| pick(bot, s, &me, run.target)).flatten() else {
+    let aimable = || {
+        let (range, fov) = (
+            f64::from(s.num(setting::RANGE)),
+            f64::from(s.num(setting::FOV)),
+        );
+        pick(
+            bot,
+            me.eye,
+            me.camera,
+            range,
+            fov,
+            s.flag(setting::THROUGH_WALLS),
+            run.target,
+        )
+    };
+    let Some(target) = engaged.then(aimable).flatten() else {
         stop(shared, &mut run);
         return decide(mode, state, false, hand, || false, || false);
     };
@@ -190,13 +233,13 @@ pub fn use_gate(bot: &Client, shared: &SharedMutex, held: bool, clicked: bool) -
     if run.target != Some(target.id) {
         run.target = Some(target.id);
         run.lock = delay_ticks(s.range(setting::LOCK_DELAY));
-        let (lo, hi) = s.range(setting::TURN);
-        run.turn = roll(lo, hi);
+        run.turn = roll_range(s.range(setting::TURN));
     }
     run.outline
         .show(s.flag(setting::RENDER).then_some(target.bounds), BOX_ARGB);
-    let locked = run.lock <= 0;
-    if !locked {
+    let track = s.flag(setting::LEAD).then(|| run.follow(&target));
+    let locked = run.lock <= 0 && track.is_none_or(|t| t.measured());
+    if run.lock > 0 {
         run.lock -= 1;
     }
 
@@ -208,13 +251,11 @@ pub fn use_gate(bot: &Client, shared: &SharedMutex, held: bool, clicked: bool) -
         Weapon::Crossbow { .. } => None,
     };
     let aim_draw = draw.map_or(release, |d| (d + 1).max(release));
-    let solved = if locked {
-        solve::solve(&weapon.shot(me.eye, aim_draw, &me), aim_point(&target))
-    } else {
-        None
-    };
-    let aim = solved.map(|look| {
-        let dir = view_vector(look);
+    let shot = weapon.shot(me.eye, aim_draw, &me);
+    let course = course(bot, &target, track.as_ref(), &shot);
+    let met = if locked { course.meet(&shot) } else { None };
+    let aim = met.as_ref().map(|m| {
+        let dir = view_vector(m.look);
         CameraAim {
             aim: [
                 me.eye[0] + dir[0] * FAR,
@@ -231,9 +272,26 @@ pub fn use_gate(bot: &Client, shared: &SharedMutex, held: bool, clicked: bool) -
         state,
         true,
         hand,
-        || locked && weapon.ready(release) && lands(bot, &me, &target, weapon, draw.unwrap_or(0)),
-        || (solved.is_some() || !locked) && weapon.has_ammo(bot),
+        || {
+            weapon.ready(release)
+                && met
+                    .as_ref()
+                    .is_some_and(|m| lands(bot, &me, &course, m.point, weapon, draw.unwrap_or(0)))
+        },
+        || (met.is_some() || !locked) && weapon.has_ammo(bot),
     )
+}
+
+fn course(bot: &Client, t: &Target, track: Option<&Track>, shot: &Shot) -> Course {
+    let Some(track) = track.filter(|track| track.measured()) else {
+        return Course::still(t.bounds);
+    };
+    let lag = super::auto_web::ping_ticks(bot).max(0) as usize;
+    let Ok(world) = bot.world() else {
+        return Course::still(t.bounds);
+    };
+    let w = world.read();
+    Course::ahead(&w, t.bounds, t.gait, track, lag, shot)
 }
 
 fn decide(
@@ -263,14 +321,21 @@ fn aim_point(t: &Target) -> [f64; 3] {
     centre(t.bounds.0, t.bounds.1)
 }
 
-fn inflate((min, max): Box3, m: f64) -> Box3 {
+pub(super) fn inflate((min, max): Box3, m: f64) -> Box3 {
     (
         [min[0] - m, min[1] - m, min[2] - m],
         [max[0] + m, max[1] + m, max[2] + m],
     )
 }
 
-fn lands(bot: &Client, me: &Me, t: &Target, weapon: Weapon, draw: i32) -> bool {
+fn lands(
+    bot: &Client,
+    me: &Me,
+    course: &Course,
+    point: [f64; 3],
+    weapon: Weapon,
+    draw: i32,
+) -> bool {
     let Some((eye, sent)) = sent_view(bot) else {
         return false;
     };
@@ -287,38 +352,93 @@ fn lands(bot: &Client, me: &Me, t: &Target, weapon: Weapon, draw: i32) -> bool {
         }
     };
     let shot = weapon.shot(eye, draw, me);
-    let middle = aim_point(t);
-    let (dx, dz) = (middle[0] - shot.origin[0], middle[2] - shot.origin[2]);
+    let friends = if me.arrows > 1 {
+        friends(bot)
+    } else {
+        Vec::new()
+    };
+    let mut good = false;
+    for degrees in projectile::fan(me.arrows) {
+        match first_hit(
+            bot,
+            &shot,
+            shot.launch_turned(look, degrees),
+            course,
+            point,
+            &friends,
+        ) {
+            Some(Struck::Friend) => return false,
+            Some(Struck::Target) => good = true,
+            None => {}
+        }
+    }
+    good
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Struck {
+    Target,
+    Friend,
+}
+
+fn first_hit(
+    bot: &Client,
+    shot: &Shot,
+    velocity: [f64; 3],
+    course: &Course,
+    point: [f64; 3],
+    friends: &[Box3],
+) -> Option<Struck> {
+    let (dx, dz) = (point[0] - shot.origin[0], point[2] - shot.origin[2]);
     let distance = (dx * dx + dz * dz).sqrt().max(1e-6);
     let along =
         |p: [f64; 3]| ((p[0] - shot.origin[0]) * dx + (p[2] - shot.origin[2]) * dz) / distance;
-    for (k, a, b) in shot.flight.segments(shot.origin, shot.launch(look)) {
-        let (min, max) = inflate(t.bounds, projectile::margin(k));
+    for (k, a, b) in shot.flight.segments(shot.origin, velocity) {
         let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
         if len < 1e-9 {
-            return false;
+            return None;
         }
         let dir = [d[0] / len, d[1] / len, d[2] / len];
-        let hit = ray_entry(a, dir, len, min, max);
-        let end = hit.map_or(b, |h| {
+        let bounds = course.during(k);
+        let entry = |b: Box3| {
+            let (min, max) = inflate(b, projectile::margin(k));
+            ray_entry(a, dir, len, min, max)
+        };
+        let hit = std::iter::once((bounds, Struck::Target))
+            .chain(friends.iter().map(|&f| (f, Struck::Friend)))
+            .filter_map(|(b, who)| entry(b).map(|h| (h, who)))
+            .min_by(|x, y| x.0.total_cmp(&y.0));
+        let end = hit.map_or(b, |(h, _)| {
             [a[0] + dir[0] * h, a[1] + dir[1] * h, a[2] + dir[2] * h]
         });
         if !super::aim_assist::visible(bot, a, end) {
-            return false;
+            return None;
         }
-        if hit.is_some() {
-            return true;
+        if let Some((_, who)) = hit {
+            return Some(who);
         }
-        if along(a) > distance + OVERSHOOT || b[1] < t.bounds.0[1] - UNDERSHOOT {
-            return false;
+        let past = friends.is_empty() && along(a) > distance + OVERSHOOT;
+        if past || b[1] < bounds.0[1] - UNDERSHOOT {
+            return None;
         }
     }
-    false
+    None
+}
+
+fn friends(bot: &Client) -> Vec<Box3> {
+    let mut out = Vec::new();
+    super::nearby::each(bot, |e| {
+        if e.protected() && e.health.is_some_and(|h| h > 0.0) {
+            out.push(corners(&e.physics.bounding_box));
+        }
+    });
+    out
 }
 
 fn stop(shared: &SharedMutex, run: &mut Run) {
     run.target = None;
+    run.track = None;
     publish(shared, None);
     run.outline.clear();
 }
@@ -340,15 +460,50 @@ fn publish(shared: &SharedMutex, aim: Option<CameraAim>) {
     AIMING.store(aim.is_some(), Relaxed);
 }
 
-struct Target {
-    id: i32,
-    bounds: Box3,
+pub(super) struct Target {
+    pub(super) id: i32,
+    pub(super) bounds: Box3,
+    pub(super) gait: Gait,
 }
 
-fn pick(bot: &Client, s: &Store, me: &Me, held: Option<i32>) -> Option<Target> {
-    let range = s.num(setting::RANGE) as f64;
-    let cos_limit = (s.num(setting::FOV) as f64 * 0.5).to_radians().cos();
-    let forward = view_vector(me.camera);
+fn gait(e: &super::nearby::Seen<'_>) -> Gait {
+    use EntityKind::*;
+    let flies = matches!(
+        e.kind,
+        Allay
+            | Bat
+            | Bee
+            | Blaze
+            | EnderDragon
+            | Ghast
+            | HappyGhast
+            | Parrot
+            | Phantom
+            | Vex
+            | Wither
+    );
+    Gait {
+        on_ground: e.physics.on_ground(),
+        floats: flies || e.world.get::<FallFlying>(e.entity).is_some_and(|f| f.0),
+        interval: if matches!(e.kind, Player | Allay | Mannequin) {
+            PLAYER_INTERVAL
+        } else {
+            MOB_INTERVAL
+        },
+    }
+}
+
+pub(super) fn pick(
+    bot: &Client,
+    eye: [f64; 3],
+    camera: Look,
+    range: f64,
+    fov: f64,
+    walls: bool,
+    held: Option<i32>,
+) -> Option<Target> {
+    let cos_limit = (fov * 0.5).to_radians().cos();
+    let forward = view_vector(camera);
     let mut found: Vec<(f64, Target)> = Vec::new();
     super::nearby::each(bot, |e| {
         if !e.health.is_some_and(|h| h > 0.0)
@@ -357,13 +512,19 @@ fn pick(bot: &Client, s: &Store, me: &Me, held: Option<i32>) -> Option<Target> {
         {
             return;
         }
-        let b = &e.physics.bounding_box;
-        let bounds = ([b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]);
-        if box_distance(me.eye, bounds.0, bounds.1) > range {
+        let bounds = corners(&e.physics.bounding_box);
+        if box_distance(eye, bounds.0, bounds.1) > range {
             return;
         }
-        match cos_toward(forward, me.eye, centre(bounds.0, bounds.1)) {
-            Some(cos) if cos >= cos_limit => found.push((cos, Target { id: e.id, bounds })),
+        match cos_toward(forward, eye, centre(bounds.0, bounds.1)) {
+            Some(cos) if cos >= cos_limit => found.push((
+                cos,
+                Target {
+                    id: e.id,
+                    bounds,
+                    gait: gait(&e),
+                },
+            )),
             _ => {}
         }
     });
@@ -371,17 +532,17 @@ fn pick(bot: &Client, s: &Store, me: &Me, held: Option<i32>) -> Option<Target> {
     if let Some(i) = found.iter().position(|(_, t)| Some(t.id) == held) {
         found[..=i].rotate_right(1);
     }
-    let walls = s.flag(setting::THROUGH_WALLS);
     found
         .into_iter()
         .map(|(_, t)| t)
-        .find(|t| walls || super::aim_assist::visible(bot, me.eye, aim_point(t)))
+        .find(|t| walls || super::aim_assist::visible(bot, eye, aim_point(t)))
 }
 
 struct Me {
     eye: [f64; 3],
     camera: Look,
     weapon: Option<Weapon>,
+    arrows: usize,
     velocity: [f64; 3],
     on_ground: bool,
     hands_off: bool,
@@ -392,30 +553,37 @@ fn me(bot: &Client, shared: &SharedMutex, velocity: [f64; 3]) -> Option<Me> {
     let eye = bot.eye_position().ok()?;
     let on_ground = bot.component::<Physics>().map(|p| p.on_ground()).ok()?;
     let st = shared.lock().unwrap();
-    let weapon = st
-        .session
-        .hotbar
-        .get(selected as usize)
-        .and_then(|i| match i.item {
-            "bow" => Some(Weapon::Bow {
-                draw: crate::play::interaction::use_ticks(ItemKind::Bow),
-            }),
-            "crossbow" => Some(Weapon::Crossbow {
-                loading: crate::play::interaction::use_ticks(ItemKind::Crossbow).is_some(),
-                load: i
-                    .charged
-                    .then_some(if i.rocket { Load::Rocket } else { Load::Arrow }),
-            }),
-            _ => None,
-        });
+    let held = st.session.hotbar.get(selected as usize);
+    let weapon = held.and_then(|i| match i.item {
+        "bow" => Some(Weapon::Bow {
+            draw: crate::play::interaction::use_ticks(ItemKind::Bow),
+        }),
+        "crossbow" => Some(Weapon::Crossbow {
+            loading: crate::play::interaction::use_ticks(ItemKind::Crossbow).is_some(),
+            load: i
+                .charged
+                .then_some(if i.rocket { Load::Rocket } else { Load::Arrow }),
+        }),
+        _ => None,
+    });
     Some(Me {
         eye: [eye.x, eye.y, eye.z],
         camera: Look::from_camera(st.camera_yaw, st.camera_pitch),
         weapon,
+        arrows: held.map_or(1, charge_count),
         velocity,
         on_ground,
         hands_off: super::hands_off(&st),
     })
+}
+
+fn charge_count(stack: &SlotStack) -> usize {
+    stack
+        .raw
+        .as_deref()
+        .and_then(ItemStack::as_present)
+        .and_then(|data| data.get_component::<ChargedProjectiles>())
+        .map_or(1, |c| c.items.len().max(1))
 }
 
 #[cfg(test)]

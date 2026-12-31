@@ -211,6 +211,7 @@ impl State {
     /// Text for the disconnected screen while a retry is counting down.
     pub(crate) fn status_text(&self, now: Instant) -> Option<String> {
         let pending = self.pending.as_ref()?;
+        // en: Reconnecting in %s s (attempt %s of %s)
         Some(crate::lang::trf!(
             "gui.disconnected.reconnecting",
             pending.seconds_left(now),

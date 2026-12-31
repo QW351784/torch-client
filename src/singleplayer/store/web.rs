@@ -89,6 +89,7 @@ pub(crate) fn rename(folder: &str, new_name: &str) -> Result<(), String> {
 
 pub(crate) fn delete(folder: &str) -> Result<(), String> {
     if super::super::backend::is_local() {
+        // en: Another world is still open or saving.
         return Err(crate::lang::tr!("singleplayer.busy").to_owned());
     }
     let lock = SessionLock::take(folder)?;
@@ -183,6 +184,7 @@ pub(crate) fn reset_icon(_folder: &str) -> Result<(), String> {
 }
 
 pub(crate) fn backup(_folder: &str) -> Result<u64, String> {
+    // en: Not supported in singleplayer yet.
     Err(crate::lang::tr!("singleplayer.unsupported").to_owned())
 }
 

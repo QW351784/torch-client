@@ -32,8 +32,11 @@ enum Item {
 
 fn category_prompt(category: &Category) -> Vec<Span> {
     let text = match category {
+        // en: Teleport to a player or team
         Category::Root => crate::lang::tr!("gui.spectator.root_prompt"),
+        // en: Select a player
         Category::Players { .. } => crate::lang::tr!("gui.spectator.players_prompt"),
+        // en: Select a team
         Category::Teams => crate::lang::tr!("gui.spectator.teams_prompt"),
     };
     styled(text, Style::default())
@@ -45,6 +48,7 @@ fn item_name(item: &Item) -> Vec<Span> {
             styled(label!("spectatorMenu.teleport"), Style::default())
         }
         Item::Category(Category::Teams) => {
+            // en: Teleport to Team
             styled(crate::lang::tr!("gui.spectator.teams"), Style::default())
         }
         Item::Category(Category::Root) => Vec::new(),

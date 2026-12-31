@@ -11,19 +11,33 @@ use crate::lang::Key;
 use crate::platform::cli::valid_username;
 use crate::text::{AQUA, GREEN};
 
+// en: Accounts
 const TITLE: Key = Key::of("profile.title");
+// en: Select Account
 const SELECT: Key = Key::of("profile.select");
+// en: Add Account
 const ADD: Key = Key::of("profile.add");
+// en: Add Account
 const ADD_TITLE: Key = Key::of("profile.add_title");
+// en: Edit Account
 const EDIT_TITLE: Key = Key::of("profile.edit_title");
+// en: Username
 const USERNAME_LABEL: Key = Key::of("profile.username");
+// en: Edit
 const EDIT: Key = Key::of("profile.edit");
+// en: Delete
 const DELETE: Key = Key::of("profile.delete");
+// en: Back
 const BACK: Key = Key::of("profile.back");
+// en: Done
 const DONE: Key = Key::of("profile.done");
+// en: Cancel
 const CANCEL: Key = Key::of("profile.cancel");
+// en: Selected
 const IN_USE: Key = Key::of("profile.in_use");
+// en: No accounts yet. Add one to choose a name to join under.
 const EMPTY: Key = Key::of("profile.empty");
+// en: Are you sure you want to remove this account?
 const DELETE_QUESTION: Key = Key::of("profile.delete_question");
 
 const USERNAME_MAX_LEN: usize = 16;
@@ -92,6 +106,7 @@ impl ProfileState {
     }
 
     pub fn open(&mut self) {
+        self.loaded = false;
         self.ensure_loaded();
         self.selected = self.accounts.active;
         self.confirm_delete = None;
@@ -237,7 +252,7 @@ fn draw_rows(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, locked: boo
             continue;
         }
         if st.selected == Some(i) {
-            multiplayer::draw_selection_outline(p, rx, ry, list_focused);
+            menu::selection(p, rx, ry, ROW_W, ROW_H, list_focused);
         }
 
         let (cx, cy) = (rx + CONTENT_PAD, ry + CONTENT_PAD);
@@ -314,11 +329,15 @@ fn draw_footer(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, locked: b
     let top = ctx.vh - FOOTER_H + ((FOOTER_H - 2.0 * WIDGET_HEIGHT - BUTTON_GAP) / 2.0).floor();
     let bottom = top + WIDGET_HEIGHT + BUTTON_GAP;
 
-    let bar_x = widgets::centered_row_x(ctx.vw, BAR_W);
     #[cfg(feature = "tutorial")]
     crate::gui::tutorial::mark(
         crate::gui::tutorial::Spot::Accounts,
-        crate::gui::hud_layout::Rect::new(bar_x, top, BAR_W, bottom + WIDGET_HEIGHT - top),
+        crate::gui::hud_layout::Rect::new(
+            widgets::centered_row_x(ctx.vw, BAR_W),
+            top,
+            BAR_W,
+            bottom + WIDGET_HEIGHT - top,
+        ),
     );
 
     let selected = state
@@ -330,45 +349,25 @@ fn draw_footer(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, locked: b
         .and_then(|i| state.profile.accounts.get(i))
         .is_some_and(|a| a.kind.editable());
 
-    let button = |p: &mut Painter, x: f32, y: f32, w: f32, label: &str, active: bool| {
-        Button {
-            x,
-            y,
-            w,
-            h: WIDGET_HEIGHT,
-            label,
-            active: active && !locked,
-        }
-        .draw(p, ctx)
-    };
-
-    let select_clicked = button(p, bar_x, top, TOP_ROW_BUTTON_W, SELECT.get(), can_select);
-    let add = button(
+    let [select_clicked, add] = multiplayer::footer_row(
         p,
-        bar_x + TOP_ROW_BUTTON_W + BUTTON_GAP,
-        top,
+        ctx,
+        locked,
         TOP_ROW_BUTTON_W,
-        ADD.get(),
-        true,
+        top,
+        [(SELECT.get(), can_select), (ADD.get(), true)],
     );
-
-    let step = LOWER_ROW_BUTTON_W + BUTTON_GAP;
-    let edit = button(p, bar_x, bottom, LOWER_ROW_BUTTON_W, EDIT.get(), can_edit);
-    let delete = button(
+    let [edit, delete, back] = multiplayer::footer_row(
         p,
-        bar_x + step,
-        bottom,
+        ctx,
+        locked,
         LOWER_ROW_BUTTON_W,
-        DELETE.get(),
-        selected.is_some(),
-    );
-    let back = button(
-        p,
-        bar_x + 2.0 * step,
         bottom,
-        LOWER_ROW_BUTTON_W,
-        BACK.get(),
-        true,
+        [
+            (EDIT.get(), can_edit),
+            (DELETE.get(), selected.is_some()),
+            (BACK.get(), true),
+        ],
     );
 
     if select_clicked && let Some(i) = selected {
@@ -438,6 +437,7 @@ fn draw_delete_confirm(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         0xFFFFFF,
         true,
     );
+    // en: '%s' will be removed from this client.
     let warning = crate::lang::trf!("profile.delete_warning", name);
     p.text_centered(&warning, ctx.vw / 2.0, cy - 25.0, GREY, true);
 
@@ -466,9 +466,13 @@ fn draw_delete_confirm(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
 #[cfg(feature = "online_mode")]
 pub fn draw_add(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
+    // en: Do you want to add a Microsoft account or play offline?
     const QUESTION: Key = Key::of("profile.add_question");
+    // en: (This option can be changed later)
     const REASSURANCE: Key = Key::of("profile.add_reassurance");
+    // en: Microsoft Account
     const MICROSOFT: Key = Key::of("profile.kind.microsoft");
+    // en: Play Offline
     const OFFLINE: Key = Key::of("profile.play_offline");
 
     state.profile.ensure_loaded();
@@ -532,15 +536,24 @@ pub fn draw_add(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 pub fn draw_microsoft(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     use crate::client::auth::{self, Auth};
 
+    // en: Sign in with Microsoft
     const MS_TITLE: Key = Key::of("profile.microsoft.title");
+    // en: Contacting Microsoft...
     const STARTING: Key = Key::of("profile.microsoft.starting");
+    // en: Open the link below and enter this code:
     const INSTRUCTION: Key = Key::of("profile.microsoft.instruction");
+    // en: You can do this on another device, such as a phone.
     const ELSEWHERE: Key = Key::of("profile.microsoft.elsewhere");
+    // en: Open Link
     const OPEN: Key = Key::of("profile.microsoft.open");
+    // en: Copy Link
     const COPY: Key = Key::of("profile.microsoft.copy");
+    // en: Copied
     const COPIED: Key = Key::of("profile.microsoft.copied");
+    // en: Try Again
     const RETRY: Key = Key::of("profile.microsoft.retry");
-    use crate::text::{RED, YELLOW};
+    use crate::text::{LINE_HEIGHT, RED, Span, YELLOW};
+    const FAILURE_MARGIN: f32 = 50.0;
 
     state.profile.ensure_loaded();
     menu::background(p, ctx.vw, ctx.vh);
@@ -603,7 +616,14 @@ pub fn draw_microsoft(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
             return;
         }
         Some(Auth::Failed(message)) => {
-            centered(p, &message, base + 30.0, RED);
+            let max_w = (ctx.vw - FAILURE_MARGIN).max(1.0);
+            let lines = p.atlas.font.wrap(&[Span::colored(&*message, RED)], max_w);
+            let mut y = (base + 30.0).min(base + 60.0 - lines.len() as f32 * LINE_HEIGHT);
+            for line in &lines {
+                let w = p.atlas.font.width(line);
+                p.text(line, ((ctx.vw - w) / 2.0).floor(), y, true);
+                y += LINE_HEIGHT;
+            }
             if Button::new(x, base + 64.0, WIDGET_WIDTH_BIG, WIDGET_HEIGHT, RETRY.get())
                 .draw(p, ctx)
             {

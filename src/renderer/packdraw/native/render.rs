@@ -95,6 +95,8 @@ pub(super) struct Pipelines {
 pub(super) struct Finals {
     last: RenderPipeline,
     pub(super) overlays: Option<OverlayPipelines>,
+    #[cfg(feature = "click_gui")]
+    esp: Option<super::esp::EspPipelines>,
 }
 
 pub(super) struct Sized {
@@ -115,6 +117,8 @@ pub(super) struct Ready<'a> {
     pub(super) install: &'a Install,
     pub(super) pipelines: &'a Pipelines,
     pub(super) last: &'a RenderPipeline,
+    #[cfg(feature = "click_gui")]
+    pub(super) esp: Option<&'a super::esp::EspPipelines>,
     pub(super) sized: &'a Sized,
 }
 
@@ -122,13 +126,12 @@ impl NativeRender {
     pub(super) fn ready(&self, format: TextureFormat) -> Option<Ready<'_>> {
         let install = self.install.as_deref()?;
         let pipelines = install.pipelines.ready()?;
-        let last = &install
+        let finals = install
             .finals
             .iter()
             .find(|(f, _)| *f == format)?
             .1
-            .ready()?
-            .last;
+            .ready()?;
         let sized = install.sized.as_ref()?;
         if install.draws_world()
             && sized
@@ -142,7 +145,9 @@ impl NativeRender {
         Some(Ready {
             install,
             pipelines,
-            last,
+            last: &finals.last,
+            #[cfg(feature = "click_gui")]
+            esp: finals.esp.as_ref(),
             sized,
         })
     }
@@ -352,6 +357,10 @@ fn install(
             .pass
             .as_ref()
             .map(|p| (p.globals.clone(), p.draw_layout.clone(), p.color_format));
+        #[cfg(feature = "render_lod")]
+        let terrain = terrain
+            .zip(geometry.as_ref().map(|g| g.distant.clone()))
+            .map(|((terrain, quads), distant)| (terrain, quads, distant));
         Building::spawn(move || {
             build_pipelines(
                 &device,
@@ -400,13 +409,18 @@ fn white_target(device: &RenderDevice, queue: &RenderQueue) -> Target {
     white
 }
 
+#[cfg(feature = "render_lod")]
+type TerrainLayouts = (BindGroupLayout, BindGroupLayout, BindGroupLayout);
+#[cfg(not(feature = "render_lod"))]
+type TerrainLayouts = (BindGroupLayout, BindGroupLayout);
+
 fn build_pipelines(
     device: &RenderDevice,
     installed: &NativeInstalled,
     layouts: &[BindGroupLayout],
     formats: &[TextureFormat],
     group_layouts: &[BindGroupLayout],
-    terrain: Option<&(BindGroupLayout, BindGroupLayout)>,
+    terrain: Option<&TerrainLayouts>,
     shadow: Option<&(BindGroupLayout, BindGroupLayout, Option<TextureFormat>)>,
 ) -> Pipelines {
     let generation = installed.generation;
@@ -445,12 +459,15 @@ fn build_pipelines(
         out.layouts.push(pipeline_layout);
         out.passes.push(pipeline);
     }
-    if let Some((terrain, quads)) = terrain {
+    if let Some(layouts) = terrain {
+        let (terrain, quads) = (&layouts.0, &layouts.1);
         for (index, globals) in group_layouts.iter().enumerate() {
             let layouts = GroupLayouts {
                 globals,
                 terrain,
                 quads,
+                #[cfg(feature = "render_lod")]
+                distant: &layouts.2,
             };
             out.groups
                 .push(group_pipelines(device, installed, index, layouts, formats));
@@ -619,6 +636,8 @@ pub(crate) fn prepare_native(
         let layout = pipelines.layouts[index].clone();
         let (device, installed) = (device.clone(), Arc::clone(&install.installed));
         let overlay = install.geometry.as_ref().map(|g| g.overlay.clone());
+        #[cfg(feature = "click_gui")]
+        let esp = install.geometry.as_ref().map(|g| g.esp.layout.clone());
         let building = Building::spawn(move || {
             let pass = &installed.built.passes[index];
             let label = pipeline_label(
@@ -636,6 +655,9 @@ pub(crate) fn prepare_native(
                 ),
                 overlays: overlay
                     .map(|overlay| overlay_pipelines(&device, &installed, &overlay, format)),
+                #[cfg(feature = "click_gui")]
+                esp: esp
+                    .map(|layout| super::esp::esp_pipelines(&device, &installed, &layout, format)),
             }
         });
         install.finals.push((format, building));

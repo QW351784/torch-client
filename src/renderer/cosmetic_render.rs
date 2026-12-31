@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use crate::cosmetics::{Bone, Item, Local, Part, Pose, Slot, pose_matrix};
 use crate::entities::quads::QuadMesh;
-use crate::renderer::entity_material::{ALPHA_CUTOUT, EntityMaterial, LightMode, Lit};
+use crate::renderer::entity_material::{ALPHA_CUTOUT, EntityLook, EntityMaterial, EntityMesh, LightMode, Lit};
 
 /// Marks a spawned cosmetic model node.
 #[derive(Component)]
@@ -173,8 +173,8 @@ pub(crate) fn spawn_nodes(
             };
             let entity = commands
                 .spawn((
-                    Mesh3d(root.mesh.clone()),
-                    MeshMaterial3d(material.clone()),
+                    EntityMesh(root.mesh.clone()),
+                    EntityLook(material.clone()),
                     Transform::IDENTITY,
                     Visibility::Inherited,
                     RigCosmetic,

@@ -32,6 +32,21 @@ enum Stage {
     Saving,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LanStatus {
+    pub port: Option<u16>,
+    pub guest_commands: bool,
+    pub force_game_mode: bool,
+}
+
+impl LanStatus {
+    pub(super) const CLOSED: LanStatus = LanStatus {
+        port: None,
+        guest_commands: false,
+        force_game_mode: true,
+    };
+}
+
 struct Local {
     name: String,
     world: Arc<World>,
@@ -44,7 +59,8 @@ struct Local {
     game_mode: store::GameMode,
     allow_commands: bool,
     split_started: bool,
-    lan_port: Option<u16>,
+    #[cfg(seed_lod)]
+    seed: Option<i64>,
 }
 
 struct Timing {
@@ -74,13 +90,14 @@ static LOCAL: Mutex<Option<Local>> = Mutex::new(None);
 pub(crate) fn open(folder: &str, view_distance: u32) -> Result<(), String> {
     let mut slot = LOCAL.lock().unwrap();
     if slot.is_some() {
+        // en: Another world is still open or saving.
         return Err(crate::lang::tr!("singleplayer.busy").to_owned());
     }
     let lock = store::SessionLock::take(folder)?;
     let mut summary = store::read(folder)?;
     summary.last_played = crate::platform::time::unix_ms();
     summary.version = crate::ASSET_VERSION.to_string();
-    let data = data()?;
+    let data = data(true)?;
     let config = config(&summary, view_distance, &data);
     summary.rules_applied = true;
     store::save(&summary)?;
@@ -91,6 +108,10 @@ pub(crate) fn open(folder: &str, view_distance: u32) -> Result<(), String> {
     crate::log_info!("worlds", "opening {folder}");
     let game_mode = summary.settings.game_mode;
     let allow_commands = summary.settings.effective_allow_commands();
+    #[cfg(seed_lod)]
+    let seed = (summary.settings.world_type == "minecraft:normal")
+        .then(|| store::parse_seed(&summary.settings.seed))
+        .flatten();
     *slot = Some(Local {
         name: summary.settings.name,
         world: Arc::new(world),
@@ -103,7 +124,8 @@ pub(crate) fn open(folder: &str, view_distance: u32) -> Result<(), String> {
         game_mode,
         allow_commands,
         split_started: false,
-        lan_port: None,
+        #[cfg(seed_lod)]
+        seed,
     });
     Ok(())
 }
@@ -137,14 +159,16 @@ fn save_path(folder: &str) -> String {
     format!("/saves/{folder}")
 }
 
-pub(super) fn data() -> Result<super::worldgen_data::Folders, String> {
-    super::worldgen_data::ensure().map_err(|e| match e {
+pub(super) fn data(structures: bool) -> Result<super::worldgen_data::Folders, String> {
+    super::worldgen_data::ensure(structures).map_err(|e| match e {
         super::worldgen_data::Error::Missing(dir) => {
             crate::log_error!("worlds", "no {dir} in the game files");
+            // en: The game files have no world generation data. Clear the cached assets in Options so they are downloaded again.
             crate::lang::tr!("singleplayer.worldgen.missing").to_owned()
         }
         super::worldgen_data::Error::Io(detail) => {
             crate::log_error!("worlds", "could not prepare the worldgen data: {detail}");
+            // en: Could not prepare the world generation data: %s
             crate::lang::trf!("singleplayer.worldgen.failed", detail)
         }
     })
@@ -176,6 +200,7 @@ fn config(
         "save_path": save_path(&summary.folder),
         "worldgen_data": data.worldgen.to_string_lossy(),
         "structure_data": data.structure.to_string_lossy(),
+        "level_name": s.name,
         "seed": s.seed,
         "game_mode": s.game_mode.key(),
         "difficulty": s.effective_difficulty().key(),
@@ -197,6 +222,11 @@ pub(crate) fn is_local() -> bool {
     LOCAL.lock().unwrap().is_some()
 }
 
+#[cfg(seed_lod)]
+pub(crate) fn local_seed() -> Option<i64> {
+    LOCAL.lock().unwrap().as_ref().and_then(|l| l.seed)
+}
+
 pub(crate) fn host_settings() -> Option<(store::GameMode, bool)> {
     LOCAL
         .lock()
@@ -205,20 +235,65 @@ pub(crate) fn host_settings() -> Option<(store::GameMode, bool)> {
         .map(|l| (l.game_mode, l.allow_commands))
 }
 
+pub(crate) fn lan_status() -> LanStatus {
+    LOCAL
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map_or(LanStatus::CLOSED, |l| l.world.lan_status())
+}
+
+pub(crate) fn lan_open(port: u16) -> Option<u16> {
+    let slot = LOCAL.lock().unwrap();
+    match slot.as_ref()?.world.lan_open(port) {
+        Ok(bound) => {
+            crate::log_info!("worlds", "opened the world to LAN on port {bound}");
+            Some(bound)
+        }
+        Err(code) => {
+            crate::log_warn!(
+                "worlds",
+                "could not open the world to LAN on port {port}: code {code}"
+            );
+            None
+        }
+    }
+}
+
+pub(crate) fn lan_close() -> bool {
+    let slot = LOCAL.lock().unwrap();
+    let Some(local) = slot
+        .as_ref()
+        .filter(|l| l.world.lan_status().port.is_some())
+    else {
+        return false;
+    };
+    local.world.lan_close();
+    crate::log_info!("worlds", "closed the world to LAN");
+    true
+}
+
+pub(crate) fn lan_set(guest_commands: bool, force_game_mode: bool) {
+    if let Some(local) = LOCAL.lock().unwrap().as_ref() {
+        local.world.lan_set(guest_commands, force_game_mode);
+    }
+}
+
 /// Start the local multiplayer host: open LAN, tile the primary window and spawn one child
 /// Torch process per extra player (offline username `PlayerN`, connected to 127.0.0.1:<port>
-/// with the child window's geometry in `TORCH_WINDOW_GEOMETRY`). Desktop only: Android and the
-/// browser cannot spawn separate OS windows.
+/// with the child window's geometry in `TORCH_WINDOW_GEOMETRY`). Desktop only.
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-fn start_split(world: &World, players: usize, allow_commands: bool) -> Option<u16> {
+fn start_split(world: &World, players: usize, allow_commands: bool) {
     stop_split_children();
     let players = players.clamp(2, crate::splitscreen::MAX_PLAYERS);
     world.lan_set(allow_commands, false);
-    let port = world.lan_open(0);
-    if port <= 0 {
-        crate::log_warn!("worlds", "split screen: could not open LAN (code {port})");
-        return None;
-    }
+    let port = match world.lan_open(0) {
+        Ok(port) => port,
+        Err(code) => {
+            crate::log_warn!("worlds", "split screen: could not open LAN (code {code})");
+            return;
+        }
+    };
     let base = crate::splitscreen::window_rect().unwrap_or([0, 0, 1280, 720]);
     let (two, three) = crate::splitscreen::shapes();
     let rects = crate::splitscreen::tile_rects(players, base, two, three);
@@ -229,7 +304,7 @@ fn start_split(world: &World, players: usize, allow_commands: bool) -> Option<u1
         Ok(exe) => exe,
         Err(e) => {
             crate::log_warn!("worlds", "split screen: cannot find own executable: {e}");
-            return Some(port as u16);
+            return;
         }
     };
     let host_name = crate::client::bot::username();
@@ -261,13 +336,11 @@ fn start_split(world: &World, players: usize, allow_commands: bool) -> Option<u1
         *slot = children;
     }
     crate::log_info!("worlds", "split screen: {players} players across tiled windows on port {port}");
-    Some(port as u16)
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 static SPLIT_CHILDREN: Mutex<Vec<std::process::Child>> = Mutex::new(Vec::new());
 
-/// Stop child player processes spawned for split screen; safe to call when none exist.
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 fn stop_split_children() {
     let Ok(mut slot) = SPLIT_CHILDREN.lock() else { return };
@@ -279,12 +352,24 @@ fn stop_split_children() {
 }
 
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-fn start_split(_world: &World, _players: usize, _allow_commands: bool) -> Option<u16> {
-    None
-}
+fn start_split(_world: &World, _players: usize, _allow_commands: bool) {}
 
 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
 fn stop_split_children() {}
+
+/// Apply the Open-to-LAN screen settings: configure permissions and (re)open the listener.
+pub(crate) fn apply_lan(port: u16, guest_commands: bool) -> Result<u16, String> {
+    lan_set(guest_commands, false);
+    if lan_status().port.is_some() {
+        lan_close();
+    }
+    lan_open(port).ok_or_else(|| format!("LAN port {port} unavailable"))
+}
+
+/// Stop listening for LAN guests.
+pub(crate) fn close_lan() {
+    lan_close();
+}
 
 enum Then {
     Nothing,
@@ -293,6 +378,7 @@ enum Then {
 }
 
 pub(crate) fn phase() -> Option<Phase> {
+    let slot_taken = crate::client::bot::busy();
     let (phase, then) = {
         let mut slot = LOCAL.lock().unwrap();
         let local = slot.as_mut()?;
@@ -315,6 +401,7 @@ pub(crate) fn phase() -> Option<Phase> {
                 crate::log_error!("worlds", "the world failed: {error}");
                 let reason = local.failure.take().unwrap_or(error);
                 let reason = if reason.is_empty() {
+                    // en: The singleplayer world stopped with an error.
                     crate::lang::tr!("singleplayer.failed").to_owned()
                 } else {
                     reason
@@ -351,6 +438,8 @@ pub(crate) fn phase() -> Option<Phase> {
                             total: status.chunks_total,
                         };
                     }
+                    (Stage::Starting | Stage::Generating { .. }, library::TW_READY)
+                        if slot_taken => {}
                     (Stage::Starting | Stage::Generating { .. }, library::TW_READY) => {
                         let now = Instant::now();
                         let since = timing.generating.unwrap_or(timing.opened);
@@ -371,7 +460,7 @@ pub(crate) fn phase() -> Option<Phase> {
                             local.split_started = true;
                             let players = crate::splitscreen::requested_players();
                             if players >= 2 {
-                                local.lan_port = start_split(&local.world, players, local.allow_commands);
+                                start_split(&local.world, players, local.allow_commands);
                             }
                         }
                         then = Then::Join(Arc::clone(&local.world), local.name.clone());
@@ -461,49 +550,10 @@ fn leave_bot() {
 
 const SAVE_ON_PAUSE_AFTER: Duration = Duration::from_secs(60);
 
-/// Current LAN hosting state of the local world, if a port is open.
-pub(crate) fn lan_status() -> Option<super::library::TwLanStatus> {
-    let slot = LOCAL.lock().unwrap();
-    let local = slot.as_ref()?;
-    local.lan_port?;
-    local.world.lan_status()
-}
-
-/// Apply the Open-to-LAN screen settings to the running local world: close any old listener,
-/// configure guest permissions and open `port` (0 picks an ephemeral port). Returns the port.
-pub(crate) fn apply_lan(port: u16, guest_commands: bool) -> Result<u16, String> {
-    let mut slot = LOCAL.lock().unwrap();
-    let Some(local) = slot.as_mut() else {
-        return Err("no local world is open".into());
-    };
-    if local.lan_port.is_some() {
-        local.world.lan_close();
-        local.lan_port = None;
-    }
-    local.world.lan_set(guest_commands, false);
-    let opened = local.world.lan_open(port);
-    if opened <= 0 {
-        return Err(format!("LAN port unavailable (code {opened})"));
-    }
-    local.lan_port = Some(opened as u16);
-    crate::log_info!("worlds", "open to LAN on port {opened} (commands: {guest_commands})");
-    Ok(opened as u16)
-}
-
-/// Stop listening for LAN guests.
-pub(crate) fn close_lan() {
-    let mut slot = LOCAL.lock().unwrap();
-    let Some(local) = slot.as_mut() else { return };
-    if local.lan_port.take().is_some() {
-        local.world.lan_close();
-        crate::log_info!("worlds", "closed LAN");
-    }
-}
-
 pub(crate) fn set_paused(paused: bool) {
     let mut slot = LOCAL.lock().unwrap();
     let Some(local) = slot.as_mut() else { return };
-    let paused = paused && local.stage == Stage::Playing;
+    let paused = paused && local.stage == Stage::Playing && local.world.lan_status().port.is_none();
     if local.paused != paused {
         if paused && local.last_save.elapsed() >= SAVE_ON_PAUSE_AFTER {
             crate::log_info!("worlds", "saving on pause");

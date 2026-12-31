@@ -23,6 +23,7 @@ pub fn open_world_list(state: &mut GuiState) {
 
 pub fn draw_data_prompt(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     crate::gui::menu::background(p, ctx.vw, ctx.vh);
+    // en: Singleplayer needs %s of extra game files. They come from the game download of about 38 MB. Download them now?
     let message = trf!("singleplayer.data.prompt", SINGLEPLAYER_SIZE);
     let buttons = [label!("gui.yes").to_owned(), label!("gui.no").to_owned()];
     let chosen = draw_box(
@@ -95,6 +96,7 @@ mod web {
         let cx = (ctx.vw * 0.5).floor();
         let mid = (ctx.vh * 0.5).floor();
         p.text_centered(
+            // en: One-time installation
             tr!("singleplayer.install.title"),
             cx,
             mid - TITLE_ABOVE,
@@ -102,6 +104,7 @@ mod web {
             true,
         );
         p.text_centered(
+            // en: Singleplayer needs a world server.
             tr!("singleplayer.install.about"),
             cx,
             mid - TITLE_ABOVE + 2.0 * LINE,
@@ -109,6 +112,7 @@ mod web {
             true,
         );
         p.text_centered(
+            // en: It is downloaded once and kept.
             tr!("singleplayer.install.kept"),
             cx,
             mid - TITLE_ABOVE + 3.0 * LINE,
@@ -125,7 +129,9 @@ mod web {
         let bar_top = mid + BAR_BELOW;
         progress_bar(p, cx, bar_top, frac);
         let status = match stage {
+            // en: Looking up the release
             Stage::Asking => tr!("singleplayer.install.looking_up").to_owned(),
+            // en: Installing
             Stage::Installing => tr!("singleplayer.install.installing").to_owned(),
             _ => of_total(done, total),
         };
@@ -148,15 +154,18 @@ mod web {
     }
 
     fn failed(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx, error: &str) {
+        // en: Singleplayer is not available on this page.
         let missing = tr!("singleplayer.web.unavailable");
         let message = format!("{missing}\n{error}");
         let buttons = [
+            // en: Try again
             tr!("install.try_again").to_owned(),
             label!("gui.back").to_owned(),
         ];
         let chosen = draw_box(
             p,
             ctx,
+            // en: The installation failed
             tr!("singleplayer.install.failed"),
             &message,
             None,
@@ -173,14 +182,17 @@ mod web {
 
     fn unsupported(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         let site = WEBSITE.trim_start_matches("https://");
+        // en: This browser is out of date, or does not support singleplayer in a local HTML file.\n \nYou can play singleplayer on the website instead: %s
         let message = trf!("singleplayer.web.local_message", site);
         let buttons = [
+            // en: Open Website
             tr!("singleplayer.web.local_open").to_owned(),
             label!("gui.back").to_owned(),
         ];
         let chosen = draw_box(
             p,
             ctx,
+            // en: Browser Not Supported
             tr!("singleplayer.web.local_title"),
             &message,
             None,

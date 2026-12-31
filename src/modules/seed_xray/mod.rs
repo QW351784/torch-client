@@ -40,8 +40,10 @@ static SERVER_HASH: AtomicI64 = AtomicI64::new(0);
 static CHUNK_ARRIVED: AtomicBool = AtomicBool::new(false);
 static CHECK: AtomicBool = AtomicBool::new(false);
 
+// en: Ores
 pub(in crate::modules) static GROUPS: [Key; 1] = [Key::of("lists.ores.group")];
 
+// en: Ores
 pub(in crate::modules) const TITLE: Key = Key::of("lists.ores.title");
 
 pub(in crate::modules) fn build_ores() -> Built {
@@ -95,11 +97,7 @@ pub fn spawned(server_hash: i64) {
     GENERATION.fetch_add(1, Relaxed);
 }
 
-#[cfg_attr(
-    not(any(feature = "seed_cracker", feature = "click_gui")),
-    allow(dead_code)
-)]
-pub(super) fn server_hash() -> i64 {
+pub(crate) fn server_hash() -> i64 {
     SERVER_HASH.load(Relaxed)
 }
 
@@ -112,7 +110,6 @@ pub fn request_check() {
     CHECK.store(true, Relaxed);
 }
 
-#[cfg_attr(not(feature = "click_gui"), allow(dead_code))]
 pub fn setting_seed() -> Option<i64> {
     parse_seed(&store().text(setting::SEED))
 }
@@ -128,16 +125,6 @@ pub fn parse_seed(text: &str) -> Option<i64> {
     }))
 }
 
-#[cfg(feature = "multiversion")]
-fn hopped() -> bool {
-    !matches!(crate::util::session_version_name(), Some("26.2" | "26.3"))
-}
-
-#[cfg(not(feature = "multiversion"))]
-fn hopped() -> bool {
-    false
-}
-
 fn rows() -> &'static [Row] {
     match dimension::current() {
         Dimension::Overworld => &table::OVERWORLD,
@@ -148,14 +135,13 @@ fn rows() -> &'static [Row] {
 
 fn report(shared: &SharedMutex, seed: Option<i64>) {
     let Some(seed) = seed else {
+        // en: Seed Xray: no seed set
         say(shared, YELLOW, crate::lang::tr!("seed_xray.no_seed"));
         return;
     };
-    if hopped() {
-        say(shared, YELLOW, crate::lang::tr!("seed_xray.hopped"));
-    }
     let server = SERVER_HASH.load(Relaxed);
     if server != 0 && server != crate::util::hash::obfuscate_seed(seed) {
+        // en: Seed Xray: this seed does not match the server's, expect wrong ores
         say(shared, RED, crate::lang::tr!("seed_xray.mismatch"));
     }
 }
@@ -326,10 +312,7 @@ pub fn append(
                     exposed: false,
                     fade: false,
                 };
-                slots.iter().position(|s| *s == slot).unwrap_or_else(|| {
-                    slots.push(slot);
-                    slots.len() - 1
-                }) as u16
+                esp_table::intern(slots, slot)
             })
         });
 
@@ -425,12 +408,14 @@ fn check(bot: &azalea::Client, shared: &SharedMutex, st: &State) {
     }
 
     if jobs.is_empty() {
+        // en: Seed check: nothing simulated around you yet
         say(shared, YELLOW, crate::lang::tr!("seed_xray.check.empty"));
         return;
     }
     say(
         shared,
         GREEN,
+        // en: Seed check over %s chunks: matched/predicted, real
         crate::lang::trf!("seed_xray.check.head", jobs.len()),
     );
     for kind in Kind::ALL {
@@ -491,17 +476,13 @@ pub fn tick(bot: &azalea::Client, shared: &SharedMutex) -> Tick {
         st.done
     });
 
-    let key = [
+    let key = esp_table::hash([
         done,
         ORES.generation() as u64,
         range as u64,
         s.choice(setting::SHAPE) as u64,
         s.num(setting::FILL).to_bits() as u64,
-    ]
-    .into_iter()
-    .fold(0xcbf2_9ce4_8422_2325_u64, |h, v| {
-        (h ^ v).wrapping_mul(0x100_0000_01b3)
-    });
+    ]);
 
     Tick {
         running: true,

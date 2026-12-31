@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use azalea_protocol::packets::game::ClientboundGamePacket;
 
+use super::name_protect::{Place, alias};
 use super::registry::{Id, logout_spots as setting};
 use super::{Edge, Phase, store};
 use crate::lang::trf;
@@ -182,6 +183,7 @@ pub fn tick(shared: &SharedMutex) {
             }
             if s.flag(setting::NOTIFY) {
                 let [x, y, z] = seen.feet.map(|v| v.floor() as i64);
+                // en: %1$s logged out at %2$s %3$s %4$s
                 notices.push(trf!("modmsg.logout_spots.logged_out", seen.name, x, y, z));
             }
             let here = st.spots.entry(address.clone()).or_default();
@@ -223,13 +225,16 @@ fn health_argb(health: Option<f32>, max: f32) -> u32 {
     }
 }
 
-fn ago(at: Instant) -> String {
+pub(super) fn ago(at: Instant) -> String {
     let secs = at.elapsed().as_secs();
     if secs < 60 {
+        // en: %s s ago
         trf!("modmsg.logout_spots.ago_seconds", secs)
     } else if secs < 3600 {
+        // en: %s min ago
         trf!("modmsg.logout_spots.ago_minutes", secs / 60)
     } else {
+        // en: %s h ago
         trf!("modmsg.logout_spots.ago_hours", secs / 3600)
     }
 }
@@ -263,18 +268,24 @@ fn draw() {
                 through,
             ));
             let sub = match seen.health {
+                // en: %1$s HP, %2$s
                 Some(h) => trf!("modmsg.logout_spots.health", h.round() as i32, ago(spot.at)),
                 None => ago(spot.at),
             };
             labels.push(Label {
                 pos: [x, y + height + 0.5, z],
-                text: Arc::from(seen.name.as_str()),
+                text: Arc::from(
+                    alias(Place::Tags, &seen.name)
+                        .as_deref()
+                        .unwrap_or(&seen.name),
+                ),
                 sub: Arc::from(sub),
                 focus: Arc::from(""),
                 distance: true,
                 argb: health_argb(seen.health, seen.max_health),
                 scale,
                 range: 0.0,
+                lift: 0.0,
             });
         }
         (nodes, labels)

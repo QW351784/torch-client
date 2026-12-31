@@ -114,11 +114,20 @@ pub fn draw_ping(p: &mut Painter, snap: &Snapshot) {
     };
     let style = hud_style();
     let mut panel = TextPanel::styled(p, PING_W, style.background, style.shadow);
+    // en: Ping: %s ms
     panel.text(&crate::lang::trf!("modmsg.hud_widget.ping", ms), style.text);
 }
 
+static SPEED: std::sync::Mutex<SpeedTracker> = std::sync::Mutex::new(SpeedTracker::new());
+
+/// A server teleport moved the player; drop the old sample so the next reading is zero.
+pub fn note_teleport() {
+    if super::enabled() && store().flag(setting::SPEED) {
+        SPEED.lock().unwrap_or_else(|e| e.into_inner()).reset();
+    }
+}
+
 pub fn draw_speed(p: &mut Painter, snap: &Snapshot) {
-    static SPEED: std::sync::Mutex<SpeedTracker> = std::sync::Mutex::new(SpeedTracker::new());
     if !store().flag(setting::SPEED) {
         SPEED.lock().unwrap_or_else(|e| e.into_inner()).reset();
         return;
@@ -132,6 +141,7 @@ pub fn draw_speed(p: &mut Painter, snap: &Snapshot) {
     let style = hud_style();
     let mut panel = TextPanel::styled(p, SPEED_W, style.background, style.shadow);
     panel.text(
+        // en: Speed: %s b/s
         &crate::lang::trf!("modmsg.hud_widget.speed", format_tenths(tenths)),
         style.text,
     );
@@ -147,6 +157,7 @@ pub fn draw_server(p: &mut Painter, snap: &Snapshot) {
     let style = hud_style();
     let mut panel = TextPanel::styled(p, SERVER_W, style.background, style.shadow);
     panel.text(
+        // en: %s
         &crate::lang::trf!("modmsg.hud_widget.server", address),
         style.text,
     );
@@ -416,6 +427,7 @@ pub fn draw_fps(p: &mut Painter, snap: &Snapshot) {
     let style = hud_style();
     let mut panel = TextPanel::styled(p, FPS_W, style.background, style.shadow);
     panel.text(
+        // en: FPS: %s
         &crate::lang::trf!("modmsg.hud_widget.fps", fps_round(snap.fps)),
         style.text,
     );
@@ -428,18 +440,24 @@ pub fn draw_coords(p: &mut Painter, snap: &Snapshot) {
     let [x, y, z] = block_coords(snap.feet_pos);
     let face = facing_from_camera_yaw(snap.camera_yaw);
     let face_name = match face {
+        // en: north
         "north" => crate::lang::tr!("modmsg.hud_widget.direction.north"),
+        // en: south
         "south" => crate::lang::tr!("modmsg.hud_widget.direction.south"),
+        // en: west
         "west" => crate::lang::tr!("modmsg.hud_widget.direction.west"),
+        // en: east
         _ => crate::lang::tr!("modmsg.hud_widget.direction.east"),
     };
     let style = hud_style();
     let mut panel = TextPanel::styled(p, COORDS_W, style.background, style.shadow);
     panel.text(
+        // en: XYZ: %s, %s, %s
         &crate::lang::trf!("modmsg.hud_widget.coords", x, y, z),
         style.text,
     );
     panel.text(
+        // en: Facing: %s
         &crate::lang::trf!("modmsg.hud_widget.facing", face_name),
         style.text,
     );
@@ -453,6 +471,7 @@ pub fn draw_cps(p: &mut Painter, _snap: &Snapshot) {
     let style = hud_style();
     let mut panel = TextPanel::styled(p, CPS_W, style.background, style.shadow);
     panel.text(
+        // en: CPS: %s | %s
         &crate::lang::trf!("modmsg.hud_widget.cps", left, right),
         style.text,
     );
@@ -511,6 +530,7 @@ pub fn draw_combo(p: &mut Painter, _snap: &Snapshot) {
     let style = hud_style();
     let mut panel = TextPanel::styled(p, COMBO_W, style.background, style.shadow);
     panel.text(
+        // en: Combo: %s
         &crate::lang::trf!("modmsg.hud_widget.combo", count),
         style.text,
     );
@@ -530,6 +550,7 @@ pub fn draw_reach(p: &mut Painter, _snap: &Snapshot) {
     let style = hud_style();
     let mut panel = TextPanel::styled(p, REACH_W, style.background, style.shadow);
     panel.text(
+        // en: Reach: %s
         &crate::lang::trf!("modmsg.hud_widget.reach", format_hundredths(n)),
         style.text,
     );
@@ -647,4 +668,84 @@ mod hud_widget_tests {
         assert_eq!(lines[0].1, "02:00");
         assert_eq!(lines[1].1, format_duration(-1, 1.0, 20.0));
     }
+}
+
+
+pub const TEXT_H: f32 = WIDGET_H;
+
+/// Per-tick HUD readout published from the client thread (latency and held count).
+#[derive(Clone, Default)]
+pub struct Readout {
+    pub ping: Option<i32>,
+    pub speed: u32,
+    pub held: Option<std::sync::Arc<HeldCount>>,
+}
+
+pub(crate) fn readout(
+    bot: &azalea::Client,
+    _x: f64,
+    _z: f64,
+    held: Option<std::sync::Arc<HeldCount>>,
+) -> Readout {
+    if !super::enabled() {
+        return Readout::default();
+    }
+    let s = store();
+    let ping = if s.flag(setting::PING) {
+        let own = bot
+            .component::<azalea::player::GameProfileComponent>()
+            .map(|p| p.0.uuid.as_u128())
+            .unwrap_or(0);
+        crate::client::tablist::with_lookup(|l| l.latency(own)).filter(|&ms| ms > 0)
+    } else {
+        None
+    };
+    Readout {
+        ping,
+        speed: 0,
+        held,
+    }
+}
+
+fn count_held(slots: &[azalea_inventory::ItemStack], selected: usize) -> Option<(usize, u32)> {
+    use azalea_inventory::ItemStack;
+    use azalea_registry::builtin::ItemKind;
+    let held = slots
+        .get(36 + selected)?
+        .as_present()
+        .filter(|s| !s.is_empty())?;
+    let ranged = matches!(held.known_kind(), Some(ItemKind::Bow | ItemKind::Crossbow));
+    let (mut icon, mut total) = (None, 0u32);
+    for i in std::iter::once(45).chain(36..45).chain(9..36) {
+        let Some(s) = slots
+            .get(i)
+            .and_then(ItemStack::as_present)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let counts = if ranged {
+            matches!(
+                s.known_kind(),
+                Some(ItemKind::Arrow | ItemKind::SpectralArrow | ItemKind::TippedArrow)
+            )
+        } else {
+            s.is_same_item_and_components(held)
+        };
+        if counts {
+            icon.get_or_insert(i);
+            total += s.count as u32;
+        }
+    }
+    if !ranged && total == 1 && azalea_inventory::bundle::max_stack_size(held) <= 1 {
+        return None;
+    }
+    icon.map(|i| (i, total))
+}
+
+/// Raw inventory lookup for the tick thread: which slot holds the counted item and the total.
+pub(crate) fn held(slots: &[azalea_inventory::ItemStack], selected: usize) -> Option<(usize, u32)> {
+    (super::enabled() && store().flag(setting::HELD))
+        .then(|| count_held(slots, selected))
+        .flatten()
 }

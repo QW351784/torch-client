@@ -4,17 +4,16 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use azalea::Client;
 use azalea::entity::inventory::Inventory;
-use azalea::inventory::ContainerClickEvent;
-use azalea_inventory::operations::ThrowClick;
 use azalea_inventory::{ItemStack, Menu};
 use azalea_registry::builtin::ItemKind;
 
 use super::chat_math::{RED, say};
-use super::inventory_tweaks::may_drop;
+use super::inventory_tweaks::{may_drop, throw_stacks};
 use super::registry::{self, Id, commands as setting};
 use super::store;
 use crate::lang::{tr, trf};
 use crate::session::{Gamemode, SharedMutex};
+use crate::util::identifier::item_path;
 
 const SLOTS: RangeInclusive<u16> = 1..=45;
 
@@ -88,13 +87,7 @@ fn run(bot: &Client, shared: &SharedMutex, job: &mut Job) -> bool {
     if let Some(text) = note {
         say(shared, RED, text);
     }
-    for slot in throws {
-        bot.ecs.write().trigger(ContainerClickEvent {
-            entity: bot.entity,
-            window_id: 0,
-            operation: ThrowClick::All { slot }.into(),
-        });
-    }
+    throw_stacks(bot, throws);
     job.slots.as_ref().is_some_and(|s| !s.is_empty())
 }
 
@@ -103,7 +96,7 @@ fn held(menu: &Menu, slot: u16, what: What) -> Option<&'static str> {
         .slot(slot as usize)
         .and_then(ItemStack::as_present)?
         .kind;
-    (what == What::All || what == What::Item(kind)).then(|| bare(kind))
+    (what == What::All || what == What::Item(kind)).then(|| item_path(kind))
 }
 
 fn list(menu: &Menu, what: What) -> (VecDeque<u16>, Option<String>) {
@@ -112,18 +105,17 @@ fn list(menu: &Menu, what: What) -> (VecDeque<u16>, Option<String>) {
         .partition(|&i| held(menu, i, what).is_some_and(may_drop));
     let note = if !kept.is_empty() {
         let module = registry::module(Id::InventoryTweaks).label();
+        // en: Stacks kept by %1$s's anti-drop list: %2$s
         Some(trf!("commands.drop.kept", module, kept.len()))
     } else if slots.is_empty() {
         Some(match what {
+            // en: Your inventory is empty
             What::All => tr!("commands.drop.empty").to_string(),
-            What::Item(kind) => trf!("commands.drop.none", bare(kind)),
+            // en: No %s in your inventory
+            What::Item(kind) => trf!("commands.drop.none", item_path(kind)),
         })
     } else {
         None
     };
     (slots, note)
-}
-
-fn bare(kind: ItemKind) -> &'static str {
-    kind.to_str().trim_start_matches("minecraft:")
 }

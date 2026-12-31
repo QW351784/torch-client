@@ -1,6 +1,6 @@
 use super::kit::Tone;
-use super::mods::{CARD_GAP, CARD_PAD, ERROR, MODS_W, OK, card};
-use super::{BIND_H, ClickGuiState, Focus, INDENT, TIP_LINE, Ui, Window};
+use super::mods::{CARD_GAP, CARD_PAD, MODS_W, OK, card};
+use super::{BIND_H, ClickGuiState, ERROR, Focus, INDENT, PENDING, TIP_LINE, Ui, Window};
 use crate::gui::painter::Painter;
 use crate::lang::{Key, tr, trf, trn};
 use crate::modules::script::{self, online};
@@ -14,6 +14,7 @@ enum Act {
     Install(usize),
 }
 
+// en: Nothing here touches the network until you press the button below. It then downloads torchclient.com/mods-2026/index.json and every mod zip it lists into memory, now and each time this screen opens. A mod is only saved when you press its Install.
 const ASK: Key = Key::of("clickgui.explore.ask");
 
 impl ClickGuiState {
@@ -31,6 +32,7 @@ impl ClickGuiState {
     pub(super) fn explore_window(&mut self, p: &mut Painter, ui: &Ui) {
         let look = self.look;
         let active = self.focus == Focus::On(Window::Config) && self.drag.is_none();
+        // en: Explore mods
         let title = tr!("clickgui.mods.explore");
         let Some((x, top, cw, view_h, scroll)) =
             self.config_shell(p, ui, title, self.mods_h, active, MODS_W)
@@ -55,12 +57,14 @@ impl ClickGuiState {
             cy,
             half,
             bh,
+            // en: Back
             tr!("clickgui.back"),
             Tone::Plain,
             active,
         ) {
             act = Some(Act::Back);
         }
+        // en: Open website
         let website = tr!("clickgui.explore.open_website");
         if self.button(
             p,
@@ -88,6 +92,7 @@ impl ClickGuiState {
                 cy,
                 iw,
                 bh,
+                // en: Load mods from online server
                 tr!("clickgui.explore.allow"),
                 Tone::Primary,
                 active,
@@ -99,16 +104,22 @@ impl ClickGuiState {
             let count = view.listing.as_ref().map_or(0, |l| l.mods.len());
             let status = match &view.phase {
                 online::Phase::Fetching { total: 0, .. } => {
+                    // en: Reading the mod list...
                     tr!("clickgui.explore.reading").to_string()
                 }
                 online::Phase::Fetching { done, total } => {
+                    // en: Downloading %s of %s...
                     trf!("clickgui.explore.downloading", done + 1, total)
                 }
                 _ => match &view.listing {
+                    // en: %s mod, updated %s
+                    // en: %s mods, updated %s
+                    // en: %s mods, updated %s
                     Some(l) => trn!("clickgui.explore.listing", count, l.updated),
                     None => String::new(),
                 },
             };
+            // en: Stop loading online
             let stop = tr!("clickgui.explore.stop");
             let sw = (p.atlas.font.width_str(stop) + 12.0).floor();
             self.label(p, &status, ix, cy + 2.0, iw - sw - 4.0, look.text_dim());
@@ -123,10 +134,12 @@ impl ClickGuiState {
                     ix,
                     cy,
                     iw,
+                    // en: Could not load the mod list: %s
                     &trf!("clickgui.explore.load_failed", e),
                     ERROR,
                 );
                 cy += 2.0;
+                // en: Retry
                 let retry = tr!("clickgui.explore.retry");
                 let rw = (p.atlas.font.width_str(retry) + 16.0).floor();
                 if self.button(p, ui, ix, cy, rw, bh, retry, Tone::Primary, active) {
@@ -137,6 +150,16 @@ impl ClickGuiState {
 
             if let Some(listing) = &view.listing {
                 self.explore_h.resize(listing.mods.len(), 0.0);
+                if !listing.mods.is_empty() {
+                    cy = self.paragraph(
+                        p,
+                        ix,
+                        cy,
+                        iw,
+                        super::mods::CHAT_NOTE.get(),
+                        look.text_dim(),
+                    ) + 2.0;
+                }
                 for (i, m) in listing.mods.iter().enumerate() {
                     let (under, pressed) = self.remote_card(p, ui, m, i, ix, cy, iw, busy, active);
                     if pressed {
@@ -193,8 +216,11 @@ impl ClickGuiState {
             .as_ref()
             .is_some_and(|v| v.as_deref() == Some(m.version.as_str()));
         let label = match (&have, current) {
+            // en: Install
             (None, _) => tr!("clickgui.mods.install"),
+            // en: Installed
             (_, true) => tr!("clickgui.explore.installed"),
+            // en: Update
             (_, false) => tr!("clickgui.explore.update"),
         };
 
@@ -232,7 +258,7 @@ impl ClickGuiState {
                 cy,
                 cw,
                 &script::permission_notice(perm, &m.id),
-                super::mods::PENDING,
+                PENDING,
             );
         }
         cy += 2.0;

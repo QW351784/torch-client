@@ -43,7 +43,9 @@ static REQUEST: AtomicU8 = AtomicU8::new(0);
 const OWNER: &str = "seed_cracker";
 
 static GROUPS: [Key; 2] = [
+    // en: Overworld
     Key::of("lists.finders.group.overworld"),
+    // en: End
     Key::of("lists.finders.group.end"),
 ];
 
@@ -51,20 +53,35 @@ static GROUPS: [Key; 2] = [
 pub(crate) const fn finder_key(kind: seedcrack::FinderKind) -> Key {
     use seedcrack::FinderKind as F;
     match kind {
+        // en: Buried treasure
         F::BuriedTreasure => const { Key::of("lists.finders.buried_treasure") },
+        // en: Desert pyramid
         F::DesertPyramid => const { Key::of("lists.finders.desert_pyramid") },
+        // en: Jungle temple
         F::JungleTemple => const { Key::of("lists.finders.jungle_temple") },
+        // en: Swamp hut
         F::SwampHut => const { Key::of("lists.finders.swamp_hut") },
+        // en: Igloo
         F::Igloo => const { Key::of("lists.finders.igloo") },
+        // en: Shipwreck
         F::Shipwreck => const { Key::of("lists.finders.shipwreck") },
+        // en: Ocean monument
         F::Monument => const { Key::of("lists.finders.monument") },
+        // en: Pillager outpost
         F::Outpost => const { Key::of("lists.finders.outpost") },
+        // en: Trial chambers
         F::TrialChambers => const { Key::of("lists.finders.trial_chambers") },
+        // en: End city
         F::EndCity => const { Key::of("lists.finders.end_city") },
+        // en: End pillars
         F::EndPillars => const { Key::of("lists.finders.end_pillars") },
+        // en: End gateway
         F::EndGateway => const { Key::of("lists.finders.end_gateway") },
+        // en: Dungeon
         F::Dungeon => const { Key::of("lists.finders.dungeon") },
+        // en: Desert well
         F::DesertWell => const { Key::of("lists.finders.desert_well") },
+        // en: Geode
         F::Geode => const { Key::of("lists.finders.geode") },
     }
 }
@@ -78,10 +95,15 @@ pub(crate) fn finder_label(kind: seedcrack::FinderKind) -> &'static str {
 pub(crate) fn decorator_label(kind: seedcrack::DecoratorKind) -> &'static str {
     use seedcrack::DecoratorKind as D;
     match kind {
+        // en: dungeon
         D::Dungeon => crate::lang::tr!("lists.finders.decorator.dungeon"),
+        // en: deep dungeon
         D::DeepDungeon => crate::lang::tr!("lists.finders.decorator.deep_dungeon"),
+        // en: desert well
         D::DesertWell => crate::lang::tr!("lists.finders.decorator.desert_well"),
+        // en: end gateway
         D::EndGateway => crate::lang::tr!("lists.finders.decorator.end_gateway"),
+        // en: geode
         D::Geode => crate::lang::tr!("lists.finders.decorator.geode"),
     }
 }
@@ -108,6 +130,7 @@ fn build_finders() -> Built {
 
 pub static FINDERS: BitList = BitList::new(
     "seed_cracker",
+    // en: Finders
     Key::of("lists.finders.title"),
     214.0,
     &GROUPS,
@@ -230,6 +253,7 @@ pub fn tick(_bot: &azalea::Client, shared: &crate::session::SharedMutex) {
         let mut s = shared.lock().unwrap();
         super::chat_math::show_local_colored(
             &mut s.session,
+            // en: Seed Cracker: not in this build (the seed_cracker feature)
             crate::lang::tr!("seed_cracker.not_built"),
             super::chat_math::RED,
         );

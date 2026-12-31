@@ -34,15 +34,18 @@ async fn install() -> Result<bool, String> {
             "worlds",
             "the page is not cross-origin isolated; the world module cannot run"
         );
+        // en: Singleplayer needs this page to be served with the COOP and COEP headers, which make it cross-origin isolated. This server does not send them.
         return Err(crate::lang::tr!("singleplayer.web.not_isolated").to_owned());
     }
     let expected = library::expected_sha256();
     if expected.is_empty() {
         crate::log_warn!("worlds", "this build names no world module");
+        // en: This build of the game has no singleplayer world server.
         return Err(crate::lang::tr!("singleplayer.web.no_module").to_owned());
     }
     let url = library::module_url().map_err(|e| {
         crate::log_warn!("worlds", "no address for the world module: {e}");
+        // en: This build of the game has no singleplayer world server.
         crate::lang::tr!("singleplayer.web.no_module").to_owned()
     })?;
     if library::usable().await {
@@ -54,6 +57,7 @@ async fn install() -> Result<bool, String> {
     let mut report = |done: u64, total: u64| PROGRESS.report(done, total);
     let fetched = http::get_bytes(&url, 0, &mut report).await.map_err(|e| {
         crate::log_warn!("worlds", "could not download {url}: {e}");
+        // en: The download failed: %s
         crate::lang::trf!("singleplayer.web.download_failed", e)
     })?;
     let packed = match fetched {
@@ -67,6 +71,7 @@ async fn install() -> Result<bool, String> {
     drop(packed);
     if let Err(e) = unpacked {
         crate::log_warn!("worlds", "{url} is not a gzip stream: {e}");
+        // en: The downloaded world server is damaged. Try again.
         return Err(crate::lang::tr!("singleplayer.web.damaged").to_owned());
     }
     let found = crate::util::hash::sha256_hex(&module);
@@ -75,10 +80,12 @@ async fn install() -> Result<bool, String> {
             "worlds",
             "{url} unpacks to SHA-256 {found}; the page names {expected}"
         );
+        // en: The downloaded world server is damaged. Try again.
         return Err(crate::lang::tr!("singleplayer.web.damaged").to_owned());
     }
     keep(&url, &module).await.map_err(|e| {
         crate::log_warn!("worlds", "could not keep the world module: {e}");
+        // en: The browser did not keep the world server: %s
         crate::lang::trf!("singleplayer.web.not_kept", e)
     })?;
     crate::log_info!(

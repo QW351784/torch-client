@@ -953,21 +953,25 @@ fn unescape(body: &str, line: usize) -> Result<String, String> {
                 i += 2;
             }
             'u' => {
-                let mut close = None;
-                for k in i..n {
-                    if chars[k] == '}' {
-                        close = Some(k);
-                        break;
-                    }
+                let braced = i < n && chars[i] == '{';
+                if braced {
+                    i += 1;
                 }
-                let close = match close {
-                    Some(c) => c,
-                    None => return Err(format!("line {line}: invalid \\u escape")),
-                };
-                let s: String = chars[i..close].iter().filter(|&&c| c != '_').collect();
+                let start = i;
+                while i < n && chars[i] != '}' && (!braced || chars[i].is_ascii_hexdigit() || chars[i] == '_') {
+                    i += 1;
+                }
+                if braced {
+                    if i >= n || chars[i] != '}' {
+                        return Err(format!("line {line}: invalid \\u escape"));
+                    }
+                } else if i - start != 4 {
+                    return Err(format!("line {line}: invalid \\u escape"));
+                }
+                let s: String = chars[start..i].iter().filter(|&&c| c != '_').collect();
                 let v = u32::from_str_radix(&s, 16).map_err(|_| format!("line {line}: invalid \\u escape"))?;
                 out.push(char::from_u32(v).unwrap_or('\u{fffd}'));
-                i = close + 1;
+                if braced { i += 1; }
             }
             '\n' | '\r' => {
                 while i < n && matches!(chars[i], ' ' | '\t' | '\r' | '\n') {
@@ -1704,9 +1708,8 @@ fn wanted_files(generated: &Generated, report: &mut Report, root: &Path) -> Vec<
                 }
             };
             for (k, val) in entries {
-                if starts_hand_written(&k.text) {
-                    upsert_json(&mut table, k.text, val);
-                }
+                let _ = starts_hand_written(&k.text);
+                upsert_json(&mut table, k.text, val);
             }
         }
         let pairs: &[(String, String)] = if area == "modules" { &generated.modules } else { &generated.options };

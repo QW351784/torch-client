@@ -13,6 +13,8 @@ mod tree;
 pub use args::{Arg, ArgKind, ArgValue, bind, usage};
 #[cfg(lua_mods)]
 pub use builtin::norm;
+#[cfg(feature = "click_gui")]
+pub use table::profiles_changed;
 #[cfg(lua_mods)]
 pub use table::{Decl, ScriptCommand, install_scripts, resolve_script};
 
@@ -27,6 +29,12 @@ pub fn intercept(_: &SharedMutex, line: String) -> Option<String> {
 #[cfg(not(feature = "click_gui"))]
 #[inline(always)]
 pub fn is_client_line(_: &str) -> bool {
+    false
+}
+
+#[cfg(not(feature = "click_gui"))]
+#[inline(always)]
+pub fn is_builtin_line(_: &str) -> bool {
     false
 }
 
@@ -51,39 +59,61 @@ pub fn generation() -> u64 {
     0
 }
 
+#[cfg(not(feature = "click_gui"))]
+#[inline(always)]
+pub fn key_toggled(_: &SharedMutex, _: impl Into<crate::modules::registry::ModuleIx>) {}
+
 #[cfg(feature = "click_gui")]
 pub use on::*;
 
 #[cfg(feature = "click_gui")]
 mod on {
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-    use super::builtin::{Call, Line, norm, rescued};
+    use super::builtin::{Call, Line, norm, rescued, toggled_line};
     use super::table::{self, Owner};
     use super::tree::Names;
     use super::{SharedMutex, args};
     use crate::lang::{tr, trf};
     use crate::modules::chat_math::show_local_spans;
-    use crate::modules::registry::{self, Id};
+    use crate::modules::registry::{self, Id, ModuleIx};
     use crate::modules::store;
     use crate::play::commands::CommandTree;
+
+    static FEEDBACK: AtomicBool = AtomicBool::new(false);
+
+    pub fn set_feedback(on: bool) {
+        FEEDBACK.store(on, Relaxed);
+    }
+
+    pub fn key_toggled(shared: &SharedMutex, id: impl Into<ModuleIx>) {
+        if FEEDBACK.load(Relaxed) {
+            show(shared, vec![toggled_line(registry::module(id))]);
+        }
+    }
 
     const DEFAULT_PREFIX: &str = ".";
 
     pub fn check_prefix(p: &str) -> Result<(), String> {
         let Some(first) = p.chars().next() else {
+            // en: The prefix cannot be empty
             return Err(tr!("commands.prefix_check.empty").to_string());
         };
         if first == '/' {
+            // en: The prefix cannot start with /, which is the server's
             return Err(tr!("commands.prefix_check.slash").to_string());
         }
         if first.is_alphanumeric() {
+            // en: The prefix cannot start with a letter or digit, or ordinary chat would be taken
             return Err(tr!("commands.prefix_check.alnum").to_string());
         }
         if p.chars().any(char::is_whitespace) {
+            // en: The prefix cannot hold a space
             return Err(tr!("commands.prefix_check.space").to_string());
         }
         if p.chars().count() > 4 {
+            // en: The prefix is at most 4 characters
             return Err(tr!("commands.prefix_check.too_long").to_string());
         }
         Ok(())
@@ -143,6 +173,7 @@ mod on {
         else {
             show(
                 shared,
+                // en: Unknown command %1$s%2$s; %1$shelp lists them
                 vec![Line::error(trf!("commands.unknown", prefix, name))],
             );
             return None;
@@ -182,6 +213,7 @@ mod on {
             Owner::Script(sc) => {
                 if !s.enabled(sc.module) {
                     let m = registry::module(sc.module);
+                    // en: %1$s is off; %2$stoggle %3$s turns it on
                     let why = trf!("commands.script_off", m.label(), prefix, norm(m.name));
                     show(shared, vec![Line::error(why)]);
                     return None;
@@ -219,6 +251,19 @@ mod on {
 
     pub fn is_client_line(line: &str) -> bool {
         !plain(line) && store().enabled(Id::Commands) && split(line, &prefix()).is_some()
+    }
+
+    pub fn is_builtin_line(line: &str) -> bool {
+        if plain(line) || !store().enabled(Id::Commands) {
+            return false;
+        }
+        let Some((name, _)) = split(line, &prefix()) else {
+            return false;
+        };
+        let table = table::table();
+        rescued(&name, |n| {
+            table.find(n).map(|c| matches!(c.owner, Owner::Builtin(_)))
+        }) == Some(true)
     }
 
     pub fn completion_at(line: &str, cursor: usize) -> Option<(char, Arc<CommandTree>)> {

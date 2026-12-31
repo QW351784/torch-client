@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 
-use super::{LANGUAGES_KEY, META_KEY, Stage, call_page, download, pack, store};
+use super::{LANGUAGES_KEY, META_KEY, Stage, call_page, download, fold, pack, store};
 use crate::log_warn;
 
 const EXPORT_KEY: &str = ".export";
@@ -45,11 +45,17 @@ impl Part {
 
     pub(crate) fn caption(self) -> &'static str {
         match self {
+            // en: Jar Assets
             Part::Jar => crate::lang::tr!("asset_export.part.jar"),
+            // en: Panorama
             Part::Panorama => crate::lang::tr!("asset_export.part.panorama"),
+            // en: Unifont
             Part::Unifont => crate::lang::tr!("asset_export.part.unifont"),
+            // en: Sound subset
             Part::Sounds => crate::lang::tr!("asset_export.part.sounds"),
+            // en: Languages table
             Part::Languages => crate::lang::tr!("asset_export.part.languages"),
+            // en: Current language
             Part::Language => crate::lang::tr!("asset_export.part.language"),
         }
     }
@@ -105,8 +111,8 @@ fn words(parts: u8, sep: &str) -> String {
 }
 
 pub(super) fn current_entries() -> Vec<(String, Vec<u8>)> {
-    if let Some(built) = store::INSTALLED.lock().unwrap().as_deref()
-        && let Ok(entries) = read(built)
+    if let Some(built) = store::INSTALLED.lock().unwrap().as_ref()
+        && let Ok(entries) = read(&built.bytes)
     {
         return entries;
     }
@@ -224,6 +230,7 @@ pub(crate) enum Refused {
 impl Refused {
     pub(crate) fn short(&self) -> String {
         match self {
+            // en: Failed. Not a Torch assets file
             Refused::NotOurs => crate::lang::tr!("install.refused.not_ours").to_owned(),
             Refused::Version(v) => {
                 let v: String = v
@@ -231,21 +238,27 @@ impl Refused {
                     .filter(|c| c.is_ascii_alphanumeric() || *c == '.')
                     .collect();
                 if v.is_empty() {
+                    // en: Failed. Not made for %s
                     crate::lang::trf!("install.refused.not_for", crate::ASSET_VERSION)
                 } else {
+                    // en: Failed. Made for %s not %s
                     crate::lang::trf!("install.refused.made_for", v, crate::ASSET_VERSION)
                 }
             }
+            // en: Failed. The file holds nothing
             Refused::Empty => crate::lang::tr!("install.refused.empty").to_owned(),
         }
     }
 
     pub(crate) fn long(&self) -> String {
         match self {
+            // en: not a Torch assets file
             Refused::NotOurs => crate::lang::tr!("asset_export.refused.not_ours").to_owned(),
             Refused::Version(v) => {
+                // en: made for %s, this needs %s
                 crate::lang::trf!("asset_export.refused.version", v, crate::ASSET_VERSION)
             }
+            // en: the file holds nothing to import
             Refused::Empty => crate::lang::tr!("asset_export.refused.empty").to_owned(),
         }
     }
@@ -385,10 +398,7 @@ pub(crate) fn import_into_running(bytes: &[u8]) -> Result<String, Refused> {
         if part_of(&key) == Some(Part::Languages) {
             super::super::language::adopt(&bytes);
         }
-        match entries.iter().position(|(k, _)| *k == key) {
-            Some(at) => entries[at].1 = bytes,
-            None => entries.push((key, bytes)),
-        }
+        fold(&mut entries, [(key, bytes)]);
     }
     if !entries.iter().any(|(k, _)| k == META_KEY) {
         entries.push((
@@ -402,7 +412,8 @@ pub(crate) fn import_into_running(bytes: &[u8]) -> Result<String, Refused> {
     let mut reload = parts & (Part::Jar.bit() | Part::Panorama.bit() | Part::Unifont.bit()) != 0;
     #[cfg(feature = "audio")]
     if !sounds.is_empty() {
-        if crate::audio::installed() {
+        if crate::audio::running_set() == Some(crate::audio::subset::Set::Full) {
+        } else if crate::audio::installed() {
             reload = true;
         } else if let Some(set) = crate::audio::store::Sounds::from_entries(sounds) {
             crate::audio::adopt(set);
@@ -416,8 +427,10 @@ pub(crate) fn import_into_running(bytes: &[u8]) -> Result<String, Refused> {
     super::MISSING.store(0, Ordering::Relaxed);
 
     let key = if reload {
+        // en: Imported: %s. Reload the page to use them
         const { crate::lang::Key::of("asset_export.imported_reload") }
     } else {
+        // en: Imported: %s
         const { crate::lang::Key::of("asset_export.imported") }
     };
     let args = [words(parts, ", ")];

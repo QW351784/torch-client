@@ -28,6 +28,7 @@ pub fn tokens(raw: &str) -> Result<Vec<Tok>, String> {
                     }
                     '\\' => match chars.next() {
                         Some((_, e @ ('"' | '\\'))) => text.push(e),
+                        // en: Invalid escape sequence '\%s' in quoted string
                         Some((_, e)) => return Err(trf!("commands.args.bad_escape", e)),
                         None => break,
                     },
@@ -35,6 +36,7 @@ pub fn tokens(raw: &str) -> Result<Vec<Tok>, String> {
                 }
             }
             if !closed {
+                // en: Unclosed quoted string
                 return Err(tr!("commands.args.unclosed").to_string());
             }
         } else {
@@ -118,6 +120,7 @@ pub fn bind(args: &[Arg], raw: &str) -> Result<Vec<(&'static str, ArgValue)>, St
             if a.optional {
                 return Ok(out);
             }
+            // en: Missing <%s>
             return Err(trf!("commands.args.missing", a.name));
         };
         let value = match a.kind {
@@ -129,6 +132,7 @@ pub fn bind(args: &[Arg], raw: &str) -> Result<Vec<(&'static str, ArgValue)>, St
             ArgKind::Int => ArgValue::Int(
                 tok.text
                     .parse()
+                    // en: <%1$s> is a whole number, not `%2$s`
                     .map_err(|_| trf!("commands.args.not_int", a.name, tok.text))?,
             ),
             ArgKind::Number => ArgValue::Num(
@@ -136,17 +140,20 @@ pub fn bind(args: &[Arg], raw: &str) -> Result<Vec<(&'static str, ArgValue)>, St
                     .parse::<f64>()
                     .ok()
                     .filter(|x| x.is_finite())
+                    // en: <%1$s> is a number, not `%2$s`
                     .ok_or_else(|| trf!("commands.args.not_number", a.name, tok.text))?,
             ),
             ArgKind::Bool => match tok.text.as_str() {
                 "true" => ArgValue::Bool(true),
                 "false" => ArgValue::Bool(false),
+                // en: <%1$s> is true or false, not `%2$s`
                 other => return Err(trf!("commands.args.not_bool", a.name, other)),
             },
         };
         out.push((a.name, value));
     }
     if toks.len() > args.len() {
+        // en: Too many arguments, starting at `%s`
         return Err(trf!("commands.args.too_many", toks[args.len()].text));
     }
     Ok(out)

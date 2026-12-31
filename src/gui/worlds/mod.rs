@@ -13,7 +13,7 @@ pub mod gamerules;
 pub mod install;
 #[allow(
     dead_code,
-    reason = "nothing opens it until the singleplayer backend exists"
+    reason = "26.3 opens `WorldOptionsScreen` instead, which uses the port field only"
 )]
 pub mod lan;
 pub mod optimize;
@@ -53,6 +53,7 @@ pub(in crate::gui) fn hover_tooltip(p: &mut Painter, ctx: &ScreenCtx, text: &str
 }
 
 pub(in crate::gui) fn unsupported_text() -> String {
+    // en: Not supported in singleplayer yet.
     crate::lang::tr!("singleplayer.unsupported").to_owned()
 }
 

@@ -4,7 +4,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::{Mesh, Quat, Transform, Vec3};
 
 use crate::entities::TexturePath;
-use crate::entities::feed::DRAGON_DEATH_TICKS;
+use crate::entities::animation::DRAGON_DEATH_TICKS;
 use crate::entities::models::monsters::dragon;
 use crate::entities::registry::Registry;
 use crate::entities::state::{DragonPose, EntityState};
@@ -50,11 +50,12 @@ pub fn register(registry: &mut Registry) {
             dragon::setup_anim,
         )
         .with_root(root)
-        .with_blend(Blend::Additive),
+        .with_blend(Blend::Additive)
+        .without_hurt_overlay(),
     );
     registry.add(
         EntityKind::EnderDragon,
-        RenderSpec::built("ender_dragon_rays", rays_key, rays_mesh, untextured)
+        RenderSpec::built("ender_dragon_rays", rays_key, rays_mesh, |_| None)
             .with_root(rays_root)
             .with_visible(is_dying)
             .with_blend(Blend::Additive)
@@ -117,10 +118,6 @@ fn rays_root(st: &EntityState) -> RootPose {
         },
         ..RootPose::default()
     }
-}
-
-fn untextured(_st: &EntityState) -> Option<TexturePath> {
-    None
 }
 
 fn rays_key(st: &EntityState) -> TexturePath {

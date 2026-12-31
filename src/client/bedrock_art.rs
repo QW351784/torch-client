@@ -150,7 +150,9 @@ pub(crate) const FILES: &[(&str, &str)] = &[
 
 const TOTAL: u16 = FILES.len() as u16;
 
+// en: GitHub did not answer
 const NO_ANSWER: crate::lang::Key = crate::lang::Key::of("client.bedrock_art.no_answer");
+// en: A button texture arrived damaged
 const DAMAGED: crate::lang::Key = crate::lang::Key::of("client.bedrock_art.damaged");
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

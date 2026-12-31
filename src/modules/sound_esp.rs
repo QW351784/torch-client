@@ -19,8 +19,11 @@ use crate::lang::Key;
 static EDGE: Edge = Edge::new(Id::SoundEsp);
 
 static GROUPS: [Key; 3] = [
+    // en: Blocks
     Key::of("lists.sounds.group.blocks"),
+    // en: Entities
     Key::of("lists.sounds.group.entities"),
+    // en: Other
     Key::of("lists.sounds.group.other"),
 ];
 
@@ -104,6 +107,7 @@ fn build() -> Built {
 
 pub static SOUNDS: BitList = BitList::new(
     "sound_esp",
+    // en: Sounds
     Key::of("lists.sounds.title"),
     214.0,
     &GROUPS,
@@ -170,8 +174,7 @@ fn by_state() -> &'static [u16] {
                 let Ok(state) = BlockState::try_from(id) else {
                     return NO_ROW;
                 };
-                const PREFIX: usize = "minecraft:".len();
-                let name = &state.as_block_kind().to_str()[PREFIX..];
+                let name = super::esp::blocks::id_of(state);
                 if name == "nether_portal" {
                     return portal;
                 }
@@ -315,16 +318,12 @@ pub fn tick() -> Tick {
         }
     }
     let s = store();
-    let key = [
+    let key = esp_table::hash([
         GENERATION.load(Relaxed),
         SOUNDS.generation() as u64,
         s.choice(setting::SHAPE) as u64,
         s.num(setting::FILL).to_bits() as u64,
-    ]
-    .into_iter()
-    .fold(0xcbf2_9ce4_8422_2325_u64, |h, v| {
-        (h ^ v).wrapping_mul(0x100_0000_01b3)
-    });
+    ]);
     Tick {
         running: true,
         edged: phase == Phase::Started,
@@ -354,10 +353,7 @@ pub fn append(cap: usize, boxes: &mut Vec<Found>, slots: &mut Vec<Slot>) {
             exposed: false,
             fade: false,
         };
-        let slot = slots.iter().position(|s| *s == slot).unwrap_or_else(|| {
-            slots.push(slot);
-            slots.len() - 1
-        }) as u16;
+        let slot = esp_table::intern(slots, slot);
         boxes.push(Found {
             x: at[0],
             y: at[1],

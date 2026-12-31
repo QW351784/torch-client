@@ -35,6 +35,7 @@ pub mod creative;
 pub mod credits;
 pub mod crosshair;
 pub mod death;
+pub(crate) mod debug_location;
 pub mod dialog;
 pub mod disconnected;
 pub mod draw;
@@ -47,12 +48,16 @@ pub mod gamemode_switcher;
 pub mod gamepad_menu;
 #[cfg(feature = "gamepad")]
 pub mod radial_menu;
+#[cfg(all(feature = "mobile_ui", target_os = "android"))]
+pub mod gyro_menu;
 pub mod health;
 pub mod hud;
 #[cfg(feature = "hud_editor")]
 pub mod hud_editor;
 pub mod hud_layout;
 pub mod keybinds;
+#[cfg(feature = "lan_discovery")]
+pub mod lan;
 #[cfg(feature = "asset_download")]
 pub mod language;
 pub mod level_loading;
@@ -72,6 +77,9 @@ pub mod options;
 pub mod overlay_mask;
 #[cfg(any(resource_packs, feature = "shader_support"))]
 pub mod packdrop;
+#[cfg(any(resource_packs, feature = "shader_support", singleplayer))]
+#[cfg_attr(not(any(resource_packs, singleplayer)), allow(dead_code))]
+mod packlist;
 pub mod painter;
 pub mod pause;
 pub mod ping;
@@ -111,10 +119,14 @@ pub mod tablist;
 pub mod title;
 pub mod toast;
 pub mod tooltip;
+#[cfg(feature = "mobile_ui")]
+pub mod touchchoice;
 #[cfg(feature = "tutorial")]
 pub mod tutorial;
 #[cfg(all(feature = "update_checker", not(target_arch = "wasm32")))]
 pub mod updatecheck;
+#[cfg(voice_chat)]
+pub mod voice_chat;
 pub mod waypoint_style;
 pub mod widgets;
 pub mod winscreen;
@@ -144,6 +156,8 @@ pub enum Screen {
     SelfUpdate,
     #[cfg(all(feature = "update_checker", not(target_arch = "wasm32")))]
     UpdateCheck,
+    #[cfg(feature = "mobile_ui")]
+    TouchChoice,
     #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
     AssetImport,
     Accounts,
@@ -189,7 +203,7 @@ pub enum Screen {
     #[cfg(singleplayer)]
     #[allow(
         dead_code,
-        reason = "nothing opens it until the singleplayer backend exists"
+        reason = "nothing opens it; `WorldOptions` has its controls"
     )]
     MultiplayerOptions,
     #[cfg(singleplayer)]
@@ -200,10 +214,11 @@ pub enum Screen {
     CustomProxy,
     Disconnected,
     Pause,
-    #[allow(dead_code, reason = "no button opens it yet")]
     WorldOptions,
     Options,
     VideoSettings,
+    #[cfg(feature = "render_lod")]
+    LodOptions,
     Controls,
     MouseSettings,
     Accessibility,
@@ -211,6 +226,8 @@ pub enum Screen {
     GamepadSettings,
     #[cfg(feature = "gamepad")]
     RadialMenuEditor,
+    #[cfg(all(feature = "mobile_ui", target_os = "android"))]
+    GyroSettings,
     #[cfg(feature = "mobile_ui")]
     TouchLayout,
     GameSettings,
@@ -270,11 +287,37 @@ pub enum Screen {
 
     #[cfg(lua_mods)]
     LuaList,
+    #[cfg(voice_chat)]
+    VoiceChat,
+    #[cfg(feature = "replay")]
+    ReplayControls,
 }
 
 impl Screen {
     pub fn is_open(self) -> bool {
         self != Screen::None
+    }
+
+    pub fn is_replay_controls(self) -> bool {
+        #[cfg(feature = "replay")]
+        {
+            self == Screen::ReplayControls
+        }
+        #[cfg(not(feature = "replay"))]
+        {
+            false
+        }
+    }
+
+    pub fn is_voice_chat(self) -> bool {
+        #[cfg(voice_chat)]
+        {
+            self == Screen::VoiceChat
+        }
+        #[cfg(not(voice_chat))]
+        {
+            false
+        }
     }
 
     pub fn is_modal(self) -> bool {
@@ -286,131 +329,92 @@ impl Screen {
     }
 
     pub fn is_menu(self) -> bool {
-        if matches!(
-            self,
+        match self {
             Screen::Title
-                | Screen::Multiplayer
-                | Screen::ManageServer
-                | Screen::DirectConnect
-                | Screen::Accounts
-                | Screen::EditProfile
-                | Screen::Credits
-                | Screen::Disconnected
-                | Screen::LevelLoading
-        ) {
-            return true;
-        }
-        #[cfg(feature = "asset_download")]
-        if matches!(self, Screen::AssetDownload | Screen::Language) {
-            return true;
-        }
-        #[cfg(any(feature = "eagler", target_arch = "wasm32"))]
-        if self == Screen::CustomProxy {
-            return true;
-        }
-        #[cfg(feature = "replay")]
-        if self == Screen::Replays {
-            return true;
-        }
-        #[cfg(singleplayer)]
-        if self.is_world_menu() || self == Screen::SavingLevel {
-            return true;
-        }
-        #[cfg(self_update)]
-        if self == Screen::SelfUpdate {
-            return true;
-        }
-        #[cfg(all(feature = "update_checker", not(target_arch = "wasm32")))]
-        if self == Screen::UpdateCheck {
-            return true;
-        }
-        #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
-        if self == Screen::AssetImport {
-            return true;
-        }
-        #[cfg(feature = "online_mode")]
-        {
-            matches!(
-                self,
-                Screen::AddAccount | Screen::MicrosoftLogin | Screen::BanNotice
-            )
-        }
-        #[cfg(not(feature = "online_mode"))]
-        {
-            false
+            | Screen::Multiplayer
+            | Screen::ManageServer
+            | Screen::DirectConnect
+            | Screen::Accounts
+            | Screen::EditProfile
+            | Screen::Credits
+            | Screen::Disconnected
+            | Screen::LevelLoading => true,
+            #[cfg(feature = "asset_download")]
+            Screen::AssetDownload | Screen::Language => true,
+            #[cfg(any(feature = "eagler", target_arch = "wasm32"))]
+            Screen::CustomProxy => true,
+            #[cfg(feature = "replay")]
+            Screen::Replays => true,
+            #[cfg(singleplayer)]
+            Screen::SavingLevel => true,
+            #[cfg(self_update)]
+            Screen::SelfUpdate => true,
+            #[cfg(all(feature = "update_checker", not(target_arch = "wasm32")))]
+            Screen::UpdateCheck => true,
+            #[cfg(feature = "mobile_ui")]
+            Screen::TouchChoice => true,
+            #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
+            Screen::AssetImport => true,
+            #[cfg(feature = "online_mode")]
+            Screen::AddAccount | Screen::MicrosoftLogin | Screen::BanNotice => true,
+            #[cfg(singleplayer)]
+            _ if self.is_world_menu() => true,
+            _ => false,
         }
     }
 
     pub fn is_local_overlay(self) -> bool {
-        if matches!(
-            self,
-            Screen::Dialog | Screen::Advancements | Screen::Statistics | Screen::GameModeSwitcher
-        ) {
-            return true;
-        }
-        #[cfg(lua_mods)]
-        if self == Screen::LuaList {
-            return true;
-        }
-        #[cfg(feature = "hud_editor")]
-        if self == Screen::HudEditor {
-            return true;
-        }
-        #[cfg(feature = "click_gui")]
-        {
-            self == Screen::ClickGui
-        }
-        #[cfg(not(feature = "click_gui"))]
-        {
-            false
+        match self {
+            Screen::Dialog
+            | Screen::Advancements
+            | Screen::Statistics
+            | Screen::GameModeSwitcher => true,
+            #[cfg(voice_chat)]
+            Screen::VoiceChat => true,
+            #[cfg(feature = "replay")]
+            Screen::ReplayControls => true,
+            #[cfg(lua_mods)]
+            Screen::LuaList => true,
+            #[cfg(feature = "hud_editor")]
+            Screen::HudEditor => true,
+            #[cfg(feature = "click_gui")]
+            Screen::ClickGui => true,
+            _ => false,
         }
     }
 
     pub fn is_options(self) -> bool {
-        #[cfg(feature = "shader_support")]
-        if matches!(self, Screen::ShaderPacks | Screen::ShaderOptions) {
-            return true;
-        }
-        #[cfg(feature = "audio")]
-        if matches!(self, Screen::AudioSettings | Screen::Music) {
-            return true;
-        }
-        #[cfg(resource_packs)]
-        if self == Screen::ResourcePacks {
-            return true;
-        }
-        #[cfg(explore_modrinth)]
-        if self == Screen::ExplorePacks {
-            return true;
-        }
-        #[cfg(feature = "mobile_ui")]
-        if self == Screen::TouchLayout {
-            return true;
-        }
-        #[cfg(feature = "gamepad")]
-        if matches!(self, Screen::GamepadSettings | Screen::RadialMenuEditor) {
-            return true;
-        }
-        #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
-        if self == Screen::ExportAssets {
-            return true;
-        }
-        #[cfg(feature = "benchmark_feature")]
-        if self == Screen::Benchmark {
-            return true;
-        }
-        matches!(
-            self,
+        match self {
             Screen::Options
-                | Screen::VideoSettings
-                | Screen::Controls
-                | Screen::MouseSettings
-                | Screen::Accessibility
-                | Screen::GameSettings
-                | Screen::ManageStorage
-                | Screen::ExportLog
-                | Screen::Networking
-        )
+            | Screen::VideoSettings
+            | Screen::Controls
+            | Screen::MouseSettings
+            | Screen::GameSettings
+            | Screen::ManageStorage
+            | Screen::ExportLog
+            | Screen::Networking => true,
+            #[cfg(feature = "shader_support")]
+            Screen::ShaderPacks | Screen::ShaderOptions => true,
+            #[cfg(feature = "audio")]
+            Screen::AudioSettings | Screen::Music => true,
+            #[cfg(resource_packs)]
+            Screen::ResourcePacks => true,
+            #[cfg(explore_modrinth)]
+            Screen::ExplorePacks => true,
+            #[cfg(feature = "mobile_ui")]
+            Screen::TouchLayout => true,
+            #[cfg(feature = "gamepad")]
+            Screen::GamepadSettings | Screen::RadialMenuEditor => true,
+            #[cfg(all(feature = "mobile_ui", target_os = "android"))]
+            Screen::GyroSettings => true,
+            #[cfg(feature = "render_lod")]
+            Screen::LodOptions => true,
+            #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
+            Screen::ExportAssets => true,
+            #[cfg(feature = "benchmark_feature")]
+            Screen::Benchmark => true,
+            _ => false,
+        }
     }
 
     pub fn chat_open(self) -> bool {
@@ -464,73 +468,55 @@ impl Screen {
     }
 
     pub fn tab_navigates(self) -> bool {
-        if self.is_options() {
-            return true;
-        }
-        #[cfg(feature = "replay")]
-        if self == Screen::Replays {
-            return true;
-        }
-        #[cfg(any(feature = "eagler", target_arch = "wasm32"))]
-        if self == Screen::CustomProxy {
-            return true;
-        }
-        #[cfg(singleplayer)]
-        if self.is_world_menu()
-            || matches!(self, Screen::MultiplayerOptions | Screen::InWorldGameRules)
-        {
-            return true;
-        }
-        #[cfg(feature = "asset_download")]
-        if matches!(self, Screen::AssetDownload | Screen::Language) {
-            return true;
-        }
-        #[cfg(self_update)]
-        if self == Screen::SelfUpdate {
-            return true;
-        }
-        #[cfg(all(feature = "update_checker", not(target_arch = "wasm32")))]
-        if self == Screen::UpdateCheck {
-            return true;
-        }
-        #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
-        if self == Screen::AssetImport {
-            return true;
-        }
-        #[cfg(feature = "online_mode")]
-        if matches!(
-            self,
-            Screen::AddAccount | Screen::MicrosoftLogin | Screen::BanNotice
-        ) {
-            return true;
-        }
-        matches!(
-            self,
+        match self {
             Screen::Container(ContainerKind::Lectern)
-                | Screen::Title
-                | Screen::Pause
-                | Screen::WorldOptions
-                | Screen::Multiplayer
-                | Screen::ManageServer
-                | Screen::DirectConnect
-                | Screen::Accounts
-                | Screen::EditProfile
-                | Screen::Credits
-                | Screen::Disconnected
-                | Screen::Death
-                | Screen::SignedChatPrompt
-                | Screen::ServerPackPrompt
-                | Screen::Dialog
-                | Screen::Advancements
-                | Screen::Statistics
-                | Screen::CodeOfConduct
-                | Screen::Reconfiguring
-                | Screen::LevelLoading
-                | Screen::StructureBlock
-                | Screen::JigsawBlock
-                | Screen::TestBlock
-                | Screen::TestInstanceBlock
-        )
+            | Screen::Title
+            | Screen::Pause
+            | Screen::WorldOptions
+            | Screen::Multiplayer
+            | Screen::ManageServer
+            | Screen::DirectConnect
+            | Screen::Accounts
+            | Screen::EditProfile
+            | Screen::Credits
+            | Screen::Disconnected
+            | Screen::Death
+            | Screen::SignedChatPrompt
+            | Screen::ServerPackPrompt
+            | Screen::Dialog
+            | Screen::Advancements
+            | Screen::Statistics
+            | Screen::CodeOfConduct
+            | Screen::Reconfiguring
+            | Screen::LevelLoading
+            | Screen::StructureBlock
+            | Screen::JigsawBlock
+            | Screen::TestBlock
+            | Screen::TestInstanceBlock => true,
+            #[cfg(voice_chat)]
+            Screen::VoiceChat => true,
+            #[cfg(feature = "replay")]
+            Screen::Replays => true,
+            #[cfg(any(feature = "eagler", target_arch = "wasm32"))]
+            Screen::CustomProxy => true,
+            #[cfg(singleplayer)]
+            Screen::MultiplayerOptions | Screen::InWorldGameRules => true,
+            #[cfg(feature = "asset_download")]
+            Screen::AssetDownload | Screen::Language => true,
+            #[cfg(self_update)]
+            Screen::SelfUpdate => true,
+            #[cfg(all(feature = "update_checker", not(target_arch = "wasm32")))]
+            Screen::UpdateCheck => true,
+            #[cfg(feature = "mobile_ui")]
+            Screen::TouchChoice => true,
+            #[cfg(all(target_arch = "wasm32", feature = "asset_download"))]
+            Screen::AssetImport => true,
+            #[cfg(feature = "online_mode")]
+            Screen::AddAccount | Screen::MicrosoftLogin | Screen::BanNotice => true,
+            #[cfg(singleplayer)]
+            _ if self.is_world_menu() => true,
+            _ => self.is_options(),
+        }
     }
 }
 
@@ -556,11 +542,16 @@ impl TouchMovement {
     #[cfg(feature = "mobile_ui")]
     pub fn caption(self) -> &'static str {
         match self {
+            // en: Buttons
             TouchMovement::Buttons => crate::lang::tr!("options_screen.movement.buttons"),
+            // en: Joystick
             TouchMovement::Joystick => crate::lang::tr!("options_screen.movement.joystick"),
+            // en: Pad Joystick
             TouchMovement::PadStick => crate::lang::tr!("options_screen.movement.pad_joystick"),
+            // en: Bedrock D-Pad
             TouchMovement::BedrockDpad => crate::lang::tr!("options_screen.movement.bedrock_dpad"),
             TouchMovement::BedrockJoystick => {
+                // en: Bedrock Joystick
                 crate::lang::tr!("options_screen.movement.bedrock_joystick")
             }
         }
@@ -609,7 +600,9 @@ impl TouchSneak {
     #[cfg(feature = "mobile_ui")]
     pub fn caption(self) -> &'static str {
         match self {
+            // en: Toggle
             TouchSneak::Toggle => crate::lang::tr!("options_screen.sneak.toggle"),
+            // en: Hold
             TouchSneak::Hold => crate::lang::tr!("options_screen.sneak.hold"),
         }
     }
@@ -646,10 +639,15 @@ impl LodQuality {
     #[cfg(feature = "render_lod")]
     pub fn caption(self) -> &'static str {
         match self {
+            // en: Lowest
             LodQuality::Lowest => crate::lang::tr!("options_screen.lod.detail.lowest"),
+            // en: Low
             LodQuality::Low => crate::lang::tr!("options_screen.lod.detail.low"),
+            // en: Medium
             LodQuality::Medium => crate::lang::tr!("options_screen.lod.detail.medium"),
+            // en: High
             LodQuality::High => crate::lang::tr!("options_screen.lod.detail.high"),
+            // en: Extreme
             LodQuality::Extreme => crate::lang::tr!("options_screen.lod.detail.extreme"),
         }
     }
@@ -679,6 +677,44 @@ impl LodQuality {
 crate::util::named_cycle::named_cycle!(LodQuality);
 
 pub const LOD_DISTANCE_DEFAULT: u32 = 256;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum TouchAim {
+    #[default]
+    Crosshair,
+    Tap,
+}
+
+impl TouchAim {
+    pub const ALL: [TouchAim; 2] = [TouchAim::Crosshair, TouchAim::Tap];
+
+    #[cfg(feature = "mobile_ui")]
+    pub fn caption(self) -> &'static str {
+        match self {
+            // en: Crosshair
+            TouchAim::Crosshair => crate::lang::tr!("options_screen.aim.crosshair"),
+            // en: Tap
+            TouchAim::Tap => crate::lang::tr!("options_screen.aim.tap"),
+        }
+    }
+
+    pub fn serialized_name(self) -> &'static str {
+        match self {
+            TouchAim::Crosshair => "crosshair",
+            TouchAim::Tap => "tap",
+        }
+    }
+}
+
+crate::util::named_cycle::named_cycle!(TouchAim);
+
+pub const LOD_CHUNKS_MAX: u32 = 32;
+pub const LOD_CACHE_CHUNKS_MAX: u32 = 128;
+pub const LOD_DETAIL_MIN: u32 = 4;
+pub const LOD_DETAIL_MAX: u32 = 64;
+const LOD_DETAIL_DEFAULT: u32 = 8;
+pub const LOD_SEED_CHUNKS_MAX: u32 = 128;
+const LOD_SEED_CHUNKS_DEFAULT: u32 = 8;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewTime {
@@ -855,11 +891,14 @@ pub struct GuiOptions {
     pub splitscreen_names: bool,
     pub ui_sound_reserve: bool,
     pub clouds: crate::renderer::clouds::CloudStatus,
-    pub particles: crate::util::particles::ParticleStatus,
+    pub particles: crate::renderer::particles::ParticleStatus,
     pub render_distance: u32,
     pub gamma: u32,
     pub antialiasing: bool,
     pub menu_blur: bool,
+    pub post_effects: bool,
+    pub animated_textures: bool,
+    pub animated_items: bool,
     pub render_scale_step: u32,
     pub upscaling: Upscaling,
     pub dynamic_resolution: bool,
@@ -867,6 +906,7 @@ pub struct GuiOptions {
     pub smooth_lighting: bool,
     pub lighting_enabled: bool,
     pub cutout_leaves: bool,
+    pub biome_blend: bool,
     pub chunk_fade: u32,
     pub max_fps: u32,
     pub vsync: bool,
@@ -894,12 +934,26 @@ pub struct GuiOptions {
     pub improved_transparency: bool,
     pub touch_movement: TouchMovement,
     pub touch_sneak: TouchSneak,
+    pub touch_aim: TouchAim,
     pub keyboard_suggestions: bool,
     pub detect_mouse: bool,
     pub mouse_hides_controls: bool,
     pub lod_distance: u32,
     pub lod_quality: LodQuality,
     pub lod_zoom_detail: bool,
+    pub gyro: bool,
+    pub gyro_sensitivity_x: u32,
+    pub gyro_sensitivity_y: u32,
+    pub gyro_invert_x: bool,
+    pub gyro_invert_y: bool,
+    pub gyro_dead_zone: u32,
+    pub gyro_smoothing: u32,
+    pub lod_enabled: bool,
+    pub lod_chunks: u32,
+    pub lod_cache_chunks: u32,
+    pub lod_save: bool,
+    pub lod_detail: u32,
+    pub lod_seed_chunks: u32,
     pub allow_signed_chat: bool,
     pub always_show_op_items: bool,
     pub log_everything: bool,
@@ -919,6 +973,8 @@ pub struct GuiOptions {
     pub music_toast: now_playing::MusicToast,
     #[cfg(feature = "audio")]
     pub sound_device: Option<&'static str>,
+    #[cfg(voice_chat)]
+    pub voice_chat: bool,
 }
 
 #[cfg(feature = "audio")]
@@ -941,14 +997,16 @@ pub fn log_mouse(value: i32) -> f64 {
     10f64.powf(f64::from(value) / 100.0)
 }
 
-pub fn unlog_mouse(value: f64) -> i32 {
-    (value.log10() * 100.0).floor() as i32
-}
-
 pub const MOUSE_WHEEL_SLIDER_MIN: i32 = -200;
 pub const MOUSE_WHEEL_SLIDER_MAX: i32 = 100;
 pub const MOUSE_WHEEL_SENSITIVITY_MIN: f64 = 0.01;
 pub const MOUSE_WHEEL_SENSITIVITY_MAX: f64 = 10.0;
+
+pub const GYRO_SENSITIVITY_DEFAULT: u32 = 100;
+pub const GYRO_SENSITIVITY_MAX: u32 = 500;
+pub const GYRO_DEAD_ZONE_DEFAULT: u32 = 5;
+pub const GYRO_DEAD_ZONE_MAX: u32 = 100;
+pub const GYRO_SMOOTHING_MAX: u32 = 100;
 pub const MOUSE_WHEEL_SENSITIVITY_DEFAULT: f64 = 1.0;
 
 pub const WINDOW_SIZE_DEFAULT: (u32, u32) = (1280, 720);
@@ -1110,6 +1168,19 @@ pub const VSYNC_DEFAULT: bool = !cfg!(target_os = "android");
 pub const REDUCED_VIDEO_DEFAULTS: bool = cfg!(any(feature = "mobile_ui", target_arch = "wasm32"));
 
 pub const MENU_BLUR_DEFAULT: bool = !REDUCED_VIDEO_DEFAULTS;
+
+const ANIMATED_TEXTURES_KEY: &str = "animatedTextures";
+
+const ANIMATED_ITEMS_KEY: &str = "animatedItemTextures";
+
+pub const ANIMATED_TEXTURES_DEFAULT: bool = !REDUCED_VIDEO_DEFAULTS;
+
+#[cfg(feature = "animated_textures")]
+pub(crate) fn saved_animated_textures() -> bool {
+    load_options()
+        .and_then(|json| json.get(ANIMATED_TEXTURES_KEY)?.as_bool())
+        .unwrap_or(ANIMATED_TEXTURES_DEFAULT)
+}
 
 pub const RENDER_DISTANCE_DEFAULT: u32 = if cfg!(feature = "mobile_ui") {
     MOBILE_RENDER_DISTANCE_BASE
@@ -1358,8 +1429,49 @@ impl GuiOptions {
         crate::gui::glint_colour::glint_tint(self.glint_colour)
     }
 
+    pub fn real_chunks(&self) -> u32 {
+        let kept = if cfg!(feature = "render_lod") && self.lod_enabled {
+            self.lod_chunks
+        } else {
+            0
+        };
+        self.render_distance + kept
+    }
+
+    pub fn view_chunks(&self) -> u32 {
+        #[cfg(feature = "render_lod")]
+        return self.real_chunks() + crate::renderer::lod::chunks();
+        #[cfg(not(feature = "render_lod"))]
+        self.real_chunks()
+    }
+
+    #[cfg(feature = "render_lod")]
+    pub fn lod_bands(&self) -> [u32; 3] {
+        [1, 3, 7].map(|n| self.real_chunks() + self.lod_detail * n)
+    }
+
+    #[cfg(feature = "render_lod")]
+    pub fn lod_cache_radius(&self) -> u32 {
+        if self.lod_enabled && self.lod_cache_chunks > 0 {
+            self.real_chunks() + self.lod_cache_chunks
+        } else {
+            0
+        }
+    }
+
+    #[cfg(feature = "render_lod")]
+    pub fn cache_radius(&self) -> u32 {
+        if self.lod_enabled && self.lod_chunks > 0 {
+            self.real_chunks()
+        } else {
+            0
+        }
+    }
+
     fn from_stored(stored: Option<&serde_json::Value>) -> Self {
         let value = |key: &str| stored.and_then(|json| json.get(key).cloned());
+        let flag =
+            |key: &str, default: bool| value(key).and_then(|v| v.as_bool()).unwrap_or(default);
         let effect_scale = |key: &str, default: u32| {
             value(key)
                 .and_then(|v| v.as_u64())
@@ -1591,12 +1703,12 @@ impl GuiOptions {
             particles: value("particles")
                 .and_then(|v| {
                     v.as_str()
-                        .and_then(crate::util::particles::ParticleStatus::from_serialized_name)
+                        .and_then(crate::renderer::particles::ParticleStatus::from_serialized_name)
                 })
                 .unwrap_or(if REDUCED_VIDEO_DEFAULTS {
-                    crate::util::particles::ParticleStatus::Decreased
+                    crate::renderer::particles::ParticleStatus::Decreased
                 } else {
-                    crate::util::particles::ParticleStatus::All
+                    crate::renderer::particles::ParticleStatus::All
                 }),
             render_distance: value("renderDistance")
                 .and_then(|v| v.as_u64())
@@ -1817,6 +1929,54 @@ impl GuiOptions {
                     .filter(|name| !name.is_empty())
                     .map(|name| crate::util::intern(name.to_owned()))
             }),
+            post_effects: flag("postEffects", true),
+            animated_textures: flag(ANIMATED_TEXTURES_KEY, ANIMATED_TEXTURES_DEFAULT),
+            animated_items: flag(ANIMATED_ITEMS_KEY, false),
+            biome_blend: flag("biomeBlend", false),
+            touch_aim: value("touchAim")
+                .and_then(|v| v.as_str().and_then(TouchAim::from_serialized_name))
+                .unwrap_or_default(),
+            gyro: flag("gyroscope", false),
+            gyro_sensitivity_x: value("gyroSensitivityX")
+                .and_then(|v| v.as_u64())
+                .map_or(GYRO_SENSITIVITY_DEFAULT, |v| {
+                    v.min(GYRO_SENSITIVITY_MAX.into()) as u32
+                }),
+            gyro_sensitivity_y: value("gyroSensitivityY")
+                .and_then(|v| v.as_u64())
+                .map_or(GYRO_SENSITIVITY_DEFAULT, |v| {
+                    v.min(GYRO_SENSITIVITY_MAX.into()) as u32
+                }),
+            gyro_invert_x: flag("gyroInvertX", false),
+            gyro_invert_y: flag("gyroInvertY", false),
+            gyro_dead_zone: value("gyroDeadZone")
+                .and_then(|v| v.as_u64())
+                .map_or(GYRO_DEAD_ZONE_DEFAULT, |v| {
+                    v.min(GYRO_DEAD_ZONE_MAX.into()) as u32
+                }),
+            gyro_smoothing: value("gyroSmoothing")
+                .and_then(|v| v.as_u64())
+                .map_or(0, |v| v.min(GYRO_SMOOTHING_MAX.into()) as u32),
+            lod_enabled: flag("lodEnabled", false),
+            lod_chunks: value("lodChunks")
+                .and_then(|v| v.as_u64())
+                .map_or(0, |v| v.min(LOD_CHUNKS_MAX.into()) as u32),
+            lod_cache_chunks: value("lodCacheChunks")
+                .and_then(|v| v.as_u64())
+                .map_or(0, |v| v.min(LOD_CACHE_CHUNKS_MAX.into()) as u32),
+            lod_save: flag("lodSave", false),
+            lod_detail: value("lodDetail")
+                .and_then(|v| v.as_u64())
+                .map_or(LOD_DETAIL_DEFAULT, |v| {
+                    v.clamp(LOD_DETAIL_MIN.into(), LOD_DETAIL_MAX.into()) as u32
+                }),
+            lod_seed_chunks: value("lodSeedChunks")
+                .and_then(|v| v.as_u64())
+                .map_or(LOD_SEED_CHUNKS_DEFAULT, |v| {
+                    v.min(LOD_SEED_CHUNKS_MAX.into()) as u32
+                }),
+            #[cfg(voice_chat)]
+            voice_chat: flag("voiceChat", false),
         };
         crate::pregen::set_option_enabled(options.pregen);
         crate::legacy_combat::set_active(crate::legacy_combat::Rules::new(options.combat_rules));
@@ -1855,7 +2015,7 @@ fn format_1_default(key: &str) -> Option<serde_json::Value> {
         "ao" if web => Some(true.into()),
         "renderClouds" if web => Some(CloudStatus::Fancy.serialized_name().into()),
         "particles" if web => Some(
-            crate::util::particles::ParticleStatus::All
+            crate::renderer::particles::ParticleStatus::All
                 .serialized_name()
                 .into(),
         ),
@@ -2034,12 +2194,16 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "gamma": options.gamma,
         "antialiasing": options.antialiasing,
         "menuBlur": options.menu_blur,
+        "postEffects": options.post_effects,
+        (ANIMATED_TEXTURES_KEY): options.animated_textures,
+        (ANIMATED_ITEMS_KEY): options.animated_items,
         (RENDER_SCALE_KEY): render_scale_percent(options.render_scale_step),
         "dynamicResolution": options.dynamic_resolution,
         "targetFps": options.dynamic_target_fps,
         "ao": options.smooth_lighting,
         "lightingEnabled": options.lighting_enabled,
         "cutoutLeaves": options.cutout_leaves,
+        "biomeBlend": options.biome_blend,
         (CHUNK_FADE_KEY): f64::from(options.chunk_fade) / 20.0,
         "maxFps": options.max_fps,
         "vsync": options.vsync,
@@ -2060,6 +2224,12 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         "lodDistance": options.lod_distance,
         "lodQuality": options.lod_quality.serialized_name(),
         "lodZoomDetail": options.lod_zoom_detail,
+        "lodEnabled": options.lod_enabled,
+        "lodChunks": options.lod_chunks,
+        "lodCacheChunks": options.lod_cache_chunks,
+        "lodSave": options.lod_save,
+        "lodDetail": options.lod_detail,
+        "lodSeedChunks": options.lod_seed_chunks,
         "allowSignedChat": options.allow_signed_chat,
         "alwaysShowOpItems": options.always_show_op_items,
         (LOG_EVERYTHING_KEY): options.log_everything,
@@ -2090,9 +2260,17 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
         put("windowWidth", options.window_width.into());
         put("windowHeight", options.window_height.into());
         put("fullscreen", options.fullscreen.into());
+        put("touchAim", options.touch_aim.serialized_name().into());
         put("keyboardSuggestions", options.keyboard_suggestions.into());
         put("detectMouse", options.detect_mouse.into());
         put("mouseHidesControls", options.mouse_hides_controls.into());
+        put("gyroscope", options.gyro.into());
+        put("gyroSensitivityX", options.gyro_sensitivity_x.into());
+        put("gyroSensitivityY", options.gyro_sensitivity_y.into());
+        put("gyroInvertX", options.gyro_invert_x.into());
+        put("gyroInvertY", options.gyro_invert_y.into());
+        put("gyroDeadZone", options.gyro_dead_zone.into());
+        put("gyroSmoothing", options.gyro_smoothing.into());
     }
     #[cfg(feature = "skins")]
     {
@@ -2129,6 +2307,8 @@ fn options_json(options: &GuiOptions) -> serde_json::Value {
             "soundDevice".to_owned(),
             serde_json::json!(options.sound_device.unwrap_or("")),
         );
+        #[cfg(voice_chat)]
+        map.insert("voiceChat".to_owned(), options.voice_chat.into());
     }
     json
 }
@@ -2182,6 +2362,10 @@ pub struct GuiState {
     pub gamepad_scroll_drag: Option<f32>,
     #[cfg(feature = "gamepad")]
     pub radial_page: usize,
+    #[cfg(all(feature = "mobile_ui", target_os = "android"))]
+    pub gyro_scroll: f32,
+    #[cfg(all(feature = "mobile_ui", target_os = "android"))]
+    pub gyro_scroll_drag: Option<f32>,
     pub nav: Option<Screen>,
     pub screen_buttons: Vec<MouseButton>,
     pub death: death::DeathState,
@@ -2205,6 +2389,7 @@ pub struct GuiState {
     pub music_scroll_drag: Option<f32>,
     pub game_scroll: f32,
     pub game_scroll_drag: Option<f32>,
+    pub confirm_reset_all: bool,
     #[cfg(feature = "asset_download")]
     pub confirm_clear_assets: bool,
     #[cfg(feature = "asset_download")]
@@ -2227,6 +2412,8 @@ pub struct GuiState {
     pub worlds: worlds::State,
     #[cfg(feature = "shader_support")]
     pub shaderpacks: shaderpacks::State,
+    #[cfg(seed_lod)]
+    pub lod_seed: options::LodSeed,
     #[cfg(resource_packs)]
     pub resourcepacks: resourcepacks::State,
     #[cfg(explore_modrinth)]
@@ -2236,6 +2423,8 @@ pub struct GuiState {
     pub disconnect_reason: Option<Vec<crate::text::Span>>,
     pub connect: Option<String>,
     pub reconnect: crate::reconnect::State,
+    #[cfg(feature = "lan_discovery")]
+    pub connect_lan: bool,
     pub hud: hud::HudInfo,
     pub hud_overlays: hud::HudOverlays,
     pub toasts: toast::Toasts,
@@ -2262,6 +2451,16 @@ impl GuiState {
 
     pub fn anvil_typing(&self) -> bool {
         self.screen == Screen::Container(ContainerKind::Anvil) && self.container.anvil.editable()
+    }
+
+    pub fn slot_screen_typing(&self) -> bool {
+        #[cfg(feature = "ui_utils")]
+        if self.ui_utils.holds_keyboard() {
+            return true;
+        }
+        self.anvil_typing()
+            || (self.screen == Screen::Creative && self.creative.search_focused())
+            || self.recipe_book.search_focused()
     }
 
     pub fn screen_is_menu(&self) -> bool {
@@ -2325,6 +2524,7 @@ pub struct Snapshot {
     pub hotbar: std::sync::Arc<[SlotStack]>,
     pub hotbar_pop: [f32; 10],
     pub armor: std::sync::Arc<[SlotStack]>,
+    pub extra_hud: crate::modules::extra_hud::widgets::Readout,
     pub carried: SlotStack,
     pub creative_cursor: Option<crate::session::CreativeAnswer>,
     pub saved_hotbars: Option<std::sync::Arc<crate::play::saved_hotbars::Published>>,

@@ -1,8 +1,7 @@
 use std::borrow::Cow;
 
-use super::{draw_labels, error_icon, window_origin};
+use super::{draw_labels, error_icon, open_window};
 use crate::gui::painter::Painter;
-use crate::gui::screens::dim_background;
 use crate::gui::slots::{self, INV_H, INV_W, Layout};
 use crate::gui::tooltip::{self, label};
 use crate::gui::widgets::{TextBox, allowed_char};
@@ -51,9 +50,7 @@ pub fn draw(
     snap: &Snapshot,
     out: &mut Vec<InvAction>,
 ) -> Option<SlotStack> {
-    let (left, top) = window_origin(Layout::Anvil, ctx);
-    dim_background(p, ctx.vw, ctx.vh);
-    p.blit_sheet("container/anvil", 0.0, 0.0, INV_W, INV_H, left, top);
+    let (left, top) = open_window(p, ctx, Layout::Anvil, "container/anvil");
     let input = snap.slot(0);
     if (!input.is_empty() || !snap.slot(1).is_empty()) && snap.slot(RESULT).is_empty() {
         error_icon(p, "container/anvil/error", left + 99.0, top + 45.0);
@@ -67,7 +64,13 @@ pub fn draw(
 
     let ui = &mut state.container.anvil;
     ui.input.cooldown = input.cooldown;
-    if !input.is_empty() && *input != ui.input {
+    if input.is_empty() {
+        if !ui.input.is_empty() {
+            ui.input = SlotStack::default();
+            ui.field.set_text("");
+            ui.editable = false;
+        }
+    } else if *input != ui.input {
         ui.input = input.clone();
         let name = hover_name(input);
         ui.field.set_text(&name);
@@ -123,6 +126,17 @@ pub fn draw(
 }
 
 fn hover_name(stack: &SlotStack) -> String {
+    let custom = stack
+        .raw
+        .as_deref()
+        .and_then(azalea_inventory::ItemStack::as_present)
+        .and_then(|data| {
+            data.component_patch
+                .get::<azalea_inventory::components::CustomName>()
+        });
+    if let Some(custom) = custom {
+        return tooltip::stock_plain(&custom.name);
+    }
     tooltip::styled_hover_name(stack)
         .into_iter()
         .map(|s| s.text)

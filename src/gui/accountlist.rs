@@ -24,7 +24,9 @@ impl AccountKind {
 
     pub fn label(self) -> &'static str {
         match self {
+            // en: Offline Account
             AccountKind::Offline => crate::lang::tr!("profile.kind.offline"),
+            // en: Microsoft Account
             AccountKind::Microsoft => crate::lang::tr!("profile.kind.microsoft"),
         }
     }

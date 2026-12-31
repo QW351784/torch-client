@@ -6,7 +6,7 @@ use crate::gamepad::settings::{
 use crate::gui::op_blocks::on_off;
 use crate::gui::options::{
     BIG_W, COLUMN_STEP, COLUMN_W, GRID_LEFT_OFFSET, LAYOUT, ROW_H, ROW_INSET, draw_scrollbar,
-    draw_title, generic_value, masked_input, percent_value, row_visible, scroll_input,
+    draw_title, generic_value, percent_value, row_visible, scroll_masked,
 };
 use crate::gui::painter::Painter;
 use crate::gui::render::GuiInput;
@@ -59,8 +59,10 @@ pub(crate) fn point_with_pad(
 }
 
 fn curve_label(tenths: i32) -> String {
+    // en: Look Curve
     let caption = tr!("gamepad.look_curve");
     if tenths == LOOK_CURVE.0 {
+        // en: Linear
         return generic_value(caption, tr!("gamepad.look_curve.linear"));
     }
     generic_value(caption, &format!("{}.{}", tenths / 10, tenths % 10))
@@ -74,6 +76,7 @@ pub(in crate::gui) fn controls_row(
     list_h: f32,
 ) -> (f32, f32) {
     let left = (ctx.vw / 2.0 - GRID_LEFT_OFFSET).floor();
+    // en: Gamepad Settings...
     if Button::new(left, list_y, BIG_W, WIDGET_HEIGHT, tr!("gamepad.open")).draw(p, ctx) {
         state.keybinds.capturing = None;
         state.gamepad_scroll = 0.0;
@@ -110,29 +113,23 @@ fn slider(
 }
 
 pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
+    // en: Gamepad Settings
     draw_title(p, ctx, tr!("gamepad.title"));
 
     let mut store = STORE.lock().unwrap();
 
     let left = (ctx.vw / 2.0 - GRID_LEFT_OFFSET).floor();
     let (list_x, list_y, list_w, list_h) = LAYOUT.content_rect(ctx.vw, ctx.vh);
-    scroll_input(
+    let list_input = scroll_masked(
         &mut state.gamepad_scroll,
         &mut state.gamepad_scroll_drag,
         ctx,
         left,
         BIG_W,
-        list_y,
-        list_h,
+        (list_x, list_y, list_w, list_h),
         CONTENT_H,
     );
     let top = (list_y - state.gamepad_scroll).floor();
-
-    let list_input = masked_input(
-        ctx,
-        (list_x, list_y, list_w, list_h),
-        state.gamepad_scroll_drag.is_some(),
-    );
     let list_ctx = &ctx.with_input(&list_input);
 
     let clip = p.push_clip(list_x, list_y, list_w, list_h);
@@ -140,6 +137,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let mut changed = false;
 
     let (x, y) = cell(0.0, Y_ROW_0);
+    // en: Profile: %s
     let caption = trf!("shaderpacks.profile", store.active + 1);
     if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, list_ctx) {
         store.active = (store.active + 1) % PROFILES;
@@ -148,6 +146,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     }
 
     let (x, y) = cell(1.0, Y_ROW_3);
+    // en: Layout
     let caption = generic_value(tr!("gamepad.layout"), store.layout.label());
     if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, list_ctx) {
         store.layout = store.layout.next();
@@ -158,6 +157,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let capturing = store.capturing;
 
     let (x, y) = cell(0.0, Y_ROW_4);
+    // en: Radial Mode
     let caption = generic_value(tr!("gamepad.radial_mode"), store.radial.mode.label());
     if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, list_ctx) {
         store.radial.mode = store.radial.mode.next();
@@ -165,6 +165,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     }
 
     let (x, y) = cell(1.0, Y_ROW_4);
+    // en: Radial Stick
     let caption = generic_value(tr!("gamepad.radial_stick"), store.radial.stick.label());
     if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, list_ctx) {
         store.radial.stick = store.radial.stick.next();
@@ -172,6 +173,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     }
 
     let (x, y) = cell(0.0, Y_ROW_5);
+    // en: Edit Radial Menu...
     if Button::new(x, y, BIG_W, WIDGET_HEIGHT, tr!("gamepad.radial_edit")).draw(p, list_ctx) {
         store.capturing = None;
         store.flush();
@@ -184,6 +186,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     let profile = store.profile_mut();
 
     let (x, y) = cell(1.0, Y_ROW_0);
+    // en: Swap Sticks
     let caption = generic_value(tr!("gamepad.swap_sticks"), on_off(profile.swap_sticks));
     if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, list_ctx) {
         profile.swap_sticks = !profile.swap_sticks;
@@ -191,6 +194,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     }
 
     let (x, y) = cell(0.0, Y_ROW_2);
+    // en: Safe Deadzone
     let caption = generic_value(tr!("gamepad.safe_deadzone"), on_off(profile.safe_deadzone));
     if Button::new(x, y, COLUMN_W, WIDGET_HEIGHT, &caption).draw(p, list_ctx) {
         profile.set_safe_deadzone(!profile.safe_deadzone);
@@ -204,6 +208,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         cell(0.0, Y_ROW_1),
         MOVE_DEADZONE,
         &mut profile.move_deadzone_pct,
+        // en: Move Deadzone
         |v| percent_value(tr!("gamepad.move_deadzone"), v),
     );
     changed |= slider(
@@ -213,6 +218,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         cell(1.0, Y_ROW_1),
         profile.look_deadzone_range(),
         &mut profile.look_deadzone_pct,
+        // en: Look Deadzone
         |v| percent_value(tr!("gamepad.look_deadzone"), v),
     );
     changed |= slider(
@@ -222,6 +228,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         cell(1.0, Y_ROW_2),
         TRIGGER_POINT,
         &mut profile.trigger_point_pct,
+        // en: Trigger Point
         |v| percent_value(tr!("gamepad.trigger_point"), v),
     );
     changed |= slider(
@@ -235,6 +242,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
     );
 
     p.text_centered(
+        // en: Buttons
         tr!("options_screen.movement.buttons"),
         ctx.vw / 2.0,
         top + Y_BUTTONS_HEADER + BUTTONS_HEADER_H - LINE_HEIGHT - ROW_INSET,
@@ -288,6 +296,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
         y: footer_y,
         w: FOOTER_W,
         h: WIDGET_HEIGHT,
+        // en: Reset Profile
         label: tr!("gamepad.reset_profile"),
         active: *profile != Profile::DEFAULT,
     };

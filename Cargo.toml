@@ -1,6 +1,6 @@
 [package]
 name = "torch-client"
-version = "0.1.16"
+version = "0.1.18"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 
@@ -20,6 +20,7 @@ default = [
     "online_mode",
     "microsoft_web",
     "render_scale",
+    "animated_textures",
 ]
 
 desktop = [
@@ -32,11 +33,14 @@ desktop = [
     "native_shaders",
     "animated_textures",
     "gamepad",
+    "post_effects",
+    "lan_discovery",
 ]
 desktop_clickgui = [
     "world_download",
     "desktop",
     "click_gui",
+    "replay",
     "lua_mods",
     "seed_cracker",
     "ui_utils",
@@ -49,10 +53,12 @@ web = [
     "screen_record",
     "small_audio",
     "click_gui",
+    "replay",
     "lua_mods",
     "seed_cracker",
     "ui_utils",
     "native_shaders",
+    "post_effects",
 ]
 web_legit = [
     "singleplayer",
@@ -68,6 +74,7 @@ web_mobile = [
     "benchmark_feature",
     "small_audio",
     "click_gui",
+    "replay",
     "lua_mods",
     "seed_cracker",
     "ui_utils",
@@ -78,11 +85,13 @@ web_mobile = [
 android = [
     "world_download",
     "click_gui",
+    "replay",
     "gamepad",
     "lua_mods",
     "mobile_ui",
     "module_panel",
     "native_shaders",
+    "post_effects",
     "singleplayer",
     "update_checker",
 ]
@@ -137,15 +146,27 @@ benchmark_feature = []
 
 render_lod = []
 
-builtin_shaders = ["bevy/bevy_anti_alias", "bevy/bevy_post_process"]
+builtin_shaders = [
+    "bevy/bevy_anti_alias",
+    "bevy/bevy_post_process",
+    "bevy/bevy_pbr",
+    "bevy/bevy_light",
+    "bevy/tonemapping_luts",
+    "bevy/ktx2",
+    "bevy/zstd_rust",
+]
 
 shader_support = ["dep:naga", "dep:wgpu"]
+
+post_effects = ["shader_support"]
 
 opengl = ["wgpu/gles"]
 
 native_shaders = ["shader_support", "naga/wgsl-in", "dep:toml_edit"]
 
 animated_textures = []
+
+lan_discovery = []
 
 resourcepacks = ["dep:sha1"]
 
@@ -182,6 +203,8 @@ audio = ["asset_download", "dep:rodio", "dep:alsa"]
 
 small_audio = ["audio"]
 
+voice_chat = ["audio", "dep:rusty-opus", "dep:ring"]
+
 eagler = [
     "dep:tokio-tungstenite",
     "dep:futures-util",
@@ -206,7 +229,7 @@ strip = false
 
 [profile.android]
 inherits = "release"
-strip = true
+strip = false
 
 [profile.dev.package."*"]
 debug = 0
@@ -241,7 +264,6 @@ bevy = { version = "0.19", default-features = false, features = [
     "bevy_color",
     "bevy_window",
     "bevy_winit",
-    "custom_cursor",
     "bevy_input_focus",
     "keyboard",
     "mouse",
@@ -251,12 +273,7 @@ bevy = { version = "0.19", default-features = false, features = [
     "bevy_mesh",
     "bevy_image",
     "bevy_core_pipeline",
-    "bevy_pbr",
-    "bevy_light",
-    "tonemapping_luts",
-    "ktx2",
-    "zstd_rust",
-    "reflect_auto_register",
+    "bevy_material",
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -389,6 +406,7 @@ rustls-pki-types = { version = "1", features = ["web"], optional = true }
 
 [patch.crates-io]
 bevy_camera = { path = "vendor/bevy_camera" }
+idna_adapter = { path = "vendor/idna_adapter" }
 simdnbt = { path = "vendor/simdnbt" }
 mlua-sys = { path = "vendor/mlua-sys" }
 mlua = { path = "vendor/mlua" }
@@ -414,14 +432,19 @@ version = "0.22"
 [target.'cfg(target_os = "android")'.dependencies.webpki-roots]
 version = "1"
 
+[target.'cfg(target_os = "android")'.dependencies.wgpu-hal]
+version = "29"
+default-features = false
+features = ["internal_error_panic"]
+
 [target.'cfg(target_arch = "wasm32")'.dependencies.bevy]
 version = "0.19"
 default-features = false
-features = ["webgl2"]
+features = ["webgl2", "reflect_auto_register"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.tokio]
 version = "1"
-features = ["full"]
+features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.tokio]
 version = "1"
@@ -465,6 +488,10 @@ reqwest = { version = "0.13", default-features = false, features = [
     "blocking",
     "rustls-no-provider",
 ], optional = true }
+
+ring = { version = "0.17", optional = true }
+rusty-opus = { version = "=1.2.1", optional = true }
+
 
 rodio = { version = "0.20", default-features = false, features = [
     "vorbis",

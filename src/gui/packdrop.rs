@@ -1,27 +1,17 @@
 use std::path::{Path, PathBuf};
 
 use crate::gui::dialog::CONFIRM_BUTTON_WIDTH;
+use crate::gui::packlist::{
+    DROP_INFO_Y, LAYOUT, LIST_W, RELOAD, SEARCH_H, SEARCH_MAX_LEN, SEARCH_Y, TITLE_Y,
+};
 use crate::gui::painter::Painter;
 use crate::gui::tooltip::translate;
-use crate::gui::widgets::{
-    Button, FOOTER_GAP, FOOTER_W, HeaderFooter, TextBox, WIDGET_HEIGHT, centered_row_x,
-};
+use crate::gui::widgets::{Button, FOOTER_GAP, FOOTER_W, TextBox, WIDGET_HEIGHT, centered_row_x};
 use crate::gui::{ScreenCtx, confirmlink};
 use crate::session::SharedMutex;
-use crate::text::{LINE_HEIGHT, Span, Style};
+use crate::text::{GRAY, LINE_HEIGHT, Span, Style};
 
-const RELOAD: &str = "R";
 const FOOTER3_W: f32 = 120.0;
-
-pub(in crate::gui) const SEARCH_H: f32 = 15.0;
-const TITLE_Y: f32 = 4.0;
-const DROP_INFO_Y: f32 = TITLE_Y + LINE_HEIGHT + 4.0;
-const SEARCH_Y: f32 = DROP_INFO_Y + LINE_HEIGHT + 4.0;
-pub(in crate::gui) const LAYOUT: HeaderFooter =
-    HeaderFooter::new(SEARCH_Y + SEARCH_H + 4.0, HeaderFooter::DEFAULT_H);
-pub(in crate::gui) const SEARCH_W: f32 = 200.0;
-const SEARCH_MAX_LEN: usize = 32;
-pub(in crate::gui) const GRAY: u32 = crate::text::GRAY;
 
 pub(in crate::gui) fn search_box() -> TextBox {
     #[cfg_attr(target_os = "android", allow(unused_mut))]
@@ -52,6 +42,7 @@ pub(in crate::gui) fn header(
     }
     #[cfg(target_os = "android")]
     {
+        // en: Folder: %s
         let line = crate::lang::trf!("gui.packs.folder_at", shared_storage_path(dir));
         let line = p.fit(&line, ctx.vw - 8.0);
         p.text_centered(&line, ctx.vw / 2.0, DROP_INFO_Y, GRAY, true);
@@ -59,9 +50,9 @@ pub(in crate::gui) fn header(
     search.update(
         p,
         ctx,
-        centered_row_x(ctx.vw, SEARCH_W),
+        centered_row_x(ctx.vw, LIST_W),
         SEARCH_Y,
-        SEARCH_W,
+        LIST_W,
         SEARCH_H,
     );
 }
@@ -129,8 +120,10 @@ pub(in crate::gui) fn open_folder(
 }
 
 #[cfg(any(target_arch = "wasm32", all(target_os = "android", resource_packs)))]
+// en: Choose Files...
 const CHOOSE_FILES: crate::lang::Key = crate::lang::Key::of("gui.packs.choose_files");
 #[cfg(target_arch = "wasm32")]
+// en: Kept until this tab closes
 const IN_MEMORY: crate::lang::Key = crate::lang::Key::of("gui.packs.in_memory");
 
 pub(in crate::gui) fn folder_tooltip(p: &mut Painter, ctx: &ScreenCtx) {
@@ -160,6 +153,7 @@ pub(in crate::gui) const MESSAGE_WARNING: u32 = 0xFF_FF55;
 const MESSAGE_MARGIN: f32 = 8.0;
 
 pub(in crate::gui) fn failed_message(names: &[String]) -> Option<String> {
+    // en: %s failed to load. Check the log.
     (!names.is_empty()).then(|| crate::lang::trf!("gui.packs.failed", names.join(", ")))
 }
 
@@ -193,25 +187,6 @@ pub(in crate::gui) fn message(
         y += LINE_HEIGHT;
     }
     list_h
-}
-
-pub(in crate::gui) struct Search {
-    needle: String,
-    blank: bool,
-}
-
-impl Search {
-    pub(in crate::gui) fn of(search: &TextBox) -> Search {
-        let needle = search.text.to_lowercase();
-        Search {
-            blank: needle.trim().is_empty(),
-            needle,
-        }
-    }
-
-    pub(in crate::gui) fn matches(&self, haystack: &str) -> bool {
-        self.blank || haystack.contains(&self.needle)
-    }
 }
 
 enum Prompt {

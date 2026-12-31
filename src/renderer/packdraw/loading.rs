@@ -67,6 +67,7 @@ pub(super) fn loading_toast(
     });
     if installed.is_some_and(|generation| generation == DRAWN.load(Ordering::Acquire)) {
         if watch.raised.is_some() {
+            // en: %s loaded
             raise(&crate::lang::trf!("shaderpacks.toast.loaded", name));
         }
         watch.done = true;
@@ -75,6 +76,7 @@ pub(super) fn loading_toast(
     if crate::shaderpack::FAILED.sets() != watch.failed_sets
         && crate::shaderpack::FAILED.get().contains(&name)
     {
+        // en: %s did not load; the log says why
         raise(&crate::lang::trf!("shaderpacks.toast.failed", name));
         watch.done = true;
         return;
@@ -89,6 +91,7 @@ pub(super) fn loading_toast(
     }
     let every = (gui.options.toast_time as f64 / 20.0).max(0.25);
     if watch.raised.is_none_or(|at| now - at >= every) {
+        // en: Loading %s...
         raise(&crate::lang::trf!("shaderpacks.toast.loading", name));
         watch.raised = Some(now);
     }
@@ -103,6 +106,7 @@ fn raise(message: &str) {
         [ToastEvent::System {
             id: SystemId::ShaderPackLoad,
             title: crate::text::styled(
+                // en: Shader Pack
                 crate::lang::tr!("shaderpacks.toast.title"),
                 Style::default(),
             ),

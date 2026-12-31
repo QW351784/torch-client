@@ -131,6 +131,9 @@ pub fn update_entity_chunk_positions(
 
                 if let Some(entities) = world.entities_by_chunk.get_mut(&old_chunk) {
                     entities.remove(&entity);
+                    if entities.is_empty() {
+                        world.entities_by_chunk.remove(&old_chunk);
+                    }
                 }
                 world
                     .entities_by_chunk
@@ -196,11 +199,10 @@ pub fn remove_despawned_entities_from_indexes(
             continue;
         };
 
-        let mut world = world_lock.write();
-
         if !loaded_by.is_empty() {
             continue;
         }
+        let mut world = world_lock.write();
 
         let chunk = ChunkPos::from(position);
         match world.entities_by_chunk.get_mut(&chunk) {

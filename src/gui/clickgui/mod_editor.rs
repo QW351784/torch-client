@@ -1,8 +1,8 @@
 use super::kit::Tone;
-use super::mods::{ERROR, OK, PENDING};
+use super::mods::OK;
 use super::{
-    BIND_H, ClickGuiState, FIELD_H, Focus, INDENT, TIP_LINE, TextScroll, Ui, Window, field_box,
-    field_frame, scroll_thumb, text_y,
+    BIND_H, ClickGuiState, ERROR, FIELD_H, Focus, INDENT, PENDING, TIP_LINE, TextScroll, Ui,
+    Window, field_box, field_frame, scroll_thumb, text_y,
 };
 use crate::gui::painter::Painter;
 use crate::gui::widgets::{MultiLineTextBox, TextBox, code_text};
@@ -32,7 +32,7 @@ pub(super) struct ModEditor {
 }
 
 impl ClickGuiState {
-    pub fn typing(&self) -> bool {
+    pub(super) fn mod_typing(&self) -> bool {
         self.tab == super::Tab::Mods && self.mod_editor.is_some()
     }
 
@@ -44,6 +44,7 @@ impl ClickGuiState {
                 Err(why) => return script::set_install_note(why),
             },
         };
+        // en: name, e.g. autogg
         let mut name_box = TextBox::pinned(NAME_MAX, tr!("clickgui.mod_editor.name_hint")).plain();
         name_box.set_text(&name);
         let mut code_box = MultiLineTextBox::code(script::SOURCE_MAX);
@@ -71,6 +72,7 @@ impl ClickGuiState {
             e.name.placeholder.clear();
             e.name
                 .placeholder
+                // en: name, e.g. autogg
                 .push_str(tr!("clickgui.mod_editor.name_hint"));
         }
     }
@@ -93,7 +95,9 @@ impl ClickGuiState {
         let look = self.look;
         let active = self.focus == Focus::On(Window::Config) && self.drag.is_none();
         let title = match &e.original {
+            // en: New mod
             None => tr!("clickgui.mods.new").to_string(),
+            // en: Edit %s
             Some(f) => trf!("clickgui.mod_editor.title_edit", f),
         };
         let shell = self.config_shell(p, ui, &title, 1.0e5, active, EDIT_W);
@@ -168,6 +172,7 @@ impl ClickGuiState {
         });
         self.label(
             p,
+            // en: Name
             tr!("clickgui.mod_editor.name"),
             ix,
             top + 4.0,
@@ -190,12 +195,15 @@ impl ClickGuiState {
         p.pop_clip(name_clip);
         let (line, ink) = match &id {
             Err(why) => (why.clone(), ERROR),
+            // en: `%s` is already a mod; pick another name
             Ok(id) if taken => (trf!("clickgui.mod_editor.taken", id), ERROR),
             Ok(id) => match original {
                 Some(f) if f.strip_suffix(".lua") != Some(id.as_str()) => (
+                    // en: Saved as %s.lua, replacing %s
                     trf!("clickgui.mod_editor.saved_as_replacing", id, f),
                     PENDING,
                 ),
+                // en: Saved as %s.lua
                 _ => (trf!("clickgui.mod_editor.saved_as", id), look.text_dim()),
             },
         };
@@ -216,15 +224,18 @@ impl ClickGuiState {
 
         let (line, ink, jump): (std::borrow::Cow<str>, u32, _) = match &e.syntax {
             _ if e.pending => (
+                // en: Checking...
                 tr!("clickgui.mod_editor.checking").into(),
                 look.text_dim(),
                 None,
             ),
+            // en: No syntax errors
             Ok(()) => (tr!("clickgui.mod_editor.no_syntax_errors").into(), OK, None),
             Err(SyntaxError {
                 line: Some(n),
                 message,
             }) => (
+                // en: Line %s: %s
                 trf!("clickgui.mod_editor.line_error", n, message).into(),
                 ERROR,
                 Some(*n),
@@ -251,8 +262,10 @@ impl ClickGuiState {
 
         let notice = match &e.error {
             Some(why) => Some((why.as_str(), ERROR)),
+            // en: Unsaved changes: Cancel or Escape again to discard them
             None if e.discard_armed => Some((tr!("clickgui.mod_editor.unsaved"), PENDING)),
             None if cfg!(target_arch = "wasm32") => {
+                // en: Saved mods last as long as this tab
                 Some((tr!("clickgui.mod_editor.web_note"), look.text_dim()))
             }
             None => None,
@@ -266,12 +279,15 @@ impl ClickGuiState {
         let can_save = id.is_ok() && !taken && !e.code.text().trim().is_empty() && !busy;
         let half = ((iw - 4.0) * 0.5).floor();
         let label = if busy {
+            // en: Reloading...
             tr!("clickgui.mods.reloading")
         } else {
+            // en: Save
             tr!("clickgui.mod_editor.save")
         };
         let style = if can_save { Tone::Primary } else { Tone::Idle };
         let save = self.button(p, ui, ix, cy, half, bh, label, style, active) && can_save;
+        // en: Cancel
         let cancel_label = tr!("clickgui.cancel");
         let cancel = self.button(
             p,

@@ -128,6 +128,7 @@ pub fn draw(p: &mut Painter, state: &mut GuiState, ctx: &ScreenCtx) {
 
     #[cfg(target_os = "android")]
     {
+        // en: Export World
         let text = crate::lang::tr!("singleplayer.export.button");
         let export = Button {
             active: !super::transfer::exporting(),

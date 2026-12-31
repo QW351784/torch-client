@@ -37,7 +37,9 @@ impl Layout {
 
     pub(crate) fn label(self) -> &'static str {
         match self {
+            // en: PlayStation
             Layout::PlayStation => tr!("gamepad.layout.playstation"),
+            // en: Xbox
             Layout::Xbox => tr!("gamepad.layout.xbox"),
         }
     }
@@ -206,12 +208,16 @@ impl ActionDef {
             PadAction::Inventory => Action::Inventory,
             PadAction::SwapOffhand => Action::SwapOffhand,
             PadAction::Drop => Action::Drop,
+            // en: Previous Hotbar Slot
             PadAction::HotbarPrevious => return tr!("gamepad.hotbar_previous"),
+            // en: Next Hotbar Slot
             PadAction::HotbarNext => return tr!("gamepad.hotbar_next"),
             PadAction::Perspective => Action::TogglePerspective,
             PadAction::Chat => Action::Chat,
             PadAction::PlayerList => Action::PlayerList,
+            // en: Pause Menu
             PadAction::Pause => return tr!("keybinds.pause"),
+            // en: Radial Menu
             PadAction::Radial => return tr!("gamepad.radial"),
         };
         BINDS[bind as usize].label()

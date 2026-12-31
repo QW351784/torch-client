@@ -6,7 +6,7 @@ use crate::gui::clickgui::{Look, Pane};
 use crate::gui::painter::{CORNERS_TOP, Painter};
 use crate::gui::widgets::TextBox;
 use crate::gui::{GuiState, Screen, ScreenCtx, options};
-use crate::modules::script::{self, FileAsk, OverPrompt, UiButton, UiForm, UiList};
+use crate::modules::script::{self, DragPart, FileAsk, OverPrompt, UiButton, UiForm, UiList};
 use crate::platform::packfs::{self, Kind};
 
 const PANEL_MAX_W: f32 = 260.0;
@@ -21,6 +21,8 @@ const BUTTON_PAD: f32 = 3.0;
 const BUTTON_GAP: f32 = 2.0;
 const FIELD_H: f32 = 20.0;
 const PROMPT_MAX: usize = 256;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+const PATH_MAX: usize = 4096;
 const FOOT_H: f32 = 13.0;
 const DETAIL_GAP: f32 = 8.0;
 const GLYPH_H: f32 = 8.0;
@@ -34,7 +36,10 @@ pub struct LuaListState {
     field_for: u64,
     file_for: u64,
     file_error: Option<String>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    path_open: bool,
     canvas_press: Option<CanvasPress>,
+    canvas_middle: Option<CanvasPress>,
     #[cfg(feature = "mobile_ui")]
     touches: Vec<bevy::math::Vec2>,
     #[cfg(feature = "mobile_ui")]
@@ -58,9 +63,11 @@ fn read_dropped(paths: &[PathBuf]) -> Result<(String, Vec<u8>), String> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     if packfs::kind(path) != Some(Kind::File) {
+        // en: %s is not a file
         return Err(crate::lang::trf!("lua_list.file.not_a_file", name));
     }
     if packfs::len(path).unwrap_or(0) > script::FILE_MAX {
+        // en: %s is over %s MiB
         return Err(crate::lang::trf!(
             "lua_list.file.too_big",
             name,
@@ -69,7 +76,24 @@ fn read_dropped(paths: &[PathBuf]) -> Result<(String, Vec<u8>), String> {
     }
     packfs::read(path)
         .map(|bytes| (name.clone(), bytes))
+        // en: could not read %s: %s
         .map_err(|e| crate::lang::trf!("lua_list.file.unreadable", name, e))
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+fn typed_path(text: &str) -> PathBuf {
+    let text = text.trim();
+    let bare = ['"', '\'']
+        .iter()
+        .find_map(|&q| text.strip_prefix(q)?.strip_suffix(q))
+        .unwrap_or(text);
+    if let Some(rest) = bare.strip_prefix('~')
+        && (rest.is_empty() || rest.starts_with(std::path::is_separator))
+        && let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+    {
+        return PathBuf::from(home).join(rest.trim_start_matches(std::path::is_separator));
+    }
+    PathBuf::from(bare)
 }
 
 impl LuaListState {
@@ -79,9 +103,14 @@ impl LuaListState {
         self.touches.extend(touches);
     }
 
+    fn drop_presses(&mut self) {
+        self.canvas_press = None;
+        self.canvas_middle = None;
+    }
+
     pub fn close(&mut self) {
         self.drag = None;
-        self.canvas_press = None;
+        self.drop_presses();
         #[cfg(feature = "mobile_ui")]
         {
             self.pinch = None;
@@ -92,12 +121,31 @@ impl LuaListState {
     }
 
     pub fn windowed(&self) -> bool {
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+        if self.typing_path() {
+            return false;
+        }
         self.list
             .as_ref()
             .is_some_and(|l| matches!(l.form, UiForm::Rows | UiForm::File(_)))
     }
 
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    fn typing_path(&self) -> bool {
+        self.path_open
+            && self
+                .list
+                .as_ref()
+                .is_some_and(|l| l.serial == self.file_for && matches!(l.form, UiForm::File(_)))
+    }
+
     pub fn escape(&mut self) -> bool {
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+        if self.typing_path() {
+            self.path_open = false;
+            release_field(self);
+            return true;
+        }
         let Some(list) = self
             .list
             .as_ref()
@@ -119,11 +167,15 @@ pub fn poll(state: &mut GuiState) {
         match want {
             None => {
                 st.list = None;
+                st.drop_presses();
                 if state.nav.is_none() {
                     state.nav = Some(Screen::None);
                 }
             }
             Some(list) if st.list.as_ref().is_none_or(|l| l.serial != list.serial) => {
+                if !st.list.as_ref().is_some_and(|old| list.same_canvas(old)) {
+                    st.drop_presses();
+                }
                 st.list = Some(list);
             }
             Some(_) => {}
@@ -151,6 +203,24 @@ fn over_click_gui(state: &GuiState) -> bool {
     }
 }
 
+fn draw_card(p: &mut Painter, ctx: &ScreenCtx, look: Look, title: &str, h: f32) -> (f32, f32, f32) {
+    let w = PANEL_MAX_W.min(ctx.vw - 2.0 * MARGIN).floor();
+    let x = ((ctx.vw - w) / 2.0).floor();
+    let y = ((ctx.vh - h) / 2.0).floor();
+    p.rounded_rect(x, y, w, h, look.radius, look.panel());
+    p.rounded_rect_corners(x, y, w, HEAD_H, look.radius, CORNERS_TOP, look.header());
+    p.fill(x, y + HEAD_H - 1.0, w, 1.0, look.accent());
+    let title = p.fit(title, w - 2.0 * PAD);
+    p.text_centered(
+        &title,
+        x + w / 2.0,
+        y + ((HEAD_H - GLYPH_H) / 2.0).floor(),
+        look.text_title(),
+        look.shadow,
+    );
+    (x, y, w)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_prompt(
     p: &mut Painter,
@@ -160,6 +230,7 @@ fn draw_prompt(
     serial: u64,
     title: &str,
     default: &str,
+    ok: &str,
     cancel: bool,
 ) -> Option<Option<String>> {
     if st.field_for != serial {
@@ -168,28 +239,12 @@ fn draw_prompt(
         st.field.focus();
         st.field_for = serial;
     }
-    let panel_w = PANEL_MAX_W.min(ctx.vw - 2.0 * MARGIN).floor();
-    let panel_h = HEAD_H + 3.0 * PAD + FIELD_H + ROW_H + 2.0;
-    let x = ((ctx.vw - panel_w) / 2.0).floor();
-    let y = ((ctx.vh - panel_h) / 2.0).floor();
-    p.rounded_rect(x, y, panel_w, panel_h, look.radius, look.panel());
-    p.rounded_rect_corners(
-        x,
-        y,
-        panel_w,
-        HEAD_H,
-        look.radius,
-        CORNERS_TOP,
-        look.header(),
-    );
-    p.fill(x, y + HEAD_H - 1.0, panel_w, 1.0, look.accent());
-    let title = p.fit(title, panel_w - 2.0 * PAD);
-    p.text_centered(
-        &title,
-        x + panel_w / 2.0,
-        y + ((HEAD_H - GLYPH_H) / 2.0).floor(),
-        look.text_title(),
-        look.shadow,
+    let (x, y, panel_w) = draw_card(
+        p,
+        ctx,
+        look,
+        title,
+        HEAD_H + 3.0 * PAD + FIELD_H + ROW_H + 2.0,
     );
 
     let fy = y + HEAD_H + PAD;
@@ -197,16 +252,7 @@ fn draw_prompt(
         .update(p, ctx, x + PAD, fy, panel_w - 2.0 * PAD, FIELD_H);
     let by = fy + FIELD_H + PAD;
     let right = x + panel_w - PAD;
-    let (done_w, done) = card_button(
-        p,
-        look,
-        ctx,
-        &st.tap,
-        right,
-        by,
-        crate::lang::tr!("lua_list.done"),
-        Tone::Primary,
-    );
+    let (done_w, done) = card_button(p, look, ctx, &st.tap, right, by, ok, Tone::Primary);
     if ctx.input.enter || done {
         return Some(Some(st.field.text.clone()));
     }
@@ -218,6 +264,7 @@ fn draw_prompt(
             &st.tap,
             right - done_w - BUTTON_GAP,
             by,
+            // en: Cancel
             crate::lang::tr!("lua_list.cancel"),
             Tone::Plain,
         )
@@ -271,12 +318,16 @@ fn draw_file(
     if st.file_for != list.serial {
         st.file_for = list.serial;
         st.file_error = None;
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+        {
+            st.path_open = false;
+        }
         #[cfg(target_arch = "wasm32")]
         let _ = crate::platform::upload::take_mod_file();
     }
 
     let dropped = crate::gui::drops::take(crate::gui::drops::Owner::LuaFile);
-    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
+    #[cfg_attr(target_os = "android", allow(unused_mut))]
     let mut file = (!dropped.is_empty()).then(|| read_dropped(&dropped));
     #[cfg(target_arch = "wasm32")]
     {
@@ -284,6 +335,41 @@ fn draw_file(
         if let Some(chosen) = crate::platform::upload::take_mod_file() {
             file = Some(Ok(chosen));
         }
+    }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    if st.path_open {
+        // en: File path
+        let title = tr!("lua_list.file.path_title");
+        let answer = draw_prompt(
+            p,
+            st,
+            look,
+            ctx,
+            list.serial,
+            title,
+            "",
+            // en: OK
+            tr!("lua_list.ok"),
+            true,
+        );
+        let typed = match answer {
+            Some(Some(text)) if text.trim().is_empty() => None,
+            Some(Some(text)) => Some(typed_path(&text)),
+            Some(None) => {
+                st.path_open = false;
+                release_field(st);
+                return;
+            }
+            None => None,
+        };
+        if let Some(path) = typed {
+            file = Some(read_dropped(&[path]));
+        }
+        if file.is_none() {
+            return;
+        }
+        st.path_open = false;
+        release_field(st);
     }
     match file {
         Some(Ok((name, bytes))) => match script::ui_file(list.serial, &name, &bytes) {
@@ -298,47 +384,31 @@ fn draw_file(
     }
 
     let accepts = if ask.accept.is_empty() {
+        // en: Any file
         tr!("lua_list.file.any").to_string()
     } else {
+        // en: Takes %s
         trf!("lua_list.file.takes", ask.accept.join(", "))
     };
     let lines = [
+        // en: %s asks for a file
         (trf!("lua_list.file.asks", ask.mod_id), look.text_dim()),
         (accepts, look.text_dim()),
         match &st.file_error {
             Some(why) => (why.clone(), ERROR),
             #[cfg(target_arch = "wasm32")]
+            // en: Choose one, or drop it on the page
             None => (tr!("lua_list.file.hint_web").to_string(), look.text_dim()),
             #[cfg(not(target_arch = "wasm32"))]
             None => (
+                // en: Drop it on this window
                 tr!("lua_list.file.hint_native").to_string(),
                 look.text_dim(),
             ),
         },
     ];
-    let panel_w = PANEL_MAX_W.min(ctx.vw - 2.0 * MARGIN).floor();
     let panel_h = HEAD_H + 3.0 * PAD + lines.len() as f32 * ROW_H + ROW_H + 2.0;
-    let x = ((ctx.vw - panel_w) / 2.0).floor();
-    let y = ((ctx.vh - panel_h) / 2.0).floor();
-    p.rounded_rect(x, y, panel_w, panel_h, look.radius, look.panel());
-    p.rounded_rect_corners(
-        x,
-        y,
-        panel_w,
-        HEAD_H,
-        look.radius,
-        CORNERS_TOP,
-        look.header(),
-    );
-    p.fill(x, y + HEAD_H - 1.0, panel_w, 1.0, look.accent());
-    let title = p.fit(&list.title, panel_w - 2.0 * PAD);
-    p.text_centered(
-        &title,
-        x + panel_w / 2.0,
-        y + ((HEAD_H - GLYPH_H) / 2.0).floor(),
-        look.text_title(),
-        look.shadow,
-    );
+    let (x, y, panel_w) = draw_card(p, ctx, look, &list.title, panel_h);
 
     let mut ly = y + HEAD_H + PAD;
     for (text, rgb) in &lines {
@@ -361,6 +431,7 @@ fn draw_file(
         &st.tap,
         right,
         by,
+        // en: Cancel
         tr!("lua_list.cancel"),
         Tone::Plain,
     );
@@ -372,6 +443,7 @@ fn draw_file(
         &st.tap,
         right - cancel_w - BUTTON_GAP,
         by,
+        // en: Choose file
         tr!("lua_list.file.choose"),
         Tone::Primary,
     )
@@ -379,7 +451,28 @@ fn draw_file(
     {
         crate::platform::upload::choose_mod_file(&ask.accept);
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    if card_button(
+        p,
+        look,
+        ctx,
+        &st.tap,
+        right - cancel_w - BUTTON_GAP,
+        by,
+        // en: Enter path
+        tr!("lua_list.file.path"),
+        Tone::Primary,
+    )
+    .1
+    {
+        if st.field_for != list.serial {
+            st.field = TextBox::bordered(PATH_MAX, "");
+            st.field_for = list.serial;
+        }
+        st.field.focus();
+        st.path_open = true;
+    }
+    #[cfg(target_os = "android")]
     let _ = cancel_w;
     if cancel {
         st.list = None;
@@ -402,6 +495,38 @@ pub struct CanvasPress {
     #[cfg_attr(not(feature = "mobile_ui"), allow(dead_code))]
     since: f32,
     held: bool,
+    does: Does,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Does {
+    Pan,
+    Draw,
+    Drawing,
+    Nothing,
+}
+
+impl CanvasPress {
+    fn new(at: bevy::math::Vec2, since: f32, does: Does) -> CanvasPress {
+        CanvasPress {
+            start: at,
+            last: at,
+            drag: false,
+            since,
+            held: false,
+            does,
+        }
+    }
+}
+
+fn pan(cam: &mut script::Camera, from: bevy::math::Vec2, to: bevy::math::Vec2) {
+    cam.x -= f64::from(to.x - from.x) / cam.scale;
+    cam.y -= f64::from(to.y - from.y) / cam.scale;
+}
+
+fn drag_point(cam: &script::Camera, at: bevy::math::Vec2) -> [f64; 4] {
+    let [x, y] = cam.canvas_at(at.x, at.y);
+    [x, y, f64::from(at.x), f64::from(at.y)]
 }
 
 fn draw_canvas(
@@ -414,8 +539,10 @@ fn draw_canvas(
 ) {
     let input = ctx.input;
     let mut clicks: Vec<(UiButton, bevy::math::Vec2)> = Vec::new();
+    let mut part = DragPart::default();
     if over.is_some() {
-        st.canvas_press = None;
+        part.last = st.canvas_press.is_some_and(|p| p.does == Does::Drawing);
+        st.drop_presses();
     }
     #[cfg(feature = "mobile_ui")]
     let pinching = over.is_none() && st.touches.len() >= 2;
@@ -449,21 +576,30 @@ fn draw_canvas(
         }
         if let Some(m) = ctx.mouse().filter(|_| over.is_none()) {
             if input.left_click {
-                st.canvas_press = Some(CanvasPress {
-                    start: m,
-                    last: m,
-                    drag: false,
-                    since: input.time,
-                    held: false,
-                });
+                let does = if cam.draw { Does::Draw } else { Does::Pan };
+                st.canvas_press = Some(CanvasPress::new(m, input.time, does));
             }
             if let Some(press) = &mut st.canvas_press
                 && input.left_down
             {
                 press.drag |= pinching || press.start.distance(m) > DRAG_SLOP;
+                if press.does != Does::Pan && (pinching || press.held) {
+                    part.last = press.does == Does::Drawing;
+                    part.cancelled = part.last;
+                    press.does = Does::Nothing;
+                }
                 if press.drag && !pinching {
-                    cam.x -= f64::from(m.x - press.last.x) / cam.scale;
-                    cam.y -= f64::from(m.y - press.last.y) / cam.scale;
+                    match press.does {
+                        Does::Pan => pan(&mut cam, press.last, m),
+                        Does::Draw => {
+                            part.first = true;
+                            part.points
+                                .extend([drag_point(&cam, press.start), drag_point(&cam, m)]);
+                            press.does = Does::Drawing;
+                        }
+                        Does::Drawing if m != press.last => part.points.push(drag_point(&cam, m)),
+                        Does::Drawing | Does::Nothing => {}
+                    }
                 }
                 press.last = m;
                 #[cfg(feature = "mobile_ui")]
@@ -479,7 +615,20 @@ fn draw_canvas(
                 clicks.push((UiButton::Right, m));
             }
             if input.middle_click {
-                clicks.push((UiButton::Middle, m));
+                if cam.draw {
+                    st.canvas_middle = Some(CanvasPress::new(m, input.time, Does::Pan));
+                } else {
+                    clicks.push((UiButton::Middle, m));
+                }
+            }
+            if let Some(press) = &mut st.canvas_middle
+                && input.middle_down
+            {
+                press.drag |= press.start.distance(m) > DRAG_SLOP;
+                if press.drag {
+                    pan(&mut cam, press.last, m);
+                }
+                press.last = m;
             }
             if input.scroll != 0.0 {
                 let before = cam.canvas_at(m.x, m.y);
@@ -492,15 +641,28 @@ fn draw_canvas(
             }
         }
         if input.left_release || !input.left_down {
-            if let Some(press) = st.canvas_press.take()
-                && !press.drag
-                && !press.held
-            {
-                clicks.push((UiButton::Left, press.start));
+            if let Some(press) = st.canvas_press.take() {
+                if press.does == Does::Drawing {
+                    part.last = true;
+                    if let Some(m) = ctx.mouse().filter(|&m| m != press.last) {
+                        part.points.push(drag_point(&cam, m));
+                    }
+                } else if !press.drag && !press.held {
+                    clicks.push((UiButton::Left, press.start));
+                }
             }
+        }
+        if !input.middle_down
+            && let Some(press) = st.canvas_middle.take()
+            && !press.drag
+        {
+            clicks.push((UiButton::Middle, press.start));
         }
         *cam
     };
+    if part != DragPart::default() {
+        script::ui_canvas_drag(list, part);
+    }
     for (button, at) in clicks {
         script::ui_canvas_click(list.serial, button, at.x, at.y);
     }
@@ -528,6 +690,8 @@ fn draw_canvas(
             list.serial,
             &over.title,
             &over.default,
+            // en: Done
+            crate::lang::tr!("lua_list.done"),
             true,
         )
     {
@@ -554,9 +718,18 @@ pub fn draw(p: &mut Painter, st: &mut LuaListState, look: Look, ctx: &ScreenCtx)
     match &list.form {
         UiForm::Rows => {}
         UiForm::Prompt(default) => {
-            if let Some(answer) =
-                draw_prompt(p, st, look, ctx, list.serial, &list.title, default, false)
-            {
+            if let Some(answer) = draw_prompt(
+                p,
+                st,
+                look,
+                ctx,
+                list.serial,
+                &list.title,
+                default,
+                // en: Done
+                crate::lang::tr!("lua_list.done"),
+                false,
+            ) {
                 st.list = None;
                 script::ui_prompt(list.serial, answer);
             }
@@ -574,32 +747,10 @@ pub fn draw(p: &mut Painter, st: &mut LuaListState, look: Look, ctx: &ScreenCtx)
     let content_h = rows as f32 * row_h;
     let foot_h = if list.footer.is_empty() { 0.0 } else { FOOT_H };
 
-    let panel_w = PANEL_MAX_W.min(ctx.vw - 2.0 * MARGIN).floor();
     let room = (ctx.vh - 2.0 * MARGIN - HEAD_H - foot_h - 2.0 * PAD).max(row_h);
     let list_h = content_h.min(room).max(row_h);
     let panel_h = HEAD_H + 2.0 * PAD + list_h + foot_h;
-    let x = ((ctx.vw - panel_w) / 2.0).floor();
-    let y = ((ctx.vh - panel_h) / 2.0).floor();
-
-    p.rounded_rect(x, y, panel_w, panel_h, look.radius, look.panel());
-    p.rounded_rect_corners(
-        x,
-        y,
-        panel_w,
-        HEAD_H,
-        look.radius,
-        CORNERS_TOP,
-        look.header(),
-    );
-    p.fill(x, y + HEAD_H - 1.0, panel_w, 1.0, look.accent());
-    let title = p.fit(&list.title, panel_w - 2.0 * PAD);
-    p.text_centered(
-        &title,
-        x + panel_w / 2.0,
-        y + ((HEAD_H - GLYPH_H) / 2.0).floor(),
-        look.text_title(),
-        look.shadow,
-    );
+    let (x, y, panel_w) = draw_card(p, ctx, look, &list.title, panel_h);
 
     let overflow = content_h > list_h;
     let list_x = x + PAD;

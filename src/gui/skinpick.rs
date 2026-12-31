@@ -62,6 +62,7 @@ const PRESETS: [Preset; 19] = [
     named("Zuri", "Zuri", "player/wide/zuri", false),
     named("Zuri Slim", "Zuri", "player/slim/zuri", true),
     Preset {
+        // en: Zombie
         label: Key::of("skinpick.preset.zombie"),
         eagler: Some(21),
         ..named("Zombie", "Zombie", "zombie/zombie", false)
@@ -134,6 +135,7 @@ impl SkinPick {
             self.open(None);
         }
         let n = self.skins.len();
+        // en: Skin
         p.text_plain(tr!("skinpick.skin"), x + 1.0, y, 0xA0A0A0, true);
         let row = y + 12.0;
         if Button::new(x, row, ARROW_W, WIDGET_HEIGHT, "<").draw(p, ctx) {
@@ -144,8 +146,10 @@ impl SkinPick {
         }
         let skin = &self.skins[self.index];
         let model = if skin.slim {
+            // en: Slim
             tr!("skinpick.model.slim")
         } else {
+            // en: Classic
             tr!("skinpick.model.classic")
         };
         let name = match PRESETS.get(self.index) {
@@ -160,6 +164,7 @@ impl SkinPick {
         let half = (w - GAP) / 2.0;
         let row = row + WIDGET_HEIGHT + GAP;
         #[cfg(target_arch = "wasm32")]
+        // en: Upload Skin...
         if Button::new(x, row, half, WIDGET_HEIGHT, tr!("skinpick.upload")).draw(p, ctx) {
             crate::platform::upload::choose_png();
         }
@@ -169,10 +174,12 @@ impl SkinPick {
             y: row,
             w: half,
             h: WIDGET_HEIGHT,
+            // en: Drop Skin File
             label: tr!("skinpick.drop_file"),
             active: false,
         }
         .draw(p, ctx);
+        // en: Model: %s
         let label = crate::lang::trf!("skinpick.model", model);
         let toggle = Button {
             x: x + half + GAP,
@@ -192,6 +199,7 @@ impl SkinPick {
             y: row,
             w: half,
             h: WIDGET_HEIGHT,
+            // en: Delete Skin
             label: tr!("skinpick.delete"),
             active: uploaded,
         };
@@ -202,6 +210,7 @@ impl SkinPick {
         }
         if self.rejected {
             p.text_plain(
+                // en: Not a skin PNG
                 tr!("skinpick.rejected"),
                 x + half + GAP + 4.0,
                 row + 6.0,
