@@ -1,5 +1,8 @@
 #import "lib/common.wgsl"
 
+const POST_SATURATION: f32 = 1.0;
+const VIBRANCE: f32 = 0.0;
+
 override strength: f32 = 1.0;
 override tone: f32 = 1.0;
 override contrast: f32 = 0.1;
