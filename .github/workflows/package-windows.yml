@@ -1,0 +1,34 @@
+name: Package Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: windows
+          target: x86_64-pc-windows-gnu
+
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64
+
+      - run: tools/build_desktop.sh --windows --features desktop
+      - run: tools/build_desktop.sh --windows --features desktop_clickgui
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: torch-windows-packages
+          path: dist/*.zip
+          if-no-files-found: error
